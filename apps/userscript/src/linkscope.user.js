@@ -80,9 +80,10 @@
         if (!code || typeof code !== 'string') return '🌐';
         const upper = code.trim().toUpperCase();
         if (!/^[A-Z]{2}$/.test(upper)) return '🌐';
+        const normalized = upper === 'UK' ? 'GB' : upper;
         return String.fromCodePoint(
-            0x1F1E6 + upper.charCodeAt(0) - 65,
-            0x1F1E6 + upper.charCodeAt(1) - 65
+            0x1F1E6 + normalized.charCodeAt(0) - 65,
+            0x1F1E6 + normalized.charCodeAt(1) - 65
         );
     }
 
@@ -137,11 +138,13 @@
         return `<polygon points="${coords.join(' ')}" fill="${fill}"/>`;
     }
 
-    function _fCrescent(cx, cy, r, fill, rotDeg = 0) {
-        const x1 = _fNum(cx + 0.605 * r);
-        const y1 = _fNum(cy - 0.796 * r);
-        const y2 = _fNum(cy + 0.796 * r);
-        const rIn = _fNum(0.86 * r);
+    function _fCrescent(cx, cy, r, fill, rotDeg = 0, innerScale = 0.84, offsetScale = 0.22) {
+        const xRel = (1 - innerScale * innerScale + offsetScale * offsetScale) / (2 * offsetScale);
+        const yRel = Math.sqrt(Math.max(0.01, 1 - xRel * xRel));
+        const x1 = _fNum(cx + xRel * r);
+        const y1 = _fNum(cy - yRel * r);
+        const y2 = _fNum(cy + yRel * r);
+        const rIn = _fNum(innerScale * r);
         const rOut = _fNum(r);
         const tr = rotDeg ? ` transform="rotate(${rotDeg} ${_fNum(cx)} ${_fNum(cy)})"` : '';
         return `<path d="M${x1},${y1} A${rOut},${rOut} 0 1,0 ${x1},${y2} A${rIn},${rIn} 0 1,1 ${x1},${y1} Z" fill="${fill}"${tr}/>`;
@@ -250,7 +253,7 @@
         let s = '';
         for (let i = 0; i < 5; i++) {
             const a = ((i * 72 - 90) * Math.PI) / 180;
-            s += _fStar(7.85 + Math.cos(a) * 1.62, 4.15 + Math.sin(a) * 1.62, 0.64, '#FFFFFF');
+            s += _fStar(8.15 + Math.cos(a) * 1.52, 4.05 + Math.sin(a) * 1.52, 0.62, '#FFFFFF');
         }
         return s;
     })();
@@ -294,7 +297,7 @@
         TW: () => _fRect(0, 0, 24, 16, '#FE0000') + _fRect(0, 0, 12, 8, '#000095') +
             _fStar(6, 4, 3.05, '#FFFFFF', 12, 0.54, -90) +
             '<circle cx="6" cy="4" r="1.66" fill="#000095"/><circle cx="6" cy="4" r="1.28" fill="#FFFFFF"/>',
-        SG: () => _fH(['#EF3340', '#FFFFFF']) + _fCrescent(5.1, 4.0, 2.75, '#FFFFFF') + _SG_STARS,
+        SG: () => _fH(['#EF3340', '#FFFFFF']) + _fCrescent(4.8, 4.0, 2.75, '#FFFFFF', 0, 0.86, 0.21) + _SG_STARS,
         JP: () => _fRect(0, 0, 24, 16, '#FFFFFF') + '<circle cx="12" cy="8" r="4.8" fill="#BC002D"/>',
         GB: () => _fUnionJack(24, 16),
         KR: () => _fRect(0, 0, 24, 16, '#FFFFFF') +
@@ -334,7 +337,7 @@
         IN: () => _fH(['#FF9933', '#FFFFFF', '#138808']) +
             '<circle cx="12" cy="8" r="2.05" fill="none" stroke="#000080" stroke-width="0.46"/>' +
             '<circle cx="12" cy="8" r="0.45" fill="#000080"/>' +
-            '<path d="M12,6 V10 M10,8 H14 M10.6,6.6 L13.4,9.4 M13.4,6.6 L10.6,9.4" stroke="#000080" stroke-width="0.28"/>',
+            '<path d="M12,6 V10 M10,8 H14 M10.6,6.6 L13.4,9.4 M13.4,6.6 L10.6,9.4" fill="none" stroke="#000080" stroke-width="0.28"/>',
         CH: () => _fRect(0, 0, 24, 16, '#D52B1E') + _fRect(10.3, 3.2, 3.4, 9.6, '#FFFFFF') + _fRect(7.2, 6.3, 9.6, 3.4, '#FFFFFF'),
         IL: () => _fRect(0, 0, 24, 16, '#FFFFFF') + _fRect(0, 1.5, 24, 2.0, '#0038B8') + _fRect(0, 12.5, 24, 2.0, '#0038B8') +
             '<polygon points="12,4.7 14.8,9.6 9.2,9.6" fill="none" stroke="#0038B8" stroke-width="0.72"/>' +
@@ -342,7 +345,7 @@
         MY: () => {
             let s = _fRect(0, 0, 24, 16, '#FFFFFF');
             for (let i = 0; i < 14; i += 2) s += _fRect(0, i * 16 / 14, 24, 1.18, '#CC0001');
-            return s + _fRect(0, 0, 11.8, 8.0, '#010066') + _fCrescent(5.0, 4.0, 2.6, '#FFCC00') + _fStar(8.0, 4.0, 1.65, '#FFCC00', 14, 0.48);
+            return s + _fRect(0, 0, 11.8, 9.15, '#010066') + _fCrescent(4.85, 4.55, 2.75, '#FFCC00', 0, 0.85, 0.22) + _fStar(8.35, 4.55, 1.85, '#FFCC00', 14, 0.48);
         },
         PH: () => _fTri(_fH(['#0038A8', '#CE1126']), '#FFFFFF', 10.6,
             _fStar(3.8, 8, 2.15, '#FCD116', 8, 0.54) + '<circle cx="3.8" cy="8" r="1.15" fill="#FCD116"/>' +
@@ -358,10 +361,10 @@
             '<polygon points="0,3.1 7.3,8 0,12.9" fill="#FFB81C"/>' +
             '<polygon points="0,4.5 5.3,8 0,11.5" fill="#000000"/>',
         SA: () => _fRect(0, 0, 24, 16, '#006C35') +
-            '<path d="M5.5,5.8 H18.5 M6.8,7.4 H17.2 M8.2,4.4 H15.8" stroke="#FFFFFF" stroke-width="1.1" stroke-linecap="round"/>' +
-            '<path d="M6.0,10.8 H17.5 M16.4,9.9 L17.8,10.8 L16.4,11.7" fill="none" stroke="#FFFFFF" stroke-width="0.85" stroke-linecap="round"/>',
-        TR: () => _fRect(0, 0, 24, 16, '#E30A17') + _fCrescent(9.2, 8, 4.0, '#FFFFFF') + _fStar(14.8, 8, 1.75, '#FFFFFF', 5, 0.382, -18),
-        PK: () => _fV(['#FFFFFF', '#01411C'], [1, 3]) + _fCrescent(14.5, 8, 3.8, '#FFFFFF', -28) + _fStar(16.6, 5.6, 1.35, '#FFFFFF'),
+            '<path d="M5.6,5.8 H18.4 M6.9,7.4 H17.1 M8.4,4.3 H15.6" fill="none" stroke="#FFFFFF" stroke-width="1.05" stroke-linecap="round"/>' +
+            '<path d="M17.6,10.9 H6.6 M15.7,9.8 V12.0" fill="none" stroke="#FFFFFF" stroke-width="0.88" stroke-linecap="round"/>',
+        TR: () => _fRect(0, 0, 24, 16, '#E30A17') + _fCrescent(9.2, 8, 4.0, '#FFFFFF', 0, 0.82, 0.24) + _fStar(14.9, 8, 1.85, '#FFFFFF', 5, 0.382, -18),
+        PK: () => _fV(['#FFFFFF', '#01411C'], [1, 3]) + _fCrescent(14.2, 8.2, 3.75, '#FFFFFF', -32, 0.84, 0.22) + _fStar(17.3, 5.2, 1.35, '#FFFFFF', 5, 0.382, -18),
         VN: () => _fRect(0, 0, 24, 16, '#DA251D') + _fStar(12, 8, 4.3, '#FFFF00'),
         TH: () => _fH(['#A51931', '#F4F5F8', '#2D2A4A', '#F4F5F8', '#A51931'], [1, 1, 2, 1, 1]),
         ES: () => _fH(['#AA151B', '#F1BF00', '#AA151B'], [1, 2, 1]) +
@@ -380,10 +383,14 @@
             _fStar(13.2, 7.2, 3.1, '#FEC50C', 16, 0.68) + '<circle cx="13.2" cy="7.2" r="2.0" fill="#FEC50C"/>' +
             '<path d="M9.6,11.0 Q13.2,12.6 16.8,11.0 Q13.2,11.6 9.6,11.0 Z" fill="#FEC50C"/>',
         LK: () => _fRect(0, 0, 24, 16, '#FFBE29') + _fRect(1.2, 1.2, 2.7, 13.6, '#00534E') + _fRect(4.3, 1.2, 2.7, 13.6, '#EB7400') +
-            _fRect(7.8, 1.2, 15.0, 13.6, '#8D153A') + '<path d="M11.2,10.5 L12.4,6.4 L17.6,6.4 L18.9,10.5 Z" fill="#FFBE29"/>',
+            _fRect(7.8, 1.2, 15.0, 13.6, '#8D153A') +
+            '<path d="M11.1,4.8 L12.0,4.8 L12.0,7.2 L14.5,6.4 L17.8,6.6 L19.4,5.4 L19.1,8.8 L18.3,11.3 L17.2,11.3 L17.3,9.2 L13.8,9.2 L12.7,11.3 L11.5,11.3 L12.4,8.6 L11.1,8.6 Z" fill="#FFBE29"/>' +
+            '<circle cx="9.1" cy="2.5" r="0.6" fill="#FFBE29"/><circle cx="21.5" cy="2.5" r="0.6" fill="#FFBE29"/>' +
+            '<circle cx="9.1" cy="13.5" r="0.6" fill="#FFBE29"/><circle cx="21.5" cy="13.5" r="0.6" fill="#FFBE29"/>',
         NP: () => _fRect(0, 0, 24, 16, '#F1F5F9') +
             '<polygon points="4.5,1.2 18.2,7.6 10.6,7.6 19.2,14.8 4.5,14.8" fill="#DC143C" stroke="#003893" stroke-width="1.05" stroke-linejoin="round"/>' +
-            '<circle cx="8.6" cy="5.6" r="1.2" fill="#FFFFFF"/>' + _fStar(8.9, 11.4, 1.7, '#FFFFFF', 8, 0.55),
+            _fCrescent(8.6, 5.5, 1.45, '#FFFFFF', -90, 0.85, 0.25) + _fStar(8.6, 5.1, 0.68, '#FFFFFF', 8, 0.52) +
+            _fStar(8.9, 11.4, 1.75, '#FFFFFF', 8, 0.55),
 
         // --- Equal Horizontal 2-Band & 3-Band Countries ---
         PL: () => _fH(['#FFFFFF', '#DC143C']),
@@ -447,7 +454,9 @@
         CR: () => _fH(['#002B7F', '#FFFFFF', '#CE1126', '#FFFFFF', '#002B7F'], [1, 1, 2, 1, 1]),
         KP: () => _fH(['#024FA2', '#FFFFFF', '#ED1C27', '#FFFFFF', '#024FA2'], [2.5, 0.7, 9.6, 0.7, 2.5]) + '<circle cx="8.2" cy="8" r="3.3" fill="#FFFFFF"/>' + _fStar(8.2, 8, 2.8, '#ED1C27'),
         UG: () => _fH(['#000000', '#FCDC04', '#D90000', '#000000', '#FCDC04', '#D90000']) + '<circle cx="12" cy="8" r="2.5" fill="#FFFFFF"/><circle cx="12" cy="8" r="1.2" fill="#9CA3AF"/>',
-        ZW: () => _fTri(_fH(['#006400', '#FFD200', '#D40000', '#000000', '#D40000', '#FFD200', '#006400']), '#FFFFFF', 9.2, _fStar(3.6, 8, 2.2, '#D40000')),
+        ZW: () => _fH(['#006400', '#FFD200', '#D40000', '#000000', '#D40000', '#FFD200', '#006400']) +
+            '<polygon points="0,0 10.1,8 0,16" fill="#000000"/><polygon points="0,0.8 9.1,8 0,15.2" fill="#FFFFFF"/>' +
+            _fStar(3.6, 8, 2.2, '#D40000'),
         BZ: () => _fH(['#D90F19', '#171696', '#D90F19'], [1, 8, 1]) + '<circle cx="12" cy="8" r="3.8" fill="#FFFFFF"/><circle cx="12" cy="8" r="2.8" fill="none" stroke="#16A34A" stroke-width="0.9"/>',
 
         // --- Vertical Tricolors, Bicolors & Hoist Panels ---
@@ -475,17 +484,17 @@
         MN: () => _fV(['#DA2032', '#0066B3', '#DA2032']) + _fRect(2.7, 5.2, 2.6, 5.8, '#FFD900') + '<circle cx="4.0" cy="4.0" r="1.15" fill="#FFD900"/>',
         NF: () => _fV(['#007B3D', '#FFFFFF', '#007B3D'], [1, 1.4, 1]) + '<polygon points="12,3.2 14.8,11.6 12.8,11.6 12.8,13.0 11.2,13.0 11.2,11.6 9.2,11.6" fill="#007B3D"/>',
         DZ: () => _fV(['#006233', '#FFFFFF']) + _fCrescent(11.6, 8, 3.6, '#D21034') + _fStar(14.3, 8, 1.4, '#D21034'),
-        MT: () => _fV(['#FFFFFF', '#CF142B']) + _fRect(2.2, 2.0, 2.4, 2.4, '#94A3B8'),
+        MT: () => _fV(['#FFFFFF', '#CF142B']) + _fRect(3.1, 1.6, 1.1, 3.2, '#94A3B8') + _fRect(2.05, 2.65, 3.2, 1.1, '#94A3B8') + _fRect(3.3, 1.9, 0.7, 2.6, '#CBD5E1') + _fRect(2.35, 2.85, 2.6, 0.7, '#CBD5E1'),
         VA: () => _fV(['#FFE000', '#FFFFFF']) + '<circle cx="18" cy="8.5" r="2.2" fill="#C9A227"/>',
         AF: () => _fV(['#000000', '#BF0000', '#009900']) + '<circle cx="12" cy="8" r="2.1" fill="#F59E0B"/>',
         MG: () => _fH(['#FC3D32', '#007E3A']) + _fRect(0, 0, 8, 16, '#FFFFFF'),
         BJ: () => _fH(['#FCD116', '#E8112D']) + _fRect(0, 0, 9.6, 16, '#008751'),
         GW: () => _fH(['#FCD116', '#009E49']) + _fRect(0, 0, 8, 16, '#CE1126') + _fStar(4.0, 8, 2.3, '#000000'),
         OM: () => _fH(['#FFFFFF', '#DB161B', '#008000']) + _fRect(0, 0, 7.2, 16, '#DB161B') + '<circle cx="3.6" cy="4.0" r="1.5" fill="#FFFFFF"/>',
-        BY: () => _fH(['#CF101A', '#007C30'], [2, 1]) + _fRect(0, 0, 3.2, 16, '#FFFFFF') + '<path d="M1.6,1 V15" stroke="#CF101A" stroke-width="1.4" stroke-dasharray="1.5 1.2"/>',
+        BY: () => _fH(['#CF101A', '#007C30'], [2, 1]) + _fRect(0, 0, 3.2, 16, '#FFFFFF') + '<path d="M1.6,1 V15" fill="none" stroke="#CF101A" stroke-width="1.4" stroke-dasharray="1.5 1.2"/>',
         TM: () => _fRect(0, 0, 24, 16, '#00843D') + _fRect(3.2, 0, 3.4, 16, '#9E1B32') +
             '<circle cx="4.9" cy="3.2" r="0.9" fill="#F59E0B"/><circle cx="4.9" cy="8.0" r="0.9" fill="#F59E0B"/><circle cx="4.9" cy="12.8" r="0.9" fill="#F59E0B"/>' +
-            _fCrescent(13.5, 4.4, 2.2, '#FFFFFF', 150) + _fStar(10.0, 3.4, 0.55, '#FFFFFF') + _fStar(11.3, 4.5, 0.55, '#FFFFFF') + _fStar(9.8, 5.4, 0.55, '#FFFFFF'),
+            _fCrescent(13.6, 4.5, 2.25, '#FFFFFF', -142, 0.85, 0.22) + _fStar(9.6, 2.6, 0.55, '#FFFFFF') + _fStar(11.1, 3.0, 0.55, '#FFFFFF') + _fStar(8.9, 4.1, 0.55, '#FFFFFF') + _fStar(10.3, 4.6, 0.55, '#FFFFFF') + _fStar(9.4, 5.8, 0.55, '#FFFFFF'),
 
         // --- Nordic & Centered Crosses / Quarters ---
         SE: () => _fNordic('#006AA7', '#FECC00'),
@@ -579,8 +588,9 @@
             _fStar(12, 6.4, 3.0, '#FCD116', 10, 0.55) +
             '<polygon points="4.8,6.4 19.2,6.4 16.5,10.0 7.5,10.0" fill="#0072C6"/><polygon points="7.5,10.0 16.5,10.0 12,16" fill="#FFFFFF"/>',
         LC: () => _fRect(0, 0, 24, 16, '#66CCFF') + '<polygon points="12,2.2 17.4,13.6 6.6,13.6" fill="#FFFFFF"/><polygon points="12,4.0 16.2,13.6 7.8,13.6" fill="#000000"/><polygon points="12,8.2 17.4,13.6 6.6,13.6" fill="#FCD116"/>',
-        BA: () => _fRect(0, 0, 24, 16, '#002395') + '<polygon points="6.5,0 18.8,0 18.8,12.3" fill="#FECB00"/>' +
-            _fStar(5.4, 1.6, 0.85, '#FFFFFF') + _fStar(8.0, 4.2, 0.85, '#FFFFFF') + _fStar(10.6, 6.8, 0.85, '#FFFFFF') + _fStar(13.2, 9.4, 0.85, '#FFFFFF') + _fStar(15.8, 12.0, 0.85, '#FFFFFF'),
+        BA: () => _fRect(0, 0, 24, 16, '#002395') + '<polygon points="6.2,0 18.6,0 18.6,16" fill="#FECB00"/>' +
+            _fStar(4.4, 1.2, 0.88, '#FFFFFF') + _fStar(6.8, 4.3, 0.88, '#FFFFFF') + _fStar(9.2, 7.4, 0.88, '#FFFFFF') +
+            _fStar(11.6, 10.5, 0.88, '#FFFFFF') + _fStar(14.0, 13.6, 0.88, '#FFFFFF'),
         GD: () => _fRect(0, 0, 24, 16, '#CE1126') + '<polygon points="2.2,2.0 21.8,2.0 12,8" fill="#FCD116"/><polygon points="2.2,14.0 21.8,14.0 12,8" fill="#FCD116"/>' +
             '<polygon points="2.2,2.0 2.2,14.0 12,8" fill="#007A5E"/><polygon points="21.8,2.0 21.8,14.0 12,8" fill="#007A5E"/>' +
             '<circle cx="12" cy="8" r="2.6" fill="#CE1126"/>' + _fStar(12, 8, 2.0, '#FCD116'),
@@ -593,7 +603,8 @@
         SO: () => _fRect(0, 0, 24, 16, '#4189DD') + _fStar(12, 8, 3.6, '#FFFFFF'),
         MA: () => _fRect(0, 0, 24, 16, '#C1272D') + _fStar(12, 8, 3.4, '#006233', 5, 0.382),
         KG: () => _fRect(0, 0, 24, 16, '#E8112D') + _fStar(12, 8, 4.3, '#FFEF00', 16, 0.68) + '<circle cx="12" cy="8" r="2.6" fill="#E8112D" stroke="#FFEF00" stroke-width="0.65"/>',
-        AL: () => _fRect(0, 0, 24, 16, '#E41E20') + '<path d="M12,4.2 L13.8,5.6 L16.2,5.0 L15.0,8.2 L16.0,10.5 L13.4,9.8 L12,12.2 L10.6,9.8 L8.0,10.5 L9.0,8.2 L7.8,5.0 L10.2,5.6 Z" fill="#000000"/>',
+        AL: () => _fRect(0, 0, 24, 16, '#E41E20') +
+            '<path d="M12,5.6 L10.7,4.2 L9.7,4.6 L10.7,6.2 L7.2,5.2 L7.8,6.7 L6.6,7.4 L8.6,8.2 L7.4,9.6 L10.2,9.2 L9.4,11.6 L11.1,10.6 L12,12.8 L12.9,10.6 L14.6,11.6 L13.8,9.2 L16.6,9.6 L15.4,8.2 L17.4,7.4 L16.2,6.7 L16.8,5.2 L13.3,6.2 L14.3,4.6 L13.3,4.2 Z" fill="#000000"/>',
         ME: () => _fRect(0, 0, 24, 16, '#D4AF37') + _fRect(1.1, 1.1, 21.8, 13.8, '#C40308') + '<circle cx="12" cy="8" r="3.0" fill="#D4AF37"/>',
         MK: () => _fRect(0, 0, 24, 16, '#D20000') +
             '<polygon points="0,0 3.2,0 12,8 0,2.4" fill="#FFE600"/><polygon points="24,0 20.8,0 12,8 24,2.4" fill="#FFE600"/>' +
@@ -620,7 +631,7 @@
         VU: () => _fH(['#D21034', '#009543']) + '<polygon points="0,0 11.2,8 0,16" fill="#000000"/><polygon points="0,1.6 10.6,7.0 24,7.0 24,9.0 10.6,9.0 0,14.4" fill="#000000"/>' +
             '<polygon points="0,2.6 10.1,7.5 24,7.5 24,8.5 10.1,8.5 0,13.4" fill="#FDCE12"/><circle cx="3.8" cy="8" r="1.5" fill="none" stroke="#FDCE12" stroke-width="0.7"/>',
         AQ: () => _fRect(0, 0, 24, 16, '#3A75C4') + '<path d="M8.4,7.6 L9.6,5.0 L13.2,4.4 L16.4,6.4 L16.2,9.8 L13.4,11.8 L10.0,11.2 L8.2,9.8 Z" fill="#FFFFFF"/>',
-        UN: () => _fRect(0, 0, 24, 16, '#4B92DB') + '<circle cx="12" cy="8" r="4.0" fill="none" stroke="#FFFFFF" stroke-width="0.9"/><ellipse cx="12" cy="8" rx="2.0" ry="4.0" fill="none" stroke="#FFFFFF" stroke-width="0.65"/><path d="M8.1,8 H15.9" stroke="#FFFFFF" stroke-width="0.65"/>'
+        UN: () => _fRect(0, 0, 24, 16, '#4B92DB') + '<circle cx="12" cy="8" r="4.0" fill="none" stroke="#FFFFFF" stroke-width="0.9"/><ellipse cx="12" cy="8" rx="2.0" ry="4.0" fill="none" stroke="#FFFFFF" stroke-width="0.65"/><path d="M8.1,8 H15.9" fill="none" stroke="#FFFFFF" stroke-width="0.65"/>'
     };
 
     // ISO aliases (e.g., GeoIP/RDAP occasionally returns 'UK' instead of 'GB', or overseas territories)
@@ -647,7 +658,7 @@
         _fRect(0, 0, 24, 16, '#1E293B') +
         '<circle cx="12" cy="8" r="5.3" fill="#0EA5E9" fill-opacity="0.22" stroke="#38BDF8" stroke-width="0.95"/>' +
         '<ellipse cx="12" cy="8" rx="2.55" ry="5.3" fill="none" stroke="#38BDF8" stroke-width="0.72"/>' +
-        '<path d="M6.8,8 H17.2 M7.6,5.5 H16.4 M7.6,10.5 H16.4" stroke="#38BDF8" stroke-width="0.68"/>' +
+        '<path d="M6.8,8 H17.2 M7.6,5.5 H16.4 M7.6,10.5 H16.4" fill="none" stroke="#38BDF8" stroke-width="0.68"/>' +
         _FLAG_BORDER_OVERLAY;
 
     const _FALLBACK_PALETTES = [
@@ -1596,20 +1607,27 @@
                 flex: 0 0 auto !important;
                 width: auto !important;
                 height: auto !important;
-                max-height: 22px !important;
+                max-height: 28px !important;
                 gap: 5px !important;
                 font-size: ${fontSize}px !important;
                 font-weight: 500 !important;
+                font-style: normal !important;
                 font-variant-numeric: tabular-nums !important;
+                text-transform: none !important;
+                text-shadow: none !important;
+                text-indent: 0 !important;
                 letter-spacing: 0.01em !important;
+                word-spacing: normal !important;
                 font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif !important;
                 padding: 1.5px 7px 1.5px 5.5px !important;
                 margin: 0 4px !important;
                 background: ${bg} !important;
                 color: ${fg} !important;
+                -webkit-text-fill-color: currentColor !important;
                 border-radius: ${radius}px !important;
                 border: 1px solid ${border} !important;
                 opacity: ${opacity} !important;
+                filter: none !important;
                 vertical-align: middle !important;
                 line-height: 1.3 !important;
                 white-space: nowrap !important;
@@ -1620,13 +1638,15 @@
                 backdrop-filter: ${mode === 'glass' ? 'blur(6px)' : 'none'} !important;
                 transition: opacity 0.15s ease, background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease !important;
                 text-decoration: none !important;
+                position: static !important;
+                float: none !important;
                 z-index: 2 !important;
             }
             .ls-badge:hover {
                 opacity: 1 !important;
                 background: ${hoverBg} !important;
                 border-color: ${accent} !important;
-                box-shadow: 0 2px 6px rgba(0,0,0,0.16) !important;
+                box-shadow: 0 3px 8px rgba(0,0,0,0.18), 0 0 0 1px ${accent}44 !important;
             }
             .ls-badge.ls-redirected {
                 border-left: 2.5px solid ${accent} !important;
@@ -1652,8 +1672,25 @@
                 box-shadow: 0 0 0 0.5px rgba(128,128,128,0.24), 0 1px 2px rgba(0,0,0,0.14) !important;
                 margin: 0 !important;
                 padding: 0 !important;
+                border: none !important;
+                outline: none !important;
+                background: transparent !important;
                 box-sizing: border-box !important;
                 transform: none !important;
+                filter: none !important;
+                opacity: 1 !important;
+                stroke: none !important;
+                stroke-width: 0 !important;
+                stroke-dasharray: none !important;
+                stroke-dashoffset: 0 !important;
+                fill: none !important;
+                fill-opacity: 1 !important;
+                stroke-opacity: 1 !important;
+                position: static !important;
+                float: none !important;
+                visibility: visible !important;
+                clip-path: none !important;
+                mask: none !important;
             }
             .ls-badge .ls-badge-text {
                 display: inline-flex !important;
@@ -2639,6 +2676,8 @@
         const p = getResolvedThemePalette(cfg);
         const cardWidths = { compact: '310px', standard: '355px', wide: '405px' };
         const cardW = cardWidths[cfg.cardDensity] || '355px';
+        const isCompactCard = cfg.cardDensity === 'compact';
+        const isWideCard = cfg.cardDensity === 'wide';
         const isLight = p.scheme === 'light';
         const riskyColor = isLight ? '#b45309' : '#fbbf24';
         const riskyBorder = isLight ? '#d97706' : '#f59e0b';
@@ -2787,9 +2826,9 @@
                 border: 1px solid ${p.border};
                 color: ${p.fg};
                 text-decoration: none;
-                padding: 5.5px 8px;
+                padding: ${isCompactCard ? '5px 5px' : '5.5px 7px'};
                 border-radius: 6px;
-                font-size: 11px;
+                font-size: ${isCompactCard ? '10.5px' : '11px'};
                 font-weight: 500;
                 text-align: center;
                 cursor: pointer;
@@ -2798,9 +2837,18 @@
                 align-items: center;
                 justify-content: center;
                 gap: 4px;
+                min-width: 0;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
             }
             .ls-btn:hover { border-color: ${p.accent}; filter: brightness(1.08); }
-            .ls-btn-compact { font-size: 10.5px; padding: 5px 4px; gap: 3px; white-space: nowrap; }
+            .ls-btn-compact { font-size: ${isWideCard ? '10.5px' : '11px'}; padding: ${isWideCard ? '5px 4px' : '5px 7px'}; gap: 4px; white-space: nowrap; }
+            .ls-actions-primary { display: grid; grid-template-columns: 1.22fr 0.82fr 1.10fr; gap: 5px; margin-top: 6px; }
+            .ls-actions-osint { display: grid; grid-template-columns: ${isWideCard ? 'repeat(4, minmax(0, 1fr))' : 'repeat(2, minmax(0, 1fr))'}; gap: 5px; margin-top: 5px; }
+            .ls-domain-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 3px; font-size: 11.5px; }
+            .ls-domain-left { min-width: 0; word-break: break-word; }
+            .ls-ssl-pill { white-space: nowrap; flex-shrink: 0; font-size: 10.5px; font-weight: 600; }
             .ls-btn-primary { background: ${p.accent}; border-color: ${p.accent}; color: #ffffff !important; }
             .ls-btn-direct { background: #059669; border-color: #10b981; color: #ffffff !important; font-weight: 600; }
             #ls-drawer {
@@ -3287,8 +3335,8 @@
 
         const isHttps = /^https:\/\//i.test(targetCleanUrl);
         const sslBadge = isHttps
-            ? `<span style="color:#10b981; font-size:10.5px; font-weight:600;">🔒 HTTPS</span>`
-            : `<a href="${safeHref('https://www.ssllabs.com/ssltest/analyze.html?d=' + encodeURIComponent(domain))}" target="_blank" rel="noopener" title="${escHtml(t('encryptTip'))}" style="color:#ef4444; font-size:10.5px; font-weight:600; text-decoration:underline dotted; cursor:pointer;">🔓 HTTP ⚠️</a>`;
+            ? `<span class="ls-ssl-pill" style="color:#10b981;">🔒 HTTPS</span>`
+            : `<a href="${safeHref('https://www.ssllabs.com/ssltest/analyze.html?d=' + encodeURIComponent(domain))}" target="_blank" rel="noopener" title="${escHtml(t('encryptTip'))}" class="ls-ssl-pill" style="color:#ef4444; text-decoration:underline dotted; cursor:pointer;">🔓 HTTP ⚠️</a>`;
 
         const utility = resolveContextualUtility(info, resolved);
 
@@ -3321,7 +3369,7 @@
             : '';
 
         const actionsHtml = config.cardShowActions ? `
-            <div style="display:grid; grid-template-columns:1.1fr 1fr 1.15fr; gap:5px; margin-top:6px;">
+            <div class="ls-actions-primary">
                 <a href="${safeHref(getDomainWhoisUrl(info.rootDomain))}" target="_blank" rel="noopener" class="ls-btn ls-btn-primary">
                     🔍 ${escHtml(t('whoisDomainBtn'))}
                 </a>
@@ -3332,7 +3380,7 @@
                     ${escHtml(utility.btnLabel)}
                 </a>
             </div>
-            <div style="display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:4px; margin-top:5px;">
+            <div class="ls-actions-osint">
                 <button id="ls-rdap-btn" class="ls-btn ls-btn-compact">${escHtml(t('rdapBtn'))}</button>
                 <a href="${safeHref(vtDomainUrl)}" target="_blank" rel="noopener" class="ls-btn ls-btn-compact">🛡️ ${escHtml(t('vtBtn'))}</a>
                 <a href="${safeHref(getShodanHostUrl(info.ip))}" target="_blank" rel="noopener" class="ls-btn ls-btn-compact">📡 ${escHtml(t('shodanBtn'))}</a>
@@ -3367,8 +3415,8 @@
                 </div>
             </div>
             ${hopChainHtml}
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:3px; font-size:11.5px;">
-                <div><b>${escHtml(t('targetDomain'))}:</b> <span style="color:${p.accent}; font-weight:600;">${escHtml(domain)}</span>${cloudBadge}</div>
+            <div class="ls-domain-row">
+                <div class="ls-domain-left"><b>${escHtml(t('targetDomain'))}:</b> <span style="color:${p.accent}; font-weight:600;">${escHtml(domain)}</span>${cloudBadge}</div>
                 ${sslBadge}
             </div>
             ${cnameHtml}
@@ -3897,14 +3945,14 @@
             const flagCell = renderCountryFlagSvg(it.code, { width: 18, height: 12, className: 'ls-flag-svg ls-flag-md' });
             const cloudCell = it.provider
                 ? (it.cloudUrl
-                    ? `<a href="${safeHref(it.cloudUrl)}" target="_blank" rel="noopener" style="background:#1e293b; color:#38bdf8; border:1px solid #334155; padding:2px 7px; border-radius:5px; text-decoration:none; font-size:11px;">☁️ ${escHtml(it.provider)} ↗</a>`
-                    : `<span style="background:#1e293b; color:#38bdf8; border:1px solid #334155; padding:2px 7px; border-radius:5px; font-size:11px;">☁️ ${escHtml(it.provider)}</span>`)
+                    ? `<a href="${safeHref(it.cloudUrl)}" target="_blank" rel="noopener" style="display:inline-flex; align-items:center; gap:4px; white-space:nowrap; background:#1e293b; color:#38bdf8; border:1px solid #334155; padding:2px 7px; border-radius:5px; text-decoration:none; font-size:11px;">☁️ ${escHtml(it.provider)} ↗</a>`
+                    : `<span style="display:inline-flex; align-items:center; gap:4px; white-space:nowrap; background:#1e293b; color:#38bdf8; border:1px solid #334155; padding:2px 7px; border-radius:5px; font-size:11px;">☁️ ${escHtml(it.provider)}</span>`)
                 : '<span style="opacity:0.4;">-</span>';
             const protoCell = it.isHttps
-                ? `<span style="color:#10b981; font-weight:600; font-size:11px;">🔒 HTTPS</span>`
-                : `<a href="${safeHref('https://www.ssllabs.com/ssltest/analyze.html?d=' + encodeURIComponent(it.finalDom))}" target="_blank" rel="noopener" style="color:#ef4444; font-weight:700; font-size:11px; text-decoration:underline;">🔓 HTTP ⚠️</a>`;
+                ? `<span style="display:inline-flex; align-items:center; gap:3px; white-space:nowrap; color:#10b981; font-weight:600; font-size:11px;">🔒 HTTPS</span>`
+                : `<a href="${safeHref('https://www.ssllabs.com/ssltest/analyze.html?d=' + encodeURIComponent(it.finalDom))}" target="_blank" rel="noopener" style="display:inline-flex; align-items:center; gap:3px; white-space:nowrap; color:#ef4444; font-weight:700; font-size:11px; text-decoration:underline;">🔓 HTTP ⚠️</a>`;
             const shodanCell = (it.ports.length || it.vulns.length)
-                ? `${it.ports.length ? `<code>${escHtml(it.ports.slice(0, 6).join(', '))}</code> ` : ''}${it.vulns.length ? `<span style="color:#f87171; font-weight:700;">🚨 ${it.vulns.length} CVE</span>` : '<span style="color:#10b981;">✅ 0 CVE</span>'}`
+                ? `<div style="display:inline-flex; flex-wrap:wrap; align-items:center; gap:5px;">${it.ports.length ? `<code>${escHtml(it.ports.slice(0, 6).join(', '))}</code>` : ''}${it.vulns.length ? `<span style="color:#f87171; font-weight:700; white-space:nowrap;">🚨 ${it.vulns.length} CVE</span>` : '<span style="color:#10b981; white-space:nowrap;">✅ 0 CVE</span>'}</div>`
                 : '<span style="opacity:0.45;">-</span>';
             return `<tr data-search="${escHtml((it.finalDom + ' ' + it.ip + ' ' + it.country + ' ' + it.provider + ' ' + it.isp).toLowerCase())}">
                 <td><a href="${safeHref(it.finalUrl)}" target="_blank" rel="noopener" style="color:#60a5fa; font-weight:600; text-decoration:none;">${escHtml(it.finalDom)}</a><div style="font-size:10.5px; color:#64748b; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escHtml(it.cleanUrl || it.finalUrl)}</div></td>
@@ -4349,11 +4397,16 @@
 
             const darkPage = isHostPageDark();
             const mode = draftConfig.badgeTheme === 'auto' ? (darkPage ? 'dark' : 'light') : draftConfig.badgeTheme;
-            const bg = mode === 'dark' ? '#1e293b' : (mode === 'glass' ? 'rgba(30,41,59,0.65)' : '#f8fafc');
-            const fg = (mode === 'dark' || mode === 'glass') ? '#f1f5f9' : '#1e293b';
-            const border = (mode === 'dark' || mode === 'glass') ? '#334155' : '#cbd5e1';
+            let bg = '#f8fafc', fg = '#1e293b', border = '#cbd5e1';
+            if (mode === 'dark') {
+                bg = '#1e293b'; fg = '#e2e8f0'; border = '#334155';
+            } else if (mode === 'glass') {
+                bg = darkPage ? 'rgba(30,41,59,0.65)' : 'rgba(248,250,252,0.72)';
+                fg = darkPage ? '#f1f5f9' : '#0f172a';
+                border = darkPage ? 'rgba(148,163,184,0.3)' : 'rgba(100,116,139,0.3)';
+            }
 
-            sandboxBadge.style.cssText = `display:inline-flex; align-items:center; gap:5px; font-size:${draftConfig.badgeFontSize}px; font-weight:500; font-variant-numeric:tabular-nums; padding:1.5px 7px 1.5px 5.5px; background:${bg}; color:${fg}; border-radius:${draftConfig.badgeRadius}px; border:1px solid ${border}; border-left:2.5px solid ${draftConfig.accentColor}; opacity:${draftConfig.badgeOpacity}; box-shadow:0 1px 2px rgba(0,0,0,0.08);`;
+            sandboxBadge.style.cssText = `display:inline-flex; align-items:center; gap:5px; font-size:${draftConfig.badgeFontSize}px; font-weight:500; font-variant-numeric:tabular-nums; line-height:1.3; padding:1.5px 7px 1.5px 5.5px; background:${bg}; color:${fg}; border-radius:${draftConfig.badgeRadius}px; border:1px solid ${border}; border-left:2.5px solid ${draftConfig.accentColor}; opacity:${draftConfig.badgeOpacity}; box-shadow:0 1px 2px rgba(0,0,0,0.08);`;
             sandboxBadge.innerHTML = `${renderCountryFlagSvg('TW', { width: 16, height: 11, className: 'ls-flag-svg' })}<span>${escHtml(formatCountryName('tw', 'Taiwan'))} · 12ms</span>`;
         }
 

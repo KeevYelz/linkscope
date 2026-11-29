@@ -448,6 +448,7 @@ const instrumentedCode = code.replace(
   assert.strictEqual(T.safeHref('https://example.com/a?x=1&y="2"'), 'https://example.com/a?x=1&amp;y=&quot;2&quot;');
   assert.strictEqual(T.countryCodeToFlagEmoji('TW'), '🇹🇼');
   assert.strictEqual(T.countryCodeToFlagEmoji('us'), '🇺🇸');
+  assert.strictEqual(T.countryCodeToFlagEmoji('UK'), '🇬🇧');
   assert.strictEqual(T.countryCodeToFlagEmoji(''), '🌐');
   assert.strictEqual(T.countryCodeToFlagEmoji('123'), '🌐');
 
@@ -465,7 +466,15 @@ const instrumentedCode = code.replace(
     assert(!/<img\b/i.test(svg), `Forbidden <img> tag found in ${iso}`);
     assert(!/\bstyle\s*=/i.test(svg), `Forbidden inline style= attribute found inside <svg> for ${iso}`);
     assert(!/<clipPath\b|url\(#/i.test(svg), `Forbidden <clipPath>/url(#) found in ${iso} (unsafe under <base href>)`);
+    assert(!/NaN|undefined|Infinity/.test(svg), `Invalid numeric coordinate found in ${iso}`);
+    const strokedTagsWithoutFill = (svg.match(/<[^>]+>/g) || []).filter(tag => /\bstroke=/.test(tag) && !/\bfill=/.test(tag));
+    assert.strictEqual(strokedTagsWithoutFill.length, 0, `Stroked SVG tag missing explicit fill= in ${iso}: ${strokedTagsWithoutFill.join(', ')}`);
   }
+
+  // Verify specific geometric accuracy regressions (MY 8-stripe canton, BA full-height triangle, SA left-pointing sword)
+  assert(T.renderCountryFlagSvg('MY').includes('width="11.8" height="9.15"'), 'MY canton must span 8 stripes (height 9.15) cleanly');
+  assert(T.renderCountryFlagSvg('BA').includes('18.6,16'), 'BA yellow triangle must extend full height to y=16');
+  assert(T.renderCountryFlagSvg('SA').includes('M17.6,10.9 H6.6'), 'SA sword must point left toward the hoist');
 
   // Hero flags must each produce distinctive vector markup (not fallback text badges)
   const heroCodes = ['US', 'TW', 'SG', 'JP', 'GB', 'KR', 'CN', 'HK', 'CA', 'AU', 'NZ', 'EU', 'DE', 'FR', 'NL', 'IT', 'ES', 'PT', 'CH', 'SE', 'NO', 'FI', 'DK', 'IS', 'PL', 'UA', 'RU', 'GR', 'TR', 'IL', 'AE', 'SA', 'QA', 'IN', 'BR', 'MX', 'AR', 'CL', 'ZA', 'MY', 'TH', 'VN', 'PH', 'ID', 'MO'];

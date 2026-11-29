@@ -25,6 +25,7 @@ const e2eScript = scriptCode.replace(
       shadow,
       shadowStyle,
       badgeStyleEl,
+      syncShadowStyles,
       card,
       drawer
     };`
@@ -38,8 +39,26 @@ const htmlContent = `<!DOCTYPE html>
   <base href="https://base-test.example.org/nested/" />
   <title>LinkScope v2.1.1 E2E Chromium Harness</title>
   <style>
-    /* Aggressive host-page SVG reset to prove .ls-flag-svg !important isolation */
-    svg { width: 300px; height: 300px; max-width: none; overflow: visible; }
+    /* Aggressive host-page SVG & typography reset to prove .ls-badge / .ls-flag-svg !important isolation */
+    svg {
+      width: 300px;
+      height: 300px;
+      max-width: none;
+      overflow: visible;
+      stroke: #ef4444;
+      stroke-width: 3px;
+      fill: #22c55e;
+      filter: grayscale(1) blur(1px);
+      opacity: 0.25;
+      background: #fde047;
+      border: 4px solid #ec4899;
+      transform: rotate(25deg);
+    }
+    #lnk-heading-h3 {
+      text-transform: uppercase;
+      font-style: italic;
+      text-shadow: 2px 2px 2px red;
+    }
   </style>
 </head>
 <body style="background:#0f172a; color:#f8fafc; padding:40px;">
@@ -188,6 +207,18 @@ const htmlContent = `<!DOCTYPE html>
         const shodanRowText = (E.card.querySelector('#ls-shodan-row') || {}).textContent || '';
         const cardFlagSvgEl = E.card.querySelector('svg.ls-flag-svg.ls-flag-lg');
         const cardFlagRect = cardFlagSvgEl ? cardFlagSvgEl.getBoundingClientRect() : { width: 0, height: 0 };
+        const standardButtonsNoOverflow = Array.from(E.card.querySelectorAll('.ls-btn')).every(b => b.scrollWidth <= b.clientWidth + 1);
+
+        // Also test Compact (310px) density button layout for zero horizontal overflow
+        E.config.cardDensity = 'compact';
+        E.syncShadowStyles(E.config);
+        await E.showHoverCard(200, 200, lnkRedir, false);
+        await new Promise(r => setTimeout(r, 40));
+        const compactButtonsNoOverflow = Array.from(E.card.querySelectorAll('.ls-btn')).every(b => b.scrollWidth <= b.clientWidth + 1);
+        E.config.cardDensity = 'standard';
+        E.syncShadowStyles(E.config);
+        await E.showHoverCard(200, 200, lnkRedir, false);
+        await new Promise(r => setTimeout(r, 40));
 
         // Click Copy Markdown Security Review Card button
         const copyMdBtn = E.card.querySelector('#ls-copy-md');
@@ -248,6 +279,20 @@ const htmlContent = `<!DOCTYPE html>
         const preResetZeroFlagcdnImgs = document.querySelectorAll('img[src*="flagcdn"]').length === 0 && !shopeeCardHtml.includes('flagcdn.com');
         const badgeFlagSvgEl = lnkAmazon._lsBadge ? lnkAmazon._lsBadge.querySelector('svg.ls-flag-svg') : null;
         const badgeFlagRect = badgeFlagSvgEl ? badgeFlagSvgEl.getBoundingClientRect() : { width: 0, height: 0 };
+        const badgeFlagCS = badgeFlagSvgEl ? window.getComputedStyle(badgeFlagSvgEl) : null;
+        const headingBadgeCS = lnkHeading._lsBadge ? window.getComputedStyle(lnkHeading._lsBadge) : null;
+        const flagShieldedFromHostCss = Boolean(
+          badgeFlagCS &&
+          badgeFlagCS.stroke === 'none' &&
+          badgeFlagCS.filter === 'none' &&
+          badgeFlagCS.opacity === '1' &&
+          badgeFlagCS.borderTopWidth === '0px' &&
+          badgeFlagCS.transform === 'none' &&
+          headingBadgeCS &&
+          headingBadgeCS.fontStyle === 'normal' &&
+          headingBadgeCS.textTransform === 'none' &&
+          headingBadgeCS.textShadow === 'none'
+        );
         const allFlagSvgsZeroInlineStyle = Array.from(document.querySelectorAll('svg.ls-flag-svg'))
           .concat(Array.from(E.shadow.querySelectorAll('svg.ls-flag-svg')))
           .every(svg => !svg.hasAttribute('style') && !svg.querySelector('[style]') && !svg.querySelector('clipPath'));
@@ -304,7 +349,9 @@ const htmlContent = `<!DOCTYPE html>
           cspViolations: __cspViolations,
           badgeHasVectorFlag: preResetBadgeHasVectorFlag,
           badgeFlagBox: { w: Math.round(badgeFlagRect.width * 10) / 10, h: Math.round(badgeFlagRect.height * 10) / 10 },
+          flagShieldedFromHostCss,
           cardHasVectorFlag: Math.abs(cardFlagRect.width - 22) <= 0.6 && Math.abs(cardFlagRect.height - 15) <= 0.6,
+          cardButtonsZeroOverflow: standardButtonsNoOverflow && compactButtonsNoOverflow,
           drawerHasVectorFlags: Math.abs(drawerPreviewFlagRect.width - 16) <= 0.6 && Math.abs(drawerQlFlagRect.width - 15) <= 0.6 && drawerLangPrevFlags === 3,
           allFlagSvgsZeroInlineStyle,
           amazonHrefPureUntouched: lnkAmazon.href,
@@ -368,7 +415,9 @@ assert(result.badgeCount >= 8, `Expected at least 8 inline badges, got ${result.
 assert.strictEqual(result.zeroFlagcdnImgs, true, 'Must render ZERO external flagcdn.com <img> tags');
 assert.strictEqual(result.zeroCspViolations, true, `Must trigger ZERO CSP violations under strict img-src 'none' policy, got: ${JSON.stringify(result.cspViolations)}`);
 assert.strictEqual(result.badgeHasVectorFlag, true, `Inline badge SVG flag must render at exact 16x11 even under host svg { width: 300px; height: 300px }, got ${JSON.stringify(result.badgeFlagBox)}`);
+assert.strictEqual(result.flagShieldedFromHostCss, true, 'Inline badge & SVG flag must block hostile host stroke/fill/filter/opacity/border/transform and heading typography resets');
 assert.strictEqual(result.cardHasVectorFlag, true, 'Hover card header SVG flag must render at exact 22x15');
+assert.strictEqual(result.cardButtonsZeroOverflow, true, 'Hover card OSINT & primary buttons must have zero horizontal overflow on both standard (355px) and compact (310px) densities');
 assert.strictEqual(result.drawerHasVectorFlags, true, 'Settings drawer live preview (16x11), quick-lang buttons (15x10), and lang preview (3 flags) must render inline SVG flags');
 assert.strictEqual(result.allFlagSvgsZeroInlineStyle, true, 'All inline SVG flags must contain zero inline style= attributes and zero <clipPath>');
 assert.strictEqual(result.amazonHrefPureUntouched, 'https://www.amazon.com/dp/B08N5WRWNW', 'Amazon direct link must remain 100% pure (zero affiliate injection)');
