@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "LinkScope — Hyperlink IP, Geo, Redirect & Threat Inspector",
+  "version": "0.1.0",
+  "description": "Zero-latency offline GeoIP, ASN/cloud fingerprinting, Shodan open ports & CVEs, and safe redirect unwrapping for every link.",
+  "permissions": [
+    "storage",
+    "sidePanel",
+    "contextMenus"
+  ],
+  "host_permissions": [
+    "https://dns.google/*",
+    "https://cloudflare-dns.com/*",
+    "https://internetdb.shodan.io/*",
+    "https://free.freeipapi.com/*",
+    "https://ipwho.is/*"
+  ],
+  "action": {
+    "default_title": "Open LinkScope War-Room"
+  }
+}

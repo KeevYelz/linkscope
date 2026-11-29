@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.log
+.DS_Store
+Thumbs.db
+tests/tmp_*.html
+tests/test_browser_e2e.html
+.env
+.env.local
+edge_automation_profile/

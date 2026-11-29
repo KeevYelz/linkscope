@@ -1,0 +1,14 @@
+{
+  "name": "linkscope",
+  "version": "2.0.0",
+  "private": true,
+  "description": "LinkScope — Hyperlink IP, Geo, Redirect & Threat Intelligence Suite (UserScript, MV3 Browser Extension, and Cloud War-Room)",
+  "scripts": {
+    "lint:userscript": "node --check apps/userscript/src/linkscope.user.js",
+    "test:unit": "node tests/test_v2_omni.js",
+    "test:e2e": "node tests/run_chrome_e2e.js",
+    "test": "npm run lint:userscript && npm run test:unit && npm run test:e2e"
+  },
+  "author": "KeevYelz",
+  "license": "MIT"
+}
