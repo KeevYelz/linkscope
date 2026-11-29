@@ -251,6 +251,10 @@ function startAuditServer() {
                 res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
                 return res.end(buildHoverCardsShowcaseHtml());
             }
+            if (urlPath === '/audit/sidepanel-360.html') {
+                res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+                return res.end(`<!DOCTYPE html><html><head><meta charset="utf-8" /><style>html,body{margin:0;padding:12px;background:#020617;display:flex;justify-content:center;}iframe{width:360px;height:1120px;border:1px solid rgba(148,163,184,0.28);border-radius:12px;background:#080d1a;display:block;}</style></head><body><iframe src="/src/sidepanel.html"></iframe></body></html>`);
+            }
             const filePath = path.join(EXT_DIR, urlPath.replace(/^\/+/, ''));
             if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
                 res.writeHead(404);
@@ -279,7 +283,8 @@ async function main() {
         await captureScreenshot(`${baseUrl}/audit/cards.html`, path.join(OUT_DIR, 'audit_hover_cards_themes.png'), 1180, 460);
         await captureScreenshot(`${baseUrl}/src/popup.html`, path.join(OUT_DIR, 'audit_popup.png'), 392, 740);
         await captureScreenshot(`${baseUrl}/src/sidepanel.html`, path.join(OUT_DIR, 'audit_sidepanel_warroom.png'), 500, 1180);
-        console.log(`\n✅ All 4 2× HiDPI visual audit PNGs saved to ${OUT_DIR}`);
+        await captureScreenshot(`${baseUrl}/audit/sidepanel-360.html`, path.join(OUT_DIR, 'audit_sidepanel_narrow_360px.png'), 520, 1160);
+        console.log(`\n✅ All 5 2× HiDPI visual audit PNGs saved to ${OUT_DIR}`);
     } finally {
         server.close();
     }

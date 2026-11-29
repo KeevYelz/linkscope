@@ -291,7 +291,7 @@ body.theme-frosted .wr-offline-badge {
 
 .topology-box svg {
   width: 100%;
-  height: 162px;
+  height: 176px;
   display: block;
 }
 
@@ -656,7 +656,7 @@ body.theme-frosted .lc-cloud {
   color: var(--fg);
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 7px 8px;
+  padding: 7px 6px;
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
@@ -664,6 +664,10 @@ body.theme-frosted .lc-cloud {
   align-items: center;
   justify-content: center;
   gap: 4px;
+  white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .exp-btn:hover {
@@ -696,4 +700,40 @@ body.theme-frosted .lc-cloud {
 .wr-toast.show {
   opacity: 1;
   transform: translateY(0);
+}
+
+@media (max-width: 390px) {
+  .warroom-shell {
+    padding: 10px 9px 58px;
+    gap: 8px;
+  }
+  .wr-kpi-grid {
+    gap: 4px;
+  }
+  .wr-kpi {
+    padding: 6px 3px;
+  }
+  .wr-kpi-val {
+    font-size: 14px;
+  }
+  .wr-kpi-lbl {
+    font-size: 9px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .cbar-row {
+    grid-template-columns: 94px 1fr 24px;
+    gap: 5px;
+  }
+  .wr-footer {
+    padding: 7px 9px;
+    grid-template-columns: 1.25fr 0.78fr 0.97fr;
+    gap: 5px;
+  }
+  .exp-btn {
+    padding: 6.5px 4px;
+    font-size: 10.2px;
+    gap: 3px;
+  }
 }

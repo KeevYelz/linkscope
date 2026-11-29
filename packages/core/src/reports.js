@@ -117,7 +117,13 @@ export function buildCsvReport(items = []) {
             it.geoSource || ''
         ]);
     }
-    return '\uFEFF' + rows.map(r => r.map(c => `"${String(c == null ? '' : c).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+    const safeCsvCell = (val) => {
+        const s = String(val == null ? '' : val);
+        // Neutralize spreadsheet formula injection (CSV/DDE) while keeping bare '-' placeholder intact
+        const neutralized = (/^[=+@\t\r]/.test(s) || /^-[^\s]/.test(s)) ? `'${s}` : s;
+        return `"${neutralized.replace(/"/g, '""')}"`;
+    };
+    return '\uFEFF' + rows.map(r => r.map(safeCsvCell).join(',')).join('\r\n');
 }
 
 export function buildPageMarkdownDigest(items = [], sourceHost = 'page', dateStr = new Date().toISOString().slice(0, 10)) {

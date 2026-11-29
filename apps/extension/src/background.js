@@ -30,6 +30,9 @@ let geoDbInstance = null;
 let geoDbLoadMs = 0;
 
 let cachedConfig = { ...DEFAULT_EXTENSION_CONFIG };
+let configLoadedPromise = null;
+let cacheHydratedPromise = null;
+let configPersistTimer = null;
 const domainCache = new Map();
 const shodanCache = new Map();
 const rdapCache = new Map();
@@ -39,30 +42,45 @@ const inflightShodan = new Map();
 // Per-tab live intelligence: tabId -> { host, url, updatedAt, links: Map<finalUrl, row>, focusedDomain }
 const tabIntelMap = new Map();
 
-async function ensureConfigLoaded() {
-    try {
-        const res = await chrome.storage.sync.get(STORAGE_CFG_KEY);
-        if (res && res[STORAGE_CFG_KEY]) {
-            cachedConfig = normalizeExtensionConfig(res[STORAGE_CFG_KEY]);
-        }
-    } catch (e) {
-        try {
-            const res = await chrome.storage.local.get(STORAGE_CFG_KEY);
-            if (res && res[STORAGE_CFG_KEY]) {
-                cachedConfig = normalizeExtensionConfig(res[STORAGE_CFG_KEY]);
+function ensureConfigLoaded() {
+    if (!configLoadedPromise) {
+        configLoadedPromise = (async () => {
+            try {
+                const res = await chrome.storage.sync.get(STORAGE_CFG_KEY);
+                if (res && res[STORAGE_CFG_KEY]) {
+                    cachedConfig = normalizeExtensionConfig(res[STORAGE_CFG_KEY]);
+                }
+            } catch (e) {
+                try {
+                    const res = await chrome.storage.local.get(STORAGE_CFG_KEY);
+                    if (res && res[STORAGE_CFG_KEY]) {
+                        cachedConfig = normalizeExtensionConfig(res[STORAGE_CFG_KEY]);
+                    }
+                } catch (e2) {}
             }
-        } catch (e2) {}
+            return cachedConfig;
+        })();
     }
-    return cachedConfig;
+    return configLoadedPromise;
+}
+
+function schedulePersistConfig(cfgSnapshot) {
+    clearTimeout(configPersistTimer);
+    configPersistTimer = setTimeout(async () => {
+        try {
+            await chrome.storage.sync.set({ [STORAGE_CFG_KEY]: cfgSnapshot });
+        } catch (e) {
+            try {
+                await chrome.storage.local.set({ [STORAGE_CFG_KEY]: cfgSnapshot });
+            } catch (e2) {}
+        }
+    }, 220);
 }
 
 async function saveConfig(nextCfg) {
+    await ensureConfigLoaded();
     cachedConfig = normalizeExtensionConfig(nextCfg);
-    try {
-        await chrome.storage.sync.set({ [STORAGE_CFG_KEY]: cachedConfig });
-    } catch (e) {
-        await chrome.storage.local.set({ [STORAGE_CFG_KEY]: cachedConfig });
-    }
+    schedulePersistConfig(cachedConfig);
     // Broadcast updated config to all tabs & side panels
     try {
         const tabs = await chrome.tabs.query({});
@@ -98,19 +116,24 @@ async function ensureOfflineGeoDb() {
     return geoDbPromise;
 }
 
-async function hydrateDomainCache() {
-    try {
-        const res = await chrome.storage.local.get(STORAGE_DOMAIN_CACHE_KEY);
-        const raw = res && res[STORAGE_DOMAIN_CACHE_KEY];
-        if (!raw || typeof raw !== 'object') return;
-        const now = Date.now();
-        for (const [dom, entry] of Object.entries(raw)) {
-            if (entry && entry.ts && (now - entry.ts < CACHE_TTL_MS) && entry.ip) {
-                domainCache.set(dom, entry);
-                if (entry.shodan) shodanCache.set(entry.ip, entry.shodan);
-            }
-        }
-    } catch (e) {}
+function ensureCacheHydrated() {
+    if (!cacheHydratedPromise) {
+        cacheHydratedPromise = (async () => {
+            try {
+                const res = await chrome.storage.local.get(STORAGE_DOMAIN_CACHE_KEY);
+                const raw = res && res[STORAGE_DOMAIN_CACHE_KEY];
+                if (!raw || typeof raw !== 'object') return;
+                const now = Date.now();
+                for (const [dom, entry] of Object.entries(raw)) {
+                    if (entry && entry.ts && (now - entry.ts < CACHE_TTL_MS) && entry.ip) {
+                        if (!domainCache.has(dom)) domainCache.set(dom, entry);
+                        if (entry.shodan && !shodanCache.has(entry.ip)) shodanCache.set(entry.ip, entry.shodan);
+                    }
+                }
+            } catch (e) {}
+        })();
+    }
+    return cacheHydratedPromise;
 }
 
 let persistTimer = null;
@@ -136,6 +159,7 @@ async function resolveDomainIntel(domain, { enrichCity = false } = {}) {
     const cleanDom = String(domain || '').trim().toLowerCase();
     if (!cleanDom) return null;
 
+    await ensureCacheHydrated();
     const existing = domainCache.get(cleanDom);
     if (existing && existing.ip && (!enrichCity || (existing.city && existing.city !== '-'))) {
         return existing;
@@ -145,7 +169,7 @@ async function resolveDomainIntel(domain, { enrichCity = false } = {}) {
     if (inflightDomain.has(flightKey)) return inflightDomain.get(flightKey);
 
     const task = (async () => {
-        const cfg = cachedConfig || await ensureConfigLoaded();
+        const cfg = await ensureConfigLoaded();
         const isPhish = checkPhishing(cleanDom, cfg.detectPhishing !== false);
 
         let ip = existing?.ip || null;
@@ -291,35 +315,100 @@ async function resolveRdap(ip) {
     return info;
 }
 
-async function probeShortenerUrl(rawUrl) {
-    const cfg = cachedConfig || await ensureConfigLoaded();
-    return resolveFinalUrl(rawUrl, {
+async function readFirstBytesAsText(res, maxBytes = 4096) {
+    if (!res) return '';
+    if (res.body && typeof res.body.getReader === 'function') {
+        const reader = res.body.getReader();
+        const chunks = [];
+        let total = 0;
+        try {
+            while (total < maxBytes) {
+                const { done, value } = await reader.read();
+                if (done || !value) break;
+                const slice = value.byteLength > (maxBytes - total) ? value.subarray(0, maxBytes - total) : value;
+                chunks.push(slice);
+                total += slice.byteLength;
+            }
+        } catch (e) {} finally {
+            try { await reader.cancel(); } catch (e) {}
+        }
+        const merged = new Uint8Array(total);
+        let offset = 0;
+        for (const c of chunks) { merged.set(c, offset); offset += c.byteLength; }
+        return new TextDecoder().decode(merged);
+    }
+    try {
+        return (await res.text()).slice(0, maxBytes);
+    } catch (e) {
+        return '';
+    }
+}
+
+async function probeShortenerUrl(rawUrl, { forceNetworkProbe = false } = {}) {
+    const cfg = await ensureConfigLoaded();
+    const probeFetch = async (targetUrl) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 3500);
+        try {
+            const res = await fetch(targetUrl, {
+                method: 'GET',
+                redirect: 'follow',
+                credentials: 'omit',
+                cache: 'no-store',
+                signal: controller.signal
+            });
+            const finalUrl = res.url || targetUrl;
+            let html = '';
+            if (finalUrl === targetUrl) {
+                html = await readFirstBytesAsText(res, 4096);
+            } else if (res.body && typeof res.body.cancel === 'function') {
+                res.body.cancel().catch(() => {});
+            }
+            return { finalUrl, html };
+        } finally {
+            clearTimeout(timer);
+        }
+    };
+
+    const resolved = await resolveFinalUrl(rawUrl, {
         unwrapRedirects: cfg.unwrapRedirects !== false,
         stripTrackers: cfg.stripTrackers !== false,
         allowNetworkProbe: cfg.probeShorteners !== false,
-        probeUrl: async (targetUrl) => {
-            const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), 3500);
-            try {
-                const res = await fetch(targetUrl, {
-                    method: 'GET',
-                    redirect: 'follow',
-                    credentials: 'omit',
-                    cache: 'no-store',
-                    headers: { 'Range': 'bytes=0-2048' },
-                    signal: controller.signal
-                });
-                const finalUrl = res.url || targetUrl;
-                let html = '';
-                if (finalUrl === targetUrl) {
-                    html = (await res.text()).slice(0, 4096);
-                }
-                return { finalUrl, html };
-            } finally {
-                clearTimeout(timer);
-            }
-        }
+        probeUrl: probeFetch
     });
+
+    // Optional explicit probe (e.g., for testing or custom shortener redirectors)
+    if (forceNetworkProbe && resolved && !resolved.isRedirect && cfg.probeShorteners !== false) {
+        try {
+            const probed = await probeFetch(resolved.finalUrl);
+            if (probed && probed.finalUrl && probed.finalUrl !== resolved.finalUrl) {
+                return resolveFinalUrl(probed.finalUrl, {
+                    unwrapRedirects: cfg.unwrapRedirects !== false,
+                    stripTrackers: cfg.stripTrackers !== false,
+                    allowNetworkProbe: false
+                }).then(r2 => r2 ? {
+                    ...r2,
+                    isRedirect: true,
+                    hops: [resolved.originalDomain, ...(r2.hops || []).filter(h => h !== resolved.originalDomain)]
+                } : resolved);
+            }
+        } catch (e) {}
+    }
+    return resolved;
+}
+
+async function openWarRoomPanel(tabId) {
+    try {
+        if (tabId && chrome.sidePanel && typeof chrome.sidePanel.open === 'function') {
+            await chrome.sidePanel.open({ tabId });
+            return true;
+        }
+        if (typeof browser !== 'undefined' && browser.sidebarAction && typeof browser.sidebarAction.open === 'function') {
+            await browser.sidebarAction.open();
+            return true;
+        }
+    } catch (e) {}
+    return false;
 }
 
 function getOrCreateTabState(tabId, pageUrl = '', pageHost = '') {
@@ -419,14 +508,12 @@ chrome.runtime.onInstalled.addListener(async () => {
 chrome.contextMenus?.onClicked.addListener(async (info, tab) => {
     if (!info.linkUrl || !tab?.id) return;
     if (info.menuItemId === 'ls-inspect-warroom') {
-        try {
-            if (chrome.sidePanel && typeof chrome.sidePanel.open === 'function') {
-                await chrome.sidePanel.open({ tabId: tab.id });
-            }
-        } catch (e) {}
+        await openWarRoomPanel(tab.id);
         const resolved = await probeShortenerUrl(info.linkUrl);
         if (resolved?.finalDomain) {
-            const st = getOrCreateTabState(tab.id, tab.url || '', new URL(tab.url || 'https://example.com').hostname);
+            let pageHost = '';
+            try { pageHost = new URL(tab.url || '').hostname; } catch (e) {}
+            const st = getOrCreateTabState(tab.id, tab.url || '', pageHost);
             st.focusedDomain = resolved.finalDomain;
             const domInfo = await resolveDomainIntel(resolved.finalDomain, { enrichCity: true });
             if (domInfo) {
@@ -484,8 +571,18 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
     if (changeInfo.status === 'loading' && changeInfo.url) {
-        tabIntelMap.delete(tabId);
+        let nextHost = '';
+        try { nextHost = new URL(changeInfo.url).hostname; } catch (e) {}
+        tabIntelMap.set(tabId, {
+            tabId,
+            url: changeInfo.url,
+            host: nextHost,
+            updatedAt: Date.now(),
+            focusedDomain: '',
+            links: new Map()
+        });
         updateActionBadgeForTab(tabId);
+        broadcastTabIntel(tabId);
     }
 });
 
@@ -536,7 +633,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                     return;
                 }
                 case 'LS_PROBE_SHORTENER': {
-                    const resolved = await probeShortenerUrl(msg.url);
+                    const resolved = await probeShortenerUrl(msg.url, { forceNetworkProbe: Boolean(msg.forceNetworkProbe) });
                     sendResponse({ ok: true, resolved });
                     return;
                 }
@@ -575,7 +672,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                     return;
                 }
                 case 'LS_OPEN_WAR_ROOM': {
-                    const tabId = msg.tabId || sender?.tab?.id;
+                    let tabId = msg.tabId || sender?.tab?.id;
+                    if (!tabId) {
+                        const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
+                        tabId = active?.id;
+                    }
                     if (tabId && msg.focusDomain) {
                         const st = tabIntelMap.get(tabId);
                         if (st) {
@@ -583,10 +684,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                             broadcastTabIntel(tabId);
                         }
                     }
-                    if (tabId && chrome.sidePanel && typeof chrome.sidePanel.open === 'function') {
-                        await chrome.sidePanel.open({ tabId });
-                    }
-                    sendResponse({ ok: true });
+                    const opened = await openWarRoomPanel(tabId);
+                    sendResponse({ ok: true, opened });
                     return;
                 }
                 case 'LS_RESCAN_TAB': {
@@ -598,12 +697,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                     if (tabId) {
                         tabIntelMap.delete(tabId);
                         updateActionBadgeForTab(tabId);
+                        broadcastTabIntel(tabId);
                         chrome.tabs.sendMessage(tabId, { type: 'LS_RESCAN' }).catch(() => {});
                     }
                     sendResponse({ ok: true });
                     return;
                 }
                 case 'LS_CLEAR_CACHE': {
+                    await ensureCacheHydrated();
                     domainCache.clear();
                     shodanCache.clear();
                     rdapCache.clear();
@@ -624,5 +725,5 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
 // Warm startup
 ensureConfigLoaded();
-hydrateDomainCache();
+ensureCacheHydrated();
 ensureOfflineGeoDb();

@@ -18,6 +18,8 @@ let currentTab = null;
 let currentHost = '';
 let previewForcedMorphed = false;
 let i18n = createTranslator('auto');
+let persistDebounceTimer = null;
+let swatchesMounted = false;
 
 const SAMPLE_PREVIEW_INFO = {
     code: 'us',
@@ -119,22 +121,39 @@ function populateControls() {
         document.getElementById('val-radius').textContent = String(config.badgeRadius);
     }
 
-    // Accent swatches
-    const swWrap = document.getElementById('accent-swatches');
-    swWrap.innerHTML = ACCENT_SWATCHES.map(c =>
-        `<button type="button" class="swatch ${config.accentColor === c ? 'active' : ''}" data-color="${c}" style="background:${c};" aria-label="${c}"></button>`
-    ).join('') + `<input type="color" id="cfg-accent-picker" value="${config.accentColor}" style="width:24px;height:24px;border:none;background:transparent;cursor:pointer;" />`;
+    // Highlight matching morph preset button
+    document.querySelectorAll('.preset-btn').forEach(btn => {
+        const preset = MORPH_PRESETS[btn.dataset.preset];
+        const matches = preset && Object.keys(preset).every(k => k === 'id' || config[k] === preset[k]);
+        btn.classList.toggle('active', Boolean(matches));
+    });
 
-    swWrap.querySelectorAll('.swatch').forEach(btn => {
-        btn.addEventListener('click', () => {
-            config.accentColor = btn.dataset.color;
-            persistAndRefresh();
+    // Mount accent swatches ONCE so native color picker never gets destroyed mid-drag
+    const swWrap = document.getElementById('accent-swatches');
+    if (!swatchesMounted) {
+        swatchesMounted = true;
+        swWrap.innerHTML = ACCENT_SWATCHES.map(c =>
+            `<button type="button" class="swatch" data-color="${c}" style="background:${c};" aria-label="${c}"></button>`
+        ).join('') + `<input type="color" id="cfg-accent-picker" value="${config.accentColor}" style="width:24px;height:24px;border:none;background:transparent;cursor:pointer;" />`;
+
+        swWrap.querySelectorAll('.swatch').forEach(btn => {
+            btn.addEventListener('click', () => {
+                config.accentColor = btn.dataset.color;
+                persistAndRefresh(false);
+            });
         });
+        swWrap.querySelector('#cfg-accent-picker')?.addEventListener('input', (e) => {
+            config.accentColor = e.target.value;
+            persistAndRefresh(true);
+        });
+    }
+    swWrap.querySelectorAll('.swatch').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.color.toLowerCase() === String(config.accentColor || '').toLowerCase());
     });
-    swWrap.querySelector('#cfg-accent-picker')?.addEventListener('input', (e) => {
-        config.accentColor = e.target.value;
-        persistAndRefresh();
-    });
+    const picker = swWrap.querySelector('#cfg-accent-picker');
+    if (picker && picker.value.toLowerCase() !== String(config.accentColor || '').toLowerCase()) {
+        picker.value = config.accentColor;
+    }
 
     // Exclude site button state
     const exBtn = document.getElementById('btn-toggle-site');
@@ -149,10 +168,17 @@ function populateControls() {
     renderMorphPreview();
 }
 
-async function persistAndRefresh() {
+function persistAndRefresh(debounced = false) {
     config = normalizeExtensionConfig(config);
     populateControls();
-    await sendBg({ type: 'LS_SET_CONFIG', config });
+    clearTimeout(persistDebounceTimer);
+    if (debounced) {
+        persistDebounceTimer = setTimeout(() => {
+            sendBg({ type: 'LS_SET_CONFIG', config });
+        }, 160);
+        return Promise.resolve();
+    }
+    return sendBg({ type: 'LS_SET_CONFIG', config });
 }
 
 function renderTabStats(intel) {
@@ -190,13 +216,28 @@ function bindEvents() {
         renderMorphPreview();
     });
     const stageCanvas = document.getElementById('morph-preview-stage');
-    stageCanvas.addEventListener('mouseenter', () => {
-        if (config.badgeMorphTrigger === 'hover_link') {
+    stageCanvas.addEventListener('mouseenter', (e) => {
+        if (config.badgeMorphTrigger === 'hover_link' || (config.badgeMorphTrigger === 'alt_hover' && e.altKey)) {
             previewBadgeEl.classList.add('ls-morphed');
         }
     });
     stageCanvas.addEventListener('mouseleave', () => {
-        if (config.badgeMorphTrigger === 'hover_link' && !previewForcedMorphed) {
+        if ((config.badgeMorphTrigger === 'hover_link' || config.badgeMorphTrigger === 'alt_hover') && !previewForcedMorphed) {
+            previewBadgeEl.classList.remove('ls-morphed');
+        }
+    });
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Alt' && config.badgeMorphTrigger === 'alt_hover') {
+            previewBadgeEl.classList.add('ls-morphed');
+        }
+    });
+    document.addEventListener('keyup', (e) => {
+        if (e.key === 'Alt' && config.badgeMorphTrigger === 'alt_hover' && !previewForcedMorphed) {
+            previewBadgeEl.classList.remove('ls-morphed');
+        }
+    });
+    window.addEventListener('blur', () => {
+        if (config.badgeMorphTrigger === 'alt_hover' && !previewForcedMorphed) {
             previewBadgeEl.classList.remove('ls-morphed');
         }
     });
@@ -212,19 +253,20 @@ function bindEvents() {
             if (!preset) return;
             Object.assign(config, preset);
             previewForcedMorphed = false;
-            persistAndRefresh();
+            persistAndRefresh(false);
         });
     });
 
     // All checkboxes & selects
     document.querySelectorAll('input[id^="cfg-"], select[id^="cfg-"]').forEach(el => {
         const key = el.id.replace(/^cfg-/, '');
-        const ev = el.type === 'range' ? 'input' : 'change';
+        const isRange = el.type === 'range';
+        const ev = isRange ? 'input' : 'change';
         el.addEventListener(ev, () => {
             if (el.type === 'checkbox') config[key] = el.checked;
-            else if (el.type === 'range') config[key] = Number(el.value);
+            else if (isRange) config[key] = Number(el.value);
             else config[key] = el.value;
-            persistAndRefresh();
+            persistAndRefresh(isRange);
         });
     });
 

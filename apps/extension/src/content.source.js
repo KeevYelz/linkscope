@@ -290,15 +290,19 @@ import { createTranslator } from './i18n.js';
         if (!linkEl.dataset) linkEl.dataset = {};
         const orig = getLinkHref(linkEl);
         if (!linkEl.dataset.lsOrigHref && orig) linkEl.dataset.lsOrigHref = orig;
-        if (!config.rewriteLinks || !resolved) return;
 
-        const shouldRewrite = Boolean((config.unwrapRedirects && resolved.isRedirect) || resolved.strippedCount > 0);
+        const shouldRewrite = Boolean(config.rewriteLinks && resolved && ((config.unwrapRedirects && resolved.isRedirect) || resolved.strippedCount > 0));
         if (shouldRewrite && resolved.finalUrl && /^https?:\/\//i.test(resolved.finalUrl) && typeof linkEl.href === 'string') {
             linkEl.dataset.lsCleanHref = resolved.finalUrl;
             linkEl.href = resolved.finalUrl;
+        } else if (linkEl.dataset.lsOrigHref && linkEl.dataset.lsCleanHref && typeof linkEl.href === 'string' && linkEl.href === linkEl.dataset.lsCleanHref) {
+            linkEl.href = linkEl.dataset.lsOrigHref;
+            delete linkEl.dataset.lsCleanHref;
         }
-        if (linkEl.hasAttribute('ping')) linkEl.removeAttribute('ping');
-        if (linkEl.hasAttribute('data-jsarwt')) linkEl.removeAttribute('data-jsarwt');
+        if (config.rewriteLinks && resolved) {
+            if (linkEl.hasAttribute('ping')) linkEl.removeAttribute('ping');
+            if (linkEl.hasAttribute('data-jsarwt')) linkEl.removeAttribute('data-jsarwt');
+        }
     }
 
     function queueIntelReport(resolved, info) {
@@ -450,7 +454,18 @@ import { createTranslator } from './i18n.js';
             }
         });
 
+        const scheduleCollapse = (bh) => {
+            if (!bh || !bh._lsBadgeEl) return;
+            clearTimeout(bh._lsMorphCollapseTimer);
+            bh._lsMorphCollapseTimer = setTimeout(() => {
+                if (config.badgeMorphTrigger === 'hover_link' || config.badgeMorphTrigger === 'alt_hover') {
+                    applyBadgeMorphState(bh._lsBadgeEl, false);
+                }
+            }, 90);
+        };
+
         badgeEl.addEventListener('mouseenter', (e) => {
+            clearTimeout(host._lsMorphCollapseTimer);
             if (config.badgeMorphTrigger === 'hover_link') {
                 applyBadgeMorphState(badgeEl, true);
             } else if (config.badgeMorphTrigger === 'alt_hover' && e.altKey) {
@@ -459,16 +474,17 @@ import { createTranslator } from './i18n.js';
         });
         badgeEl.addEventListener('mouseleave', () => {
             if (config.badgeMorphTrigger === 'hover_link' || config.badgeMorphTrigger === 'alt_hover') {
-                applyBadgeMorphState(badgeEl, false);
+                scheduleCollapse(host);
             }
         });
 
-        // Parent link hover triggers for 'hover_link' & 'alt_hover'
+        // Parent link hover triggers for 'hover_link' & 'alt_hover' (with 90ms cross-gap grace corridor)
         if (!link.dataset.lsMorphBound) {
             link.dataset.lsMorphBound = 'true';
             link.addEventListener('mouseenter', (e) => {
                 const bh = link._lsBadgeHost;
                 if (!bh || !bh._lsBadgeEl) return;
+                clearTimeout(bh._lsMorphCollapseTimer);
                 if (config.badgeMorphTrigger === 'hover_link') {
                     applyBadgeMorphState(bh._lsBadgeEl, true);
                 } else if (config.badgeMorphTrigger === 'alt_hover' && e.altKey) {
@@ -479,7 +495,7 @@ import { createTranslator } from './i18n.js';
                 const bh = link._lsBadgeHost;
                 if (!bh || !bh._lsBadgeEl) return;
                 if (config.badgeMorphTrigger === 'hover_link' || config.badgeMorphTrigger === 'alt_hover') {
-                    applyBadgeMorphState(bh._lsBadgeEl, false);
+                    scheduleCollapse(bh);
                 }
             });
         }
@@ -487,7 +503,13 @@ import { createTranslator } from './i18n.js';
         return host;
     }
 
-    // Global Alt-key quick peek when trigger === 'alt_hover'
+    // Global Alt-key quick peek when trigger === 'alt_hover' (plus window blur reset for Alt+Tab)
+    function collapseAltHoverBadges() {
+        if (config.badgeMorphTrigger !== 'alt_hover') return;
+        for (const host of badgeHosts) {
+            if (host.isConnected && host._lsBadgeEl) applyBadgeMorphState(host._lsBadgeEl, false);
+        }
+    }
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Alt' && config.badgeMorphTrigger === 'alt_hover') {
             for (const host of badgeHosts) {
@@ -499,12 +521,9 @@ import { createTranslator } from './i18n.js';
         }
     });
     document.addEventListener('keyup', (e) => {
-        if (e.key === 'Alt' && config.badgeMorphTrigger === 'alt_hover') {
-            for (const host of badgeHosts) {
-                if (host.isConnected && host._lsBadgeEl) applyBadgeMorphState(host._lsBadgeEl, false);
-            }
-        }
+        if (e.key === 'Alt') collapseAltHoverBadges();
     });
+    window.addEventListener('blur', collapseAltHoverBadges);
 
     // ---------------------------------------------------------------------------
     // Hover Intelligence Card (Shadow DOM + Shodan + RDAP + Risk Score + War-Room Link)
@@ -647,10 +666,10 @@ import { createTranslator } from './i18n.js';
             low: { bg: 'rgba(56,189,248,0.14)', fg: p.scheme === 'light' ? '#0369a1' : '#38bdf8' },
             medium: { bg: 'rgba(245,158,11,0.16)', fg: p.scheme === 'light' ? '#b45309' : '#fbbf24' },
             high: { bg: 'rgba(239,68,68,0.18)', fg: p.scheme === 'light' ? '#b91c1c' : '#f87171' },
-            critical: { bg: 'rgba(220,38,38,0.26)', fg: '#fca5a5' }
+            critical: { bg: 'rgba(220,38,38,0.26)', fg: p.scheme === 'light' ? '#991b1b' : '#fca5a5' }
         };
         const rc = riskColors[risk.level] || riskColors.safe;
-        const riskChipHtml = `<span class="ls-risk-chip" style="background:${rc.bg}; color:${rc.fg};" title="${escHtml(risk.signals.join(' · ') || 'No risks')}">🛡️ ${risk.score}/100</span>`;
+        const riskChipHtml = `<span id="ls-risk-chip" class="ls-risk-chip" style="background:${rc.bg}; color:${rc.fg};" title="${escHtml(risk.signals.join(' · ') || 'No risks')}">🛡️ ${risk.score}/100</span>`;
         const offlineChipHtml = (info.geoSource && info.geoSource.startsWith('offline'))
             ? `<span class="ls-offline-pill" title="Resolved from local <2MB LSGP binary DB in ${info.offlineGeoMs ?? 0}ms">⚡ 0ms Local</span>`
             : '';
@@ -751,8 +770,11 @@ import { createTranslator } from './i18n.js';
             if (pb) pb.style.opacity = isCardPinned ? '1' : '0.45';
         });
         card.querySelector('#ls-card-close')?.addEventListener('click', hideHoverCard);
-        card.querySelector('#ls-open-warroom')?.addEventListener('click', () => {
-            sendBg({ type: 'LS_OPEN_WAR_ROOM', focusDomain: resolved.finalDomain });
+        card.querySelector('#ls-open-warroom')?.addEventListener('click', async () => {
+            const res = await sendBg({ type: 'LS_OPEN_WAR_ROOM', focusDomain: resolved.finalDomain });
+            if (!res?.opened) {
+                showToast('🛡️ Domain pinned — click LinkScope icon to open War-Room');
+            }
         });
         card.querySelector('#ls-copy-clean')?.addEventListener('click', () => {
             copyText(targetCleanUrl);
@@ -785,6 +807,7 @@ import { createTranslator } from './i18n.js';
                 <div><b>Updated:</b> ${escHtml(rdap.updated)}</div>
                 ${rdap.remarks ? `<div style="opacity:0.75; font-size:10px; margin-top:2px;">${escHtml(rdap.remarks)}</div>` : ''}
             `;
+            positionCardSmart(clientX, clientY, true);
         });
 
         if (config.cardShowShodan !== false && !latestShodan) {
@@ -795,6 +818,24 @@ import { createTranslator } from './i18n.js';
                 if (sh) {
                     info.shodan = sh;
                     if (targetLink._lsBadgeHost) updateShadowBadgeHost(targetLink._lsBadgeHost, info);
+                    // Recompute Risk Score chip live now that Shodan ports & CVEs arrived
+                    const nextRisk = computeLinkRisk({
+                        domain: resolved.finalDomain,
+                        url: targetCleanUrl,
+                        isPhish: info.isPhish,
+                        shodan: sh,
+                        isRedirect: resolved.isRedirect,
+                        hopsCount: (resolved.hops || []).length,
+                        strippedCount: resolved.strippedCount
+                    });
+                    const chipEl = card.querySelector('#ls-risk-chip');
+                    if (chipEl) {
+                        const nrc = riskColors[nextRisk.level] || riskColors.safe;
+                        chipEl.style.background = nrc.bg;
+                        chipEl.style.color = nrc.fg;
+                        chipEl.title = nextRisk.signals.join(' · ') || 'No risks';
+                        chipEl.textContent = `🛡️ ${nextRisk.score}/100`;
+                    }
                 }
                 const shEl = card.querySelector('#ls-shodan-row');
                 if (shEl) {
@@ -982,6 +1023,13 @@ import { createTranslator } from './i18n.js';
             host.remove();
         }
         badgeHosts.clear();
+        // Restore any rewritten links to their original href before re-evaluating under new config
+        document.querySelectorAll('a[data-ls-orig-href]').forEach(a => {
+            if (typeof a.href === 'string' && a.dataset.lsOrigHref && a.dataset.lsCleanHref && a.href === a.dataset.lsCleanHref) {
+                a.href = a.dataset.lsOrigHref;
+            }
+            delete a.dataset.lsCleanHref;
+        });
         document.querySelectorAll('a[data-ls-observed], a[data-ls-processed]').forEach(a => {
             delete a.dataset.lsObserved;
             delete a.dataset.lsProcessed;
@@ -995,10 +1043,10 @@ import { createTranslator } from './i18n.js';
     chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (!msg || typeof msg !== 'object') return false;
         if (msg.type === 'LS_CONFIG_UPDATED' && msg.config) {
-            const prevStruct = `${config.badgeEnabled}|${config.badgePosition}|${config.externalOnly}|${config.filterVisual}|${config.unwrapRedirects}|${config.stripTrackers}|${config.blacklist}`;
+            const prevStruct = `${config.badgeEnabled}|${config.badgePosition}|${config.externalOnly}|${config.filterVisual}|${config.unwrapRedirects}|${config.rewriteLinks}|${config.stripTrackers}|${config.blacklist}`;
             config = normalizeExtensionConfig(msg.config);
             i18n = createTranslator(config.lang);
-            const nextStruct = `${config.badgeEnabled}|${config.badgePosition}|${config.externalOnly}|${config.filterVisual}|${config.unwrapRedirects}|${config.stripTrackers}|${config.blacklist}`;
+            const nextStruct = `${config.badgeEnabled}|${config.badgePosition}|${config.externalOnly}|${config.filterVisual}|${config.unwrapRedirects}|${config.rewriteLinks}|${config.stripTrackers}|${config.blacklist}`;
             if (prevStruct !== nextStruct) resetAndRescan();
             else refreshAllBadgesInPlace();
             sendResponse({ ok: true });
@@ -1013,15 +1061,34 @@ import { createTranslator } from './i18n.js';
         return false;
     });
 
-    // Dynamic SPA DOM observer
+    // Dynamic SPA DOM observer (handles both newly added nodes AND SPA href reuse on existing <a> tags)
     let domDebounce = null;
     const domObserver = new MutationObserver((mutations) => {
+        let needScan = false;
         for (const m of mutations) {
-            if (m.addedNodes && m.addedNodes.length > 0) {
-                clearTimeout(domDebounce);
-                domDebounce = setTimeout(scanPageLinks, 180);
-                break;
+            if (m.type === 'attributes' && m.attributeName === 'href' && m.target && m.target.tagName === 'A') {
+                const a = m.target;
+                const currentHref = typeof a.href === 'string' ? a.href : '';
+                // Ignore LinkScope's own clean rewrite
+                if (a.dataset.lsCleanHref && currentHref === a.dataset.lsCleanHref) continue;
+                if (a.dataset.lsOrigHref && currentHref === a.dataset.lsOrigHref) continue;
+                if (a._lsBadgeHost) {
+                    badgeHosts.delete(a._lsBadgeHost);
+                    a._lsBadgeHost.remove();
+                    delete a._lsBadgeHost;
+                }
+                delete a.dataset.lsObserved;
+                delete a.dataset.lsProcessed;
+                delete a.dataset.lsOrigHref;
+                delete a.dataset.lsCleanHref;
+                needScan = true;
+            } else if (m.addedNodes && m.addedNodes.length > 0) {
+                needScan = true;
             }
+        }
+        if (needScan) {
+            clearTimeout(domDebounce);
+            domDebounce = setTimeout(scanPageLinks, 180);
         }
     });
 
@@ -1035,6 +1102,6 @@ import { createTranslator } from './i18n.js';
         syncBadgeStyles();
         syncOverlayStyles();
         scanPageLinks();
-        domObserver.observe(document.body, { childList: true, subtree: true });
+        domObserver.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['href'] });
     })();
 })();

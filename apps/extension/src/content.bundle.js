@@ -1674,11 +1674,14 @@ function renderMorphBadgeHtml(info, cfg = {}, opts = {}) {
 
     const flagSvg = renderCountryFlagSvg(info.code, { width: flagW, height: flagH, className: 'ls-flag-svg' });
 
-    // Resolve concrete text values for each text field (auto-deduplicate city-states like Singapore · Singapore)
+    // Resolve concrete text values for each text field (auto-deduplicate city-states in any locale, e.g., 新加坡 · Singapore)
     const countryStr = formatCountry(info.code, info.rawCountry);
     const rawCity = (info.city && info.city !== '-') ? String(info.city).trim() : '';
     const countryVisibleInSameMode = plan.states.country !== 'none' && (plan.states.country === 'shared' || plan.states.country === plan.states.city);
-    const cityStr = (rawCity && !(countryVisibleInSameMode && countryStr && rawCity.toLowerCase() === String(countryStr).trim().toLowerCase())) ? rawCity : '';
+    const cityLower = rawCity.toLowerCase();
+    const matchesLocalizedCountry = Boolean(countryStr && cityLower === String(countryStr).trim().toLowerCase());
+    const matchesRawCountry = Boolean(info.rawCountry && cityLower === String(info.rawCountry).trim().toLowerCase());
+    const cityStr = (rawCity && !(countryVisibleInSameMode && (matchesLocalizedCountry || matchesRawCountry))) ? rawCity : '';
 
     const textEntries = [
         { key: 'country', val: countryStr, cls: 'ls-seg-country' },
@@ -1735,9 +1738,15 @@ function renderMorphBadgeHtml(info, cfg = {}, opts = {}) {
             }
         }
 
-        // Handle spacing between flag and text cleanly when text only appears in Expanded mode
+        // Exact flag-to-text gap across all 16 combinations of (flagState x hasNormalText x hasExpandText)
         const hasNormalText = textEntries.some(e => plan.states[e.key] === 'shared' || plan.states[e.key] === 'normal');
-        const textWrapCls = hasNormalText ? 'ls-badge-text' : 'ls-badge-text ls-badge-text-expand-only';
+        const hasExpandText = textEntries.some(e => plan.states[e.key] === 'shared' || plan.states[e.key] === 'expand');
+        const gapNormal = hasNormalText && (flagState === 'shared' || flagState === 'normal');
+        const gapExpand = hasExpandText && (flagState === 'shared' || flagState === 'expand');
+        let textWrapCls = 'ls-badge-text';
+        if (gapNormal && !gapExpand) textWrapCls = 'ls-badge-text ls-badge-text-normal-only';
+        else if (!gapNormal && gapExpand) textWrapCls = 'ls-badge-text ls-badge-text-expand-only';
+        else if (!gapNormal && !gapExpand) textWrapCls = 'ls-badge-text ls-badge-text-no-gap';
         parts.push(`<span class="${textWrapCls}">${segHtml.join('')}</span>`);
     }
 
@@ -1750,7 +1759,9 @@ function renderMorphBadgeHtml(info, cfg = {}, opts = {}) {
         parts.push(`<span class="ls-cve-dot" title="${cveCount} Shodan CVE(s)"></span>`);
     }
 
-    if (plan.canMorph && !opts.hideMorphAffordance) {
+    const hasActualMorphDelta = (flagState === 'normal' || flagState === 'expand') ||
+        textEntries.some(e => plan.states[e.key] === 'normal' || plan.states[e.key] === 'expand');
+    if (plan.canMorph && hasActualMorphDelta && !opts.hideMorphAffordance) {
         parts.push(`<span class="ls-morph-cue" aria-hidden="true">›</span>`);
     }
 
@@ -1947,6 +1958,16 @@ function buildMorphBadgeCss(cfg = {}, { darkPage = true, shadowScoped = false } 
             margin: 0 0 0 5px${imp};
             padding: 0${imp};
             transition: margin ${anim.dur} ${anim.ease}${imp};
+        }
+        .ls-badge .ls-badge-text.ls-badge-text-no-gap {
+            margin: 0${imp};
+        }
+        .ls-badge .ls-badge-text.ls-badge-text-normal-only {
+            margin: 0 0 0 5px${imp};
+        }
+        .ls-badge.ls-morphed .ls-badge-text.ls-badge-text-normal-only,
+        .ls-badge.ls-morph-hover-badge:hover .ls-badge-text.ls-badge-text-normal-only {
+            margin: 0${imp};
         }
         .ls-badge .ls-badge-text.ls-badge-text-expand-only {
             margin: 0${imp};
@@ -2326,7 +2347,13 @@ function buildCsvReport(items = []) {
             it.geoSource || ''
         ]);
     }
-    return '\uFEFF' + rows.map(r => r.map(c => `"${String(c == null ? '' : c).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+    const safeCsvCell = (val) => {
+        const s = String(val == null ? '' : val);
+        // Neutralize spreadsheet formula injection (CSV/DDE) while keeping bare '-' placeholder intact
+        const neutralized = (/^[=+@\t\r]/.test(s) || /^-[^\s]/.test(s)) ? `'${s}` : s;
+        return `"${neutralized.replace(/"/g, '""')}"`;
+    };
+    return '\uFEFF' + rows.map(r => r.map(safeCsvCell).join(',')).join('\r\n');
 }
 function buildPageMarkdownDigest(items = [], sourceHost = 'page', dateStr = new Date().toISOString().slice(0, 10)) {
     const resolvedCount = items.filter(x => x.ip).length;
@@ -3181,15 +3208,19 @@ function createTranslator(configuredLang = 'auto') {
         if (!linkEl.dataset) linkEl.dataset = {};
         const orig = getLinkHref(linkEl);
         if (!linkEl.dataset.lsOrigHref && orig) linkEl.dataset.lsOrigHref = orig;
-        if (!config.rewriteLinks || !resolved) return;
 
-        const shouldRewrite = Boolean((config.unwrapRedirects && resolved.isRedirect) || resolved.strippedCount > 0);
+        const shouldRewrite = Boolean(config.rewriteLinks && resolved && ((config.unwrapRedirects && resolved.isRedirect) || resolved.strippedCount > 0));
         if (shouldRewrite && resolved.finalUrl && /^https?:\/\//i.test(resolved.finalUrl) && typeof linkEl.href === 'string') {
             linkEl.dataset.lsCleanHref = resolved.finalUrl;
             linkEl.href = resolved.finalUrl;
+        } else if (linkEl.dataset.lsOrigHref && linkEl.dataset.lsCleanHref && typeof linkEl.href === 'string' && linkEl.href === linkEl.dataset.lsCleanHref) {
+            linkEl.href = linkEl.dataset.lsOrigHref;
+            delete linkEl.dataset.lsCleanHref;
         }
-        if (linkEl.hasAttribute('ping')) linkEl.removeAttribute('ping');
-        if (linkEl.hasAttribute('data-jsarwt')) linkEl.removeAttribute('data-jsarwt');
+        if (config.rewriteLinks && resolved) {
+            if (linkEl.hasAttribute('ping')) linkEl.removeAttribute('ping');
+            if (linkEl.hasAttribute('data-jsarwt')) linkEl.removeAttribute('data-jsarwt');
+        }
     }
 
     function queueIntelReport(resolved, info) {
@@ -3341,7 +3372,18 @@ function createTranslator(configuredLang = 'auto') {
             }
         });
 
+        const scheduleCollapse = (bh) => {
+            if (!bh || !bh._lsBadgeEl) return;
+            clearTimeout(bh._lsMorphCollapseTimer);
+            bh._lsMorphCollapseTimer = setTimeout(() => {
+                if (config.badgeMorphTrigger === 'hover_link' || config.badgeMorphTrigger === 'alt_hover') {
+                    applyBadgeMorphState(bh._lsBadgeEl, false);
+                }
+            }, 90);
+        };
+
         badgeEl.addEventListener('mouseenter', (e) => {
+            clearTimeout(host._lsMorphCollapseTimer);
             if (config.badgeMorphTrigger === 'hover_link') {
                 applyBadgeMorphState(badgeEl, true);
             } else if (config.badgeMorphTrigger === 'alt_hover' && e.altKey) {
@@ -3350,16 +3392,17 @@ function createTranslator(configuredLang = 'auto') {
         });
         badgeEl.addEventListener('mouseleave', () => {
             if (config.badgeMorphTrigger === 'hover_link' || config.badgeMorphTrigger === 'alt_hover') {
-                applyBadgeMorphState(badgeEl, false);
+                scheduleCollapse(host);
             }
         });
 
-        // Parent link hover triggers for 'hover_link' & 'alt_hover'
+        // Parent link hover triggers for 'hover_link' & 'alt_hover' (with 90ms cross-gap grace corridor)
         if (!link.dataset.lsMorphBound) {
             link.dataset.lsMorphBound = 'true';
             link.addEventListener('mouseenter', (e) => {
                 const bh = link._lsBadgeHost;
                 if (!bh || !bh._lsBadgeEl) return;
+                clearTimeout(bh._lsMorphCollapseTimer);
                 if (config.badgeMorphTrigger === 'hover_link') {
                     applyBadgeMorphState(bh._lsBadgeEl, true);
                 } else if (config.badgeMorphTrigger === 'alt_hover' && e.altKey) {
@@ -3370,7 +3413,7 @@ function createTranslator(configuredLang = 'auto') {
                 const bh = link._lsBadgeHost;
                 if (!bh || !bh._lsBadgeEl) return;
                 if (config.badgeMorphTrigger === 'hover_link' || config.badgeMorphTrigger === 'alt_hover') {
-                    applyBadgeMorphState(bh._lsBadgeEl, false);
+                    scheduleCollapse(bh);
                 }
             });
         }
@@ -3378,7 +3421,13 @@ function createTranslator(configuredLang = 'auto') {
         return host;
     }
 
-    // Global Alt-key quick peek when trigger === 'alt_hover'
+    // Global Alt-key quick peek when trigger === 'alt_hover' (plus window blur reset for Alt+Tab)
+    function collapseAltHoverBadges() {
+        if (config.badgeMorphTrigger !== 'alt_hover') return;
+        for (const host of badgeHosts) {
+            if (host.isConnected && host._lsBadgeEl) applyBadgeMorphState(host._lsBadgeEl, false);
+        }
+    }
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Alt' && config.badgeMorphTrigger === 'alt_hover') {
             for (const host of badgeHosts) {
@@ -3390,12 +3439,9 @@ function createTranslator(configuredLang = 'auto') {
         }
     });
     document.addEventListener('keyup', (e) => {
-        if (e.key === 'Alt' && config.badgeMorphTrigger === 'alt_hover') {
-            for (const host of badgeHosts) {
-                if (host.isConnected && host._lsBadgeEl) applyBadgeMorphState(host._lsBadgeEl, false);
-            }
-        }
+        if (e.key === 'Alt') collapseAltHoverBadges();
     });
+    window.addEventListener('blur', collapseAltHoverBadges);
 
     // ---------------------------------------------------------------------------
     // Hover Intelligence Card (Shadow DOM + Shodan + RDAP + Risk Score + War-Room Link)
@@ -3538,10 +3584,10 @@ function createTranslator(configuredLang = 'auto') {
             low: { bg: 'rgba(56,189,248,0.14)', fg: p.scheme === 'light' ? '#0369a1' : '#38bdf8' },
             medium: { bg: 'rgba(245,158,11,0.16)', fg: p.scheme === 'light' ? '#b45309' : '#fbbf24' },
             high: { bg: 'rgba(239,68,68,0.18)', fg: p.scheme === 'light' ? '#b91c1c' : '#f87171' },
-            critical: { bg: 'rgba(220,38,38,0.26)', fg: '#fca5a5' }
+            critical: { bg: 'rgba(220,38,38,0.26)', fg: p.scheme === 'light' ? '#991b1b' : '#fca5a5' }
         };
         const rc = riskColors[risk.level] || riskColors.safe;
-        const riskChipHtml = `<span class="ls-risk-chip" style="background:${rc.bg}; color:${rc.fg};" title="${escHtml(risk.signals.join(' · ') || 'No risks')}">🛡️ ${risk.score}/100</span>`;
+        const riskChipHtml = `<span id="ls-risk-chip" class="ls-risk-chip" style="background:${rc.bg}; color:${rc.fg};" title="${escHtml(risk.signals.join(' · ') || 'No risks')}">🛡️ ${risk.score}/100</span>`;
         const offlineChipHtml = (info.geoSource && info.geoSource.startsWith('offline'))
             ? `<span class="ls-offline-pill" title="Resolved from local <2MB LSGP binary DB in ${info.offlineGeoMs ?? 0}ms">⚡ 0ms Local</span>`
             : '';
@@ -3642,8 +3688,11 @@ function createTranslator(configuredLang = 'auto') {
             if (pb) pb.style.opacity = isCardPinned ? '1' : '0.45';
         });
         card.querySelector('#ls-card-close')?.addEventListener('click', hideHoverCard);
-        card.querySelector('#ls-open-warroom')?.addEventListener('click', () => {
-            sendBg({ type: 'LS_OPEN_WAR_ROOM', focusDomain: resolved.finalDomain });
+        card.querySelector('#ls-open-warroom')?.addEventListener('click', async () => {
+            const res = await sendBg({ type: 'LS_OPEN_WAR_ROOM', focusDomain: resolved.finalDomain });
+            if (!res?.opened) {
+                showToast('🛡️ Domain pinned — click LinkScope icon to open War-Room');
+            }
         });
         card.querySelector('#ls-copy-clean')?.addEventListener('click', () => {
             copyText(targetCleanUrl);
@@ -3676,6 +3725,7 @@ function createTranslator(configuredLang = 'auto') {
                 <div><b>Updated:</b> ${escHtml(rdap.updated)}</div>
                 ${rdap.remarks ? `<div style="opacity:0.75; font-size:10px; margin-top:2px;">${escHtml(rdap.remarks)}</div>` : ''}
             `;
+            positionCardSmart(clientX, clientY, true);
         });
 
         if (config.cardShowShodan !== false && !latestShodan) {
@@ -3686,6 +3736,24 @@ function createTranslator(configuredLang = 'auto') {
                 if (sh) {
                     info.shodan = sh;
                     if (targetLink._lsBadgeHost) updateShadowBadgeHost(targetLink._lsBadgeHost, info);
+                    // Recompute Risk Score chip live now that Shodan ports & CVEs arrived
+                    const nextRisk = computeLinkRisk({
+                        domain: resolved.finalDomain,
+                        url: targetCleanUrl,
+                        isPhish: info.isPhish,
+                        shodan: sh,
+                        isRedirect: resolved.isRedirect,
+                        hopsCount: (resolved.hops || []).length,
+                        strippedCount: resolved.strippedCount
+                    });
+                    const chipEl = card.querySelector('#ls-risk-chip');
+                    if (chipEl) {
+                        const nrc = riskColors[nextRisk.level] || riskColors.safe;
+                        chipEl.style.background = nrc.bg;
+                        chipEl.style.color = nrc.fg;
+                        chipEl.title = nextRisk.signals.join(' · ') || 'No risks';
+                        chipEl.textContent = `🛡️ ${nextRisk.score}/100`;
+                    }
                 }
                 const shEl = card.querySelector('#ls-shodan-row');
                 if (shEl) {
@@ -3873,6 +3941,13 @@ function createTranslator(configuredLang = 'auto') {
             host.remove();
         }
         badgeHosts.clear();
+        // Restore any rewritten links to their original href before re-evaluating under new config
+        document.querySelectorAll('a[data-ls-orig-href]').forEach(a => {
+            if (typeof a.href === 'string' && a.dataset.lsOrigHref && a.dataset.lsCleanHref && a.href === a.dataset.lsCleanHref) {
+                a.href = a.dataset.lsOrigHref;
+            }
+            delete a.dataset.lsCleanHref;
+        });
         document.querySelectorAll('a[data-ls-observed], a[data-ls-processed]').forEach(a => {
             delete a.dataset.lsObserved;
             delete a.dataset.lsProcessed;
@@ -3886,10 +3961,10 @@ function createTranslator(configuredLang = 'auto') {
     chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (!msg || typeof msg !== 'object') return false;
         if (msg.type === 'LS_CONFIG_UPDATED' && msg.config) {
-            const prevStruct = `${config.badgeEnabled}|${config.badgePosition}|${config.externalOnly}|${config.filterVisual}|${config.unwrapRedirects}|${config.stripTrackers}|${config.blacklist}`;
+            const prevStruct = `${config.badgeEnabled}|${config.badgePosition}|${config.externalOnly}|${config.filterVisual}|${config.unwrapRedirects}|${config.rewriteLinks}|${config.stripTrackers}|${config.blacklist}`;
             config = normalizeExtensionConfig(msg.config);
             i18n = createTranslator(config.lang);
-            const nextStruct = `${config.badgeEnabled}|${config.badgePosition}|${config.externalOnly}|${config.filterVisual}|${config.unwrapRedirects}|${config.stripTrackers}|${config.blacklist}`;
+            const nextStruct = `${config.badgeEnabled}|${config.badgePosition}|${config.externalOnly}|${config.filterVisual}|${config.unwrapRedirects}|${config.rewriteLinks}|${config.stripTrackers}|${config.blacklist}`;
             if (prevStruct !== nextStruct) resetAndRescan();
             else refreshAllBadgesInPlace();
             sendResponse({ ok: true });
@@ -3904,15 +3979,34 @@ function createTranslator(configuredLang = 'auto') {
         return false;
     });
 
-    // Dynamic SPA DOM observer
+    // Dynamic SPA DOM observer (handles both newly added nodes AND SPA href reuse on existing <a> tags)
     let domDebounce = null;
     const domObserver = new MutationObserver((mutations) => {
+        let needScan = false;
         for (const m of mutations) {
-            if (m.addedNodes && m.addedNodes.length > 0) {
-                clearTimeout(domDebounce);
-                domDebounce = setTimeout(scanPageLinks, 180);
-                break;
+            if (m.type === 'attributes' && m.attributeName === 'href' && m.target && m.target.tagName === 'A') {
+                const a = m.target;
+                const currentHref = typeof a.href === 'string' ? a.href : '';
+                // Ignore LinkScope's own clean rewrite
+                if (a.dataset.lsCleanHref && currentHref === a.dataset.lsCleanHref) continue;
+                if (a.dataset.lsOrigHref && currentHref === a.dataset.lsOrigHref) continue;
+                if (a._lsBadgeHost) {
+                    badgeHosts.delete(a._lsBadgeHost);
+                    a._lsBadgeHost.remove();
+                    delete a._lsBadgeHost;
+                }
+                delete a.dataset.lsObserved;
+                delete a.dataset.lsProcessed;
+                delete a.dataset.lsOrigHref;
+                delete a.dataset.lsCleanHref;
+                needScan = true;
+            } else if (m.addedNodes && m.addedNodes.length > 0) {
+                needScan = true;
             }
+        }
+        if (needScan) {
+            clearTimeout(domDebounce);
+            domDebounce = setTimeout(scanPageLinks, 180);
         }
     });
 
@@ -3926,7 +4020,7 @@ function createTranslator(configuredLang = 'auto') {
         syncBadgeStyles();
         syncOverlayStyles();
         scanPageLinks();
-        domObserver.observe(document.body, { childList: true, subtree: true });
+        domObserver.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['href'] });
     })();
 })();
 

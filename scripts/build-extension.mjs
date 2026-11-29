@@ -5,6 +5,7 @@
  */
 import fs from 'fs';
 import path from 'path';
+import zlib from 'zlib';
 import { execFileSync } from 'child_process';
 import { fileURLToPath } from 'url';
 
@@ -125,17 +126,115 @@ function createFirefoxManifest(chromeManifest) {
     return ff;
 }
 
+// Precomputed IEEE 802.3 CRC32 table for spec-compliant POSIX-path ZIP packaging (Firefox AMO / CWS / Edge safe)
+const CRC32_TABLE = new Uint32Array(256);
+for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+    CRC32_TABLE[i] = c >>> 0;
+}
+
+function crc32(buf) {
+    let c = 0xFFFFFFFF;
+    for (let i = 0; i < buf.length; i++) {
+        c = CRC32_TABLE[(c ^ buf[i]) & 0xFF] ^ (c >>> 8);
+    }
+    return (c ^ 0xFFFFFFFF) >>> 0;
+}
+
+function collectFilesRecursive(rootDir, relBase = '') {
+    const entries = [];
+    const items = fs.readdirSync(path.join(rootDir, relBase), { withFileTypes: true })
+        .sort((a, b) => a.name.localeCompare(b.name));
+    for (const item of items) {
+        const rel = relBase ? `${relBase}/${item.name}` : item.name;
+        const abs = path.join(rootDir, rel);
+        if (item.isDirectory()) {
+            entries.push(...collectFilesRecursive(rootDir, rel));
+        } else {
+            entries.push({ posixName: rel.replace(/\\/g, '/'), absPath: abs });
+        }
+    }
+    return entries;
+}
+
 function zipFolder(sourceDir, outZipPath) {
     if (fs.existsSync(outZipPath)) fs.unlinkSync(outZipPath);
-    if (process.platform === 'win32') {
-        execFileSync('powershell.exe', [
-            '-NoProfile',
-            '-Command',
-            `Compress-Archive -Path "${sourceDir}\\*" -DestinationPath "${outZipPath}" -CompressionLevel Optimal -Force`
-        ], { stdio: 'inherit' });
-    } else {
-        execFileSync('zip', ['-r', '-9', outZipPath, '.'], { cwd: sourceDir, stdio: 'inherit' });
+    const files = collectFilesRecursive(sourceDir);
+    const localChunks = [];
+    const centralChunks = [];
+    let offset = 0;
+
+    // Deterministic DOS timestamp (2026-11-29 00:00:00)
+    const dosTime = 0;
+    const dosDate = ((2026 - 1980) << 9) | (11 << 5) | 29;
+
+    for (const f of files) {
+        if (f.posixName.includes('\\')) {
+            throw new Error(`ZIP entry must use POSIX forward slashes: ${f.posixName}`);
+        }
+        const raw = fs.readFileSync(f.absPath);
+        const nameBuf = Buffer.from(f.posixName, 'utf8');
+        const crc = crc32(raw);
+
+        // Already-compressed assets (.gz, .png) store directly if deflate doesn't shrink them
+        const deflated = zlib.deflateRawSync(raw, { level: 9 });
+        const useDeflate = deflated.length < raw.length;
+        const compBuf = useDeflate ? deflated : raw;
+        const method = useDeflate ? 8 : 0;
+
+        // Local file header (30 bytes + filename)
+        const lfh = Buffer.alloc(30);
+        lfh.writeUInt32LE(0x04034b50, 0);
+        lfh.writeUInt16LE(20, 4);        // version needed 2.0
+        lfh.writeUInt16LE(0x0800, 6);    // UTF-8 filename flag
+        lfh.writeUInt16LE(method, 8);
+        lfh.writeUInt16LE(dosTime, 10);
+        lfh.writeUInt16LE(dosDate, 12);
+        lfh.writeUInt32LE(crc, 14);
+        lfh.writeUInt32LE(compBuf.length, 18);
+        lfh.writeUInt32LE(raw.length, 22);
+        lfh.writeUInt16LE(nameBuf.length, 26);
+        lfh.writeUInt16LE(0, 28);
+        localChunks.push(lfh, nameBuf, compBuf);
+
+        // Central directory header (46 bytes + filename)
+        const cdh = Buffer.alloc(46);
+        cdh.writeUInt32LE(0x02014b50, 0);
+        cdh.writeUInt16LE(0x0314, 4);    // version made by: Unix / 2.0
+        cdh.writeUInt16LE(20, 6);        // version needed: 2.0
+        cdh.writeUInt16LE(0x0800, 8);    // UTF-8 filename flag
+        cdh.writeUInt16LE(method, 10);
+        cdh.writeUInt16LE(dosTime, 12);
+        cdh.writeUInt16LE(dosDate, 14);
+        cdh.writeUInt32LE(crc, 16);
+        cdh.writeUInt32LE(compBuf.length, 20);
+        cdh.writeUInt32LE(raw.length, 24);
+        cdh.writeUInt16LE(nameBuf.length, 28);
+        cdh.writeUInt16LE(0, 30);
+        cdh.writeUInt16LE(0, 32);
+        cdh.writeUInt16LE(0, 34);
+        cdh.writeUInt16LE(0, 36);
+        cdh.writeUInt32LE((0o100644 << 16) >>> 0, 38); // regular file rw-r--r--
+        cdh.writeUInt32LE(offset, 42);
+        centralChunks.push(cdh, nameBuf);
+
+        offset += lfh.length + nameBuf.length + compBuf.length;
     }
+
+    const centralBuf = Buffer.concat(centralChunks);
+    const eocd = Buffer.alloc(22);
+    eocd.writeUInt32LE(0x06054b50, 0);
+    eocd.writeUInt16LE(0, 4);
+    eocd.writeUInt16LE(0, 6);
+    eocd.writeUInt16LE(files.length, 8);
+    eocd.writeUInt16LE(files.length, 10);
+    eocd.writeUInt32LE(centralBuf.length, 12);
+    eocd.writeUInt32LE(offset, 16);
+    eocd.writeUInt16LE(0, 20);
+
+    const zipBuf = Buffer.concat([...localChunks, centralBuf, eocd]);
+    fs.writeFileSync(outZipPath, zipBuf);
 }
 
 function main() {

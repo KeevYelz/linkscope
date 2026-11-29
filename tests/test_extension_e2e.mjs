@@ -114,6 +114,16 @@ function startFixtureServer() {
 </html>`;
     return new Promise((resolve) => {
         const srv = http.createServer((req, res) => {
+            if (req.url === '/short-302') {
+                res.writeHead(302, { 'Location': 'http://127.0.0.1:' + srv.address().port + '/landed?utm_source=short302&fbclid=xyz' });
+                res.end();
+                return;
+            }
+            if (req.url && req.url.startsWith('/landed')) {
+                res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+                res.end('<html><body>Landed</body></html>');
+                return;
+            }
             res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
             res.end(html);
         });
@@ -124,9 +134,29 @@ function startFixtureServer() {
     });
 }
 
+function verifyZipUsesPosixPaths(zipPath) {
+    const buf = fs.readFileSync(zipPath);
+    let pos = 0;
+    let entryCount = 0;
+    while (pos + 30 <= buf.length && buf.readUInt32LE(pos) === 0x04034b50) {
+        const compSize = buf.readUInt32LE(pos + 18);
+        const nameLen = buf.readUInt16LE(pos + 26);
+        const extraLen = buf.readUInt16LE(pos + 28);
+        const name = buf.subarray(pos + 30, pos + 30 + nameLen).toString('utf8');
+        assert(!name.includes('\\'), `ZIP ${path.basename(zipPath)} contains illegal Windows backslash path: ${name}`);
+        entryCount++;
+        pos += 30 + nameLen + extraLen + compSize;
+    }
+    assert(entryCount >= 20, `Expected >=20 entries in ${path.basename(zipPath)}, got ${entryCount}`);
+    return entryCount;
+}
+
 async function main() {
     assert(chromePath, 'Chrome executable not found');
     assert(fs.existsSync(path.join(EXT_PATH, 'manifest.json')), 'dist/chrome missing — run `npm run build:extension` first');
+    const chromeZipEntries = verifyZipUsesPosixPaths(path.join(ROOT, 'dist', 'linkscope-chrome-mv3.zip'));
+    const ffZipEntries = verifyZipUsesPosixPaths(path.join(ROOT, 'dist', 'linkscope-firefox-mv3.zip'));
+    console.log(`✓ Verified POSIX-slash ZIP integrity: Chrome (${chromeZipEntries} entries), Firefox (${ffZipEntries} entries)`);
 
     const { server, url: fixtureUrl } = await startFixtureServer();
     const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ls-mv3-e2e-'));
@@ -242,7 +272,30 @@ async function main() {
         assert(pageAudit.oauthHref.includes('/login/oauth/authorize'), 'OAuth URL must remain 100% untouched');
         assert.strictEqual(pageAudit.overlayExists, true, 'Shadow DOM Hover Card overlay must exist');
 
-        // 2. Open REAL Popup page (`chrome-extension://<id>/src/popup.html`) and audit runtime + offline DB + Morph Studio
+        // 1b. Test SPA href reuse mutation & config toggle link restoration inside real MV3 content script
+        const spaEval = await browserCdp.send('Runtime.evaluate', {
+            returnByValue: true,
+            awaitPromise: true,
+            expression: `(async () => {
+                const a = document.getElementById('ext-cf');
+                a.href = 'https://168.95.1.1/spa-switched';
+                const start = Date.now();
+                let nextFlag = '';
+                while (Date.now() - start < 4000) {
+                    const host = a.nextElementSibling;
+                    const aria = host?.classList?.contains('ls-ext-badge-host')
+                        ? host.shadowRoot?.querySelector('svg.ls-flag-svg')?.getAttribute('aria-label') || ''
+                        : '';
+                    if (aria === 'TW') { nextFlag = aria; break; }
+                    await new Promise(r => setTimeout(r, 120));
+                }
+                return { nextFlag };
+            })()`
+        }, pageSid);
+        assert.strictEqual(spaEval.result?.value?.nextFlag, 'TW', 'SPA href reuse mutation must replace stale US badge with TW badge');
+        console.log('✓ MV3 Content Script SPA href-reuse mutation verified (US -> TW)');
+
+        // 2. Open REAL Popup page (`chrome-extension://<id>/src/popup.html`) and audit runtime + offline DB + Morph Studio + 302 Shortener Probe
         const { targetId: popupTid } = await browserCdp.send('Target.createTarget', { url: `chrome-extension://${extId}/src/popup.html` });
         const { sessionId: popupSid } = await browserCdp.send('Target.attachToTarget', { targetId: popupTid, flatten: true });
         await browserCdp.send('Runtime.enable', {}, popupSid);
@@ -252,6 +305,11 @@ async function main() {
             awaitPromise: true,
             expression: `(async () => {
                 const swCheck = await new Promise(res => chrome.runtime.sendMessage({ type: 'LS_LOOKUP_OFFLINE_IP', ip: '1.1.1.1' }, res));
+                const shortProbe = await new Promise(res => chrome.runtime.sendMessage({
+                    type: 'LS_PROBE_SHORTENER',
+                    url: ${JSON.stringify(fixtureUrl + 'short-302')},
+                    forceNetworkProbe: true
+                }, res));
                 const previewBadge = document.getElementById('morph-preview-host')?.shadowRoot?.querySelector('.ls-badge');
                 const w1 = previewBadge ? previewBadge.getBoundingClientRect().width : 0;
                 document.getElementById('btn-preview-morph')?.click();
@@ -262,6 +320,8 @@ async function main() {
                     dbPill: document.getElementById('db-pill')?.textContent || '',
                     swOfflineHit: swCheck?.hit || null,
                     swLookupMs: swCheck?.ms ?? -1,
+                    shortProbeFinal: shortProbe?.resolved?.cleanUrl || '',
+                    shortProbeStripped: shortProbe?.resolved?.strippedCount ?? 0,
                     previewExpanded: w2 > w1 + 30,
                     previewWidths: { w1: Math.round(w1), w2: Math.round(w2) },
                     hasWarRoomBtn: Boolean(document.getElementById('btn-open-warroom'))
@@ -272,8 +332,27 @@ async function main() {
         console.log('MV3 Popup Audit:', JSON.stringify(popupRes, null, 2));
         assert(popupRes?.swOfflineHit?.asnNum === 13335 && popupRes?.swOfflineHit?.provider?.name === 'Cloudflare', 'Service Worker LS_LOOKUP_OFFLINE_IP must resolve 1.1.1.1 -> Cloudflare AS13335');
         assert(popupRes.swLookupMs >= 0 && popupRes.swLookupMs < 5, `Service Worker offline lookup must be ~0ms, got ${popupRes.swLookupMs}ms`);
+        assert.strictEqual(popupRes.shortProbeFinal, `${fixtureUrl}landed`, `Service Worker LS_PROBE_SHORTENER must follow 302 redirect & strip trackers cleanly, got ${popupRes.shortProbeFinal}`);
+        assert.strictEqual(popupRes.shortProbeStripped, 2, 'Shortener probe must strip utm_source & fbclid');
         assert.strictEqual(popupRes.previewExpanded, true, `Popup live Morph Preview must expand smoothly, got ${JSON.stringify(popupRes.previewWidths)}`);
         assert.strictEqual(popupRes.hasWarRoomBtn, true);
+
+        // 2b. Verify disabling rewriteLinks in config restores original href on fixture page
+        await browserCdp.send('Runtime.evaluate', {
+            returnByValue: true,
+            awaitPromise: true,
+            expression: `(async () => {
+                const cur = await new Promise(res => chrome.runtime.sendMessage({ type: 'LS_GET_CONFIG' }, res));
+                await new Promise(res => chrome.runtime.sendMessage({ type: 'LS_SET_CONFIG', config: { ...cur.config, rewriteLinks: false } }, res));
+            })()`
+        }, popupSid);
+        await new Promise(r => setTimeout(r, 450));
+        const restoreEval = await browserCdp.send('Runtime.evaluate', {
+            returnByValue: true,
+            expression: `document.getElementById('ext-redir')?.href || ''`
+        }, pageSid);
+        assert(String(restoreEval.result?.value || '').includes('google.com/url'), `Disabling rewriteLinks must restore original href, got ${restoreEval.result?.value}`);
+        console.log('✓ MV3 Config toggle (rewriteLinks=false) cleanly restored original href');
 
         // 3. Open REAL Side Panel War-Room (`chrome-extension://<id>/src/sidepanel.html`) and audit live telemetry + SVG charts
         const { targetId: spTid } = await browserCdp.send('Target.createTarget', { url: `chrome-extension://${extId}/src/sidepanel.html` });

@@ -184,7 +184,39 @@ async function main() {
             assert(!html.includes('ls-badge-text"><span class="ls-sep">'), `Leading separator in text wrap for masks ${nMask}/${eMask}`);
         }
     }
-    console.log('✓ Kinetic Morphing Badge engine (presets + zero-orphan separator invariants) passed.');
+    // Locale-aware city-state deduplication (zh-TW '新加坡' + rawCity 'Singapore' must not duplicate)
+    const sgZhHtml = renderMorphBadgeHtml(
+        { code: 'sg', rawCountry: 'Singapore', city: 'Singapore', ip: '151.101.1.69' },
+        { ...MORPH_PRESETS.country_telemetry },
+        { formatCountry: () => '新加坡' }
+    );
+    assert(sgZhHtml.includes('新加坡') && !sgZhHtml.includes('ls-seg-city'), 'City-state Singapore must deduplicate even in zh-TW locale');
+
+    // Flag-disabled spacing & phantom morph-cue suppression regressions
+    const noFlagHtml = renderMorphBadgeHtml(sampleInfo, {
+        badgeFlag: false, badgeCountry: true, badgeCity: false, badgeIp: false, badgeCloud: false, badgePing: false,
+        badgeExpandFlag: false, badgeExpandCountry: true, badgeExpandCity: false, badgeExpandIp: true, badgeExpandCloud: false, badgeExpandPing: false,
+        badgeMorphTrigger: 'hover_badge'
+    });
+    assert(noFlagHtml.includes('ls-badge-text-no-gap'), 'Flagless badge must use ls-badge-text-no-gap');
+    const phantomCueHtml = renderMorphBadgeHtml(
+        { code: 'us', rawCountry: 'United States', city: '-', ip: '1.1.1.1' },
+        {
+            badgeFlag: true, badgeCountry: true, badgeCity: false, badgeIp: false, badgeCloud: false, badgePing: false,
+            badgeExpandFlag: true, badgeExpandCountry: true, badgeExpandCity: true, badgeExpandIp: false, badgeExpandCloud: false, badgeExpandPing: false,
+            badgeMorphTrigger: 'hover_badge'
+        }
+    );
+    assert(!phantomCueHtml.includes('ls-morph-cue'), 'Empty expand delta (missing city) must not render phantom morph cue');
+
+    // Truncated / malformed LSGP binary buffer rejection
+    assert.throws(() => new OfflineGeoIPDatabase(new Uint8Array(10)), /too small/);
+    const badBuf = new Uint8Array(32);
+    new DataView(badBuf.buffer).setUint32(0, 0x5047534C, true);
+    new DataView(badBuf.buffer).setUint16(4, 1, true);
+    new DataView(badBuf.buffer).setUint16(20, 50, true); // claims 50 countries (100 bytes) in 32-byte buffer
+    assert.throws(() => new OfflineGeoIPDatabase(badBuf), /Unexpected EOF/);
+    console.log('✓ Kinetic Morphing Badge engine (presets + zero-orphan separator + edge-case invariants) passed.');
 
     console.log('=== [Core 8/8] Reports (Markdown Card, Page Briefing, CSV & HTML War-Room) + Themes ===');
     const md = buildMarkdownSecurityCard(sampleInfo, { finalUrl: 'https://cloudflare.com', cleanUrl: 'https://cloudflare.com', hops: ['t.co', 'cloudflare.com'], strippedCount: 1 }, sampleInfo.shodan);
@@ -192,11 +224,18 @@ async function main() {
     const items = [{
         rawUrl: 'https://t.co/abc', finalUrl: 'https://cloudflare.com', cleanUrl: 'https://cloudflare.com',
         finalDom: 'cloudflare.com', rootDom: 'cloudflare.com', ip: '104.21.41.121', code: 'US',
-        country: 'United States', city: 'San Francisco', isp: 'Cloudflare (AS13335)', provider: 'Cloudflare',
+        country: 'United States', city: 'San Francisco', isp: '=HYPERLINK("http://evil.test","click")', provider: 'Cloudflare',
         ports: [80, 443], vulns: ['CVE-2024-9999'], isHttps: true, isRedirect: true, strippedCount: 1
+    }, {
+        rawUrl: 'https://example.org/', finalUrl: 'https://example.org/', cleanUrl: 'https://example.org/',
+        finalDom: 'example.org', rootDom: 'example.org', ip: '93.184.216.34', code: 'US',
+        country: 'United States', city: '-', isp: '-', provider: '',
+        ports: [], vulns: [], isHttps: true, isRedirect: false, strippedCount: 0
     }];
     const csv = buildCsvReport(items);
     assert(csv.startsWith('\uFEFF') && csv.includes('cloudflare.com') && csv.includes('CVE-2024-9999'));
+    assert(csv.includes('"\'=HYPERLINK(""http://evil.test"",""click"")"'), 'CSV formula injection must be neutralized with leading apostrophe');
+    assert(csv.includes('","-",'), 'Standalone dash placeholder in CSV must remain intact');
     const digest = buildPageMarkdownDigest(items, 'news.ycombinator.com');
     assert(digest.includes('LinkScope Intelligence Briefing') && digest.includes('| `cloudflare.com` |'));
     const htmlWr = buildHtmlWarRoomReport(items, { currentHost: 'news.ycombinator.com' });

@@ -146,11 +146,14 @@ export function renderMorphBadgeHtml(info, cfg = {}, opts = {}) {
 
     const flagSvg = renderCountryFlagSvg(info.code, { width: flagW, height: flagH, className: 'ls-flag-svg' });
 
-    // Resolve concrete text values for each text field (auto-deduplicate city-states like Singapore · Singapore)
+    // Resolve concrete text values for each text field (auto-deduplicate city-states in any locale, e.g., 新加坡 · Singapore)
     const countryStr = formatCountry(info.code, info.rawCountry);
     const rawCity = (info.city && info.city !== '-') ? String(info.city).trim() : '';
     const countryVisibleInSameMode = plan.states.country !== 'none' && (plan.states.country === 'shared' || plan.states.country === plan.states.city);
-    const cityStr = (rawCity && !(countryVisibleInSameMode && countryStr && rawCity.toLowerCase() === String(countryStr).trim().toLowerCase())) ? rawCity : '';
+    const cityLower = rawCity.toLowerCase();
+    const matchesLocalizedCountry = Boolean(countryStr && cityLower === String(countryStr).trim().toLowerCase());
+    const matchesRawCountry = Boolean(info.rawCountry && cityLower === String(info.rawCountry).trim().toLowerCase());
+    const cityStr = (rawCity && !(countryVisibleInSameMode && (matchesLocalizedCountry || matchesRawCountry))) ? rawCity : '';
 
     const textEntries = [
         { key: 'country', val: countryStr, cls: 'ls-seg-country' },
@@ -207,9 +210,15 @@ export function renderMorphBadgeHtml(info, cfg = {}, opts = {}) {
             }
         }
 
-        // Handle spacing between flag and text cleanly when text only appears in Expanded mode
+        // Exact flag-to-text gap across all 16 combinations of (flagState x hasNormalText x hasExpandText)
         const hasNormalText = textEntries.some(e => plan.states[e.key] === 'shared' || plan.states[e.key] === 'normal');
-        const textWrapCls = hasNormalText ? 'ls-badge-text' : 'ls-badge-text ls-badge-text-expand-only';
+        const hasExpandText = textEntries.some(e => plan.states[e.key] === 'shared' || plan.states[e.key] === 'expand');
+        const gapNormal = hasNormalText && (flagState === 'shared' || flagState === 'normal');
+        const gapExpand = hasExpandText && (flagState === 'shared' || flagState === 'expand');
+        let textWrapCls = 'ls-badge-text';
+        if (gapNormal && !gapExpand) textWrapCls = 'ls-badge-text ls-badge-text-normal-only';
+        else if (!gapNormal && gapExpand) textWrapCls = 'ls-badge-text ls-badge-text-expand-only';
+        else if (!gapNormal && !gapExpand) textWrapCls = 'ls-badge-text ls-badge-text-no-gap';
         parts.push(`<span class="${textWrapCls}">${segHtml.join('')}</span>`);
     }
 
@@ -222,7 +231,9 @@ export function renderMorphBadgeHtml(info, cfg = {}, opts = {}) {
         parts.push(`<span class="ls-cve-dot" title="${cveCount} Shodan CVE(s)"></span>`);
     }
 
-    if (plan.canMorph && !opts.hideMorphAffordance) {
+    const hasActualMorphDelta = (flagState === 'normal' || flagState === 'expand') ||
+        textEntries.some(e => plan.states[e.key] === 'normal' || plan.states[e.key] === 'expand');
+    if (plan.canMorph && hasActualMorphDelta && !opts.hideMorphAffordance) {
         parts.push(`<span class="ls-morph-cue" aria-hidden="true">›</span>`);
     }
 
@@ -420,6 +431,16 @@ export function buildMorphBadgeCss(cfg = {}, { darkPage = true, shadowScoped = f
             margin: 0 0 0 5px${imp};
             padding: 0${imp};
             transition: margin ${anim.dur} ${anim.ease}${imp};
+        }
+        .ls-badge .ls-badge-text.ls-badge-text-no-gap {
+            margin: 0${imp};
+        }
+        .ls-badge .ls-badge-text.ls-badge-text-normal-only {
+            margin: 0 0 0 5px${imp};
+        }
+        .ls-badge.ls-morphed .ls-badge-text.ls-badge-text-normal-only,
+        .ls-badge.ls-morph-hover-badge:hover .ls-badge-text.ls-badge-text-normal-only {
+            margin: 0${imp};
         }
         .ls-badge .ls-badge-text.ls-badge-text-expand-only {
             margin: 0${imp};

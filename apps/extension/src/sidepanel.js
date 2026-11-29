@@ -49,6 +49,28 @@ function showToast(msg) {
     toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
 }
 
+function copyTextSafe(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        return navigator.clipboard.writeText(text).catch(() => {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.cssText = 'position:fixed;left:-9999px;top:-9999px;';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+        });
+    }
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.cssText = 'position:fixed;left:-9999px;top:-9999px;';
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+    return Promise.resolve();
+}
+
 function downloadTextFile(filename, content, mime) {
     const blob = new Blob([content], { type: mime });
     const url = URL.createObjectURL(blob);
@@ -101,30 +123,44 @@ function renderTopologySvg(items, hostLabel) {
 
     summaryEl.textContent = `${domMap.size} domains`;
 
-    const W = 340, H = 162, cx = W / 2, cy = H / 2;
-    const rx = 118, ry = 56;
+    const W = 340, H = 176, cx = W / 2, cy = H / 2;
+    const rx = 114, ry = 58;
     let edgesSvg = '';
     let nodesSvg = '';
 
+    const truncateHost = (str, maxLen = 15) => {
+        if (!str || str.length <= maxLen) return str || '';
+        return str.slice(0, maxLen - 1).replace(/\.+$/, '') + '…';
+    };
+
     nodes.forEach((n, idx) => {
         const angle = (idx / nodes.length) * Math.PI * 2 - Math.PI / 2;
-        const nx = cx + Math.cos(angle) * rx;
-        const ny = cy + Math.sin(angle) * ry;
+        const cosA = Math.cos(angle);
+        const sinA = Math.sin(angle);
+        const nx = cx + cosA * rx;
+        const ny = cy + sinA * ry;
         const score = n.risk?.score || 0;
         const color = score >= 40 || n.isPhish ? '#ef4444' : (score >= 20 || !n.isHttps ? '#f59e0b' : (n.provider ? '#38bdf8' : '#10b981'));
-        const shortDom = n.finalDom.length > 16 ? n.finalDom.slice(0, 14) + '…' : n.finalDom;
-        const labelY = ny > cy ? ny + 15 : ny - 10;
+        const shortDom = truncateHost(n.finalDom, 15);
+        const isTopOrBottom = Math.abs(cosA) < 0.25;
+        const labelX = isTopOrBottom ? nx : (cosA > 0 ? nx + 10 : nx - 10);
+        const labelY = isTopOrBottom ? (sinA > 0 ? ny + 16 : ny - 11) : (ny + 3);
+        const anchor = isTopOrBottom ? 'middle' : (cosA > 0 ? 'start' : 'end');
+        // Clamp horizontal label X inside viewBox bounds
+        const clampedX = Math.max(4, Math.min(W - 4, labelX));
+        const finalAnchor = clampedX > W - 52 && anchor === 'start' ? 'end' : (clampedX < 52 && anchor === 'end' ? 'start' : anchor);
+        const finalX = finalAnchor !== anchor ? (finalAnchor === 'end' ? nx - 10 : nx + 10) : clampedX;
 
         edgesSvg += `<line x1="${cx}" y1="${cy}" x2="${nx.toFixed(1)}" y2="${ny.toFixed(1)}" stroke="${color}" stroke-opacity="0.38" stroke-width="1.3" ${n.isRedirect ? 'stroke-dasharray="3 2"' : ''}/>`;
         nodesSvg += `
             <g class="topo-node" data-domain="${escHtml(n.finalDom)}">
-                <circle cx="${nx.toFixed(1)}" cy="${ny.toFixed(1)}" r="7.5" fill="${color}" fill-opacity="0.22" stroke="${color}" stroke-width="1.6"/>
-                <circle cx="${nx.toFixed(1)}" cy="${ny.toFixed(1)}" r="2.8" fill="${color}"/>
-                <text x="${nx.toFixed(1)}" y="${labelY.toFixed(1)}" text-anchor="middle" fill="currentColor" font-size="8.6" font-weight="600" opacity="0.88">${escHtml(shortDom)}</text>
+                <circle cx="${nx.toFixed(1)}" cy="${ny.toFixed(1)}" r="7.2" fill="${color}" fill-opacity="0.22" stroke="${color}" stroke-width="1.6"/>
+                <circle cx="${nx.toFixed(1)}" cy="${ny.toFixed(1)}" r="2.6" fill="${color}"/>
+                <text x="${finalX.toFixed(1)}" y="${labelY.toFixed(1)}" text-anchor="${finalAnchor}" fill="currentColor" font-size="8.2" font-weight="600" opacity="0.9">${escHtml(shortDom)}</text>
             </g>`;
     });
 
-    const shortHost = (hostLabel || 'Page').length > 16 ? hostLabel.slice(0, 14) + '…' : (hostLabel || 'Page');
+    const shortHost = truncateHost(hostLabel || 'Page', 16);
     const pillW = Math.max(76, Math.min(126, shortHost.length * 5.8 + 20));
     const pillX = (cx - pillW / 2).toFixed(1);
     container.innerHTML = `
@@ -197,19 +233,22 @@ function renderOverview(intel) {
 
     const uniqueCountries = new Set(items.map(x => x.code).filter(Boolean)).size;
     const cloudCount = items.filter(x => x.provider).length;
-    const highRiskItems = items.filter(x => (x.risk?.score || 0) >= 40 || x.isPhish || (x.vulns && x.vulns.length > 0));
+    const isHighRisk = (x) => (x.risk?.score || 0) >= 40 || x.isPhish || (x.vulns && x.vulns.length > 0);
+    const highRiskItems = items.filter(isHighRisk);
     const httpItems = items.filter(x => !x.isHttps);
+    const nonHighHttpItems = items.filter(x => !x.isHttps && !isHighRisk(x));
+    const riskAlertItems = items.filter(x => (x.risk?.score || 0) >= 20 || x.isPhish || !x.isHttps || (x.vulns && x.vulns.length > 0));
     const cleanedItems = items.filter(x => x.isRedirect || (x.strippedCount || 0) > 0);
 
     document.getElementById('kpi-total').textContent = String(items.length);
     document.getElementById('kpi-countries').textContent = String(uniqueCountries);
     document.getElementById('kpi-clouds').textContent = String(cloudCount);
     const riskVal = document.getElementById('kpi-risks');
-    riskVal.textContent = String(highRiskItems.length + httpItems.length);
-    riskVal.classList.toggle('danger', highRiskItems.length > 0);
+    riskVal.textContent = String(riskAlertItems.length);
+    riskVal.classList.toggle('danger', riskAlertItems.length > 0);
 
-    // Threat Posture Score (100 = cleanest, drops with high-risk / HTTP / CVEs)
-    const penalty = Math.min(92, highRiskItems.length * 22 + httpItems.length * 8);
+    // Threat Posture Score (100 = cleanest, zero double-penalizing overlapping high-risk + HTTP links)
+    const penalty = Math.min(92, highRiskItems.length * 24 + nonHighHttpItems.length * 10);
     const posture = Math.max(8, 100 - penalty);
     const circ = 163.36;
     const offset = circ * (1 - posture / 100);
@@ -370,7 +409,7 @@ function renderFeed() {
                 { finalUrl: it.finalUrl, cleanUrl: it.cleanUrl, hops: it.hops, strippedCount: it.strippedCount },
                 (it.ports?.length || it.vulns?.length) ? { ports: it.ports, vulns: it.vulns } : null
             );
-            await navigator.clipboard.writeText(md);
+            await copyTextSafe(md);
             showToast(`📝 ${i18n.t('markdownCopied')}`);
         });
     });
@@ -463,6 +502,9 @@ function bindEvents() {
 
     chrome.tabs?.onActivated?.addListener(() => {
         refreshActiveTabIntel();
+    });
+    chrome.windows?.onFocusChanged?.addListener((winId) => {
+        if (winId !== chrome.windows.WINDOW_ID_NONE) refreshActiveTabIntel();
     });
 }
 

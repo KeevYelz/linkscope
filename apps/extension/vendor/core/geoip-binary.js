@@ -23,10 +23,10 @@ function writeVarint(buf, val) {
  * Each range: { start: uint32, end: uint32, asn: uint32, country: 'US', org: 'Cloudflare, Inc.' }
  */
 export function encodeLsgpV1(rawRanges, buildTimestampDays = Math.floor(Date.now() / 86400000)) {
-    // 1. Sort & merge adjacent identical (asn, country) blocks
+    // 1. Sort & merge adjacent identical (asn, country) blocks (tie-break by narrower end for determinism)
     const sorted = rawRanges
         .filter(r => r && Number.isInteger(r.start) && Number.isInteger(r.end) && r.end >= r.start && (r.asn > 0 || (r.country && r.country !== 'None')))
-        .sort((a, b) => a.start - b.start);
+        .sort((a, b) => a.start - b.start || a.end - b.end);
 
     const merged = [];
     for (const r of sorted) {
@@ -194,6 +194,7 @@ export class OfflineGeoIPDatabase {
             let shift = 0;
             while (pos < bytes.length) {
                 const b = bytes[pos++];
+                if (shift > 28) throw new Error('Invalid LSGP varint: overflow');
                 result |= (b & 0x7F) << shift;
                 if ((b & 0x80) === 0) return result >>> 0;
                 shift += 7;
@@ -202,6 +203,7 @@ export class OfflineGeoIPDatabase {
         };
 
         // Section 1: Country codes
+        if (pos + this.countryCount * 2 > bytes.length) throw new Error('Unexpected EOF reading country table');
         this.countries = new Array(this.countryCount);
         for (let i = 0; i < this.countryCount; i++) {
             this.countries[i] = String.fromCharCode(bytes[pos++], bytes[pos++]);
@@ -216,6 +218,7 @@ export class OfflineGeoIPDatabase {
         this.asnNames = new Array(this.asnCount);
         for (let i = 0; i < this.asnCount; i++) {
             const len = readVarint();
+            if (pos + len > bytes.length) throw new Error('Unexpected EOF reading ASN org string');
             this.asnNames[i] = len > 0 ? decoder.decode(bytes.subarray(pos, pos + len)) : '';
             pos += len;
         }
@@ -239,6 +242,7 @@ export class OfflineGeoIPDatabase {
             cur24 = (en + 1) >>> 0;
         }
         for (let i = 0; i < n24; i++) this.asnIdx24[i] = readVarint();
+        if (pos + n24 > bytes.length) throw new Error('Unexpected EOF reading /24 country indices');
         for (let i = 0; i < n24; i++) this.ccIdx24[i] = bytes[pos++];
 
         // Section 4: Exact sub-/24 flat TypedArrays
@@ -260,6 +264,7 @@ export class OfflineGeoIPDatabase {
             curEx = (en + 1) >>> 0;
         }
         for (let i = 0; i < nEx; i++) this.exAsnIdx[i] = readVarint();
+        if (pos + nEx > bytes.length) throw new Error('Unexpected EOF reading exact country indices');
         for (let i = 0; i < nEx; i++) this.exCcIdx[i] = bytes[pos++];
     }
 
