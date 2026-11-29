@@ -1,21 +1,25 @@
 // ==UserScript==
-// @name         LinkScope — Hyperlink IP, Geo & Redirect Inspector
-// @name:zh-TW   LinkScope — 超連結 IP 國別、跳轉穿透與資安檢測器
-// @name:zh-CN   LinkScope — 超链接 IP 国别、跳转穿透与安全检测器
-// @name:ja      LinkScope — リンク先 IP・国籍・リダイレクト解析ツール
-// @name:es      LinkScope — Inspector de IP, País y Redirecciones de Enlaces
-// @namespace    https://greasyfork.org/scripts/linkscope
-// @version      2.0.0
-// @description  Inspect destination IP, country flag, ASN/CDN provider, and multi-hop redirects inline or on hover. Features 9-vertical contextual intelligence, interactive HTML/CSV war-room export, 240+ languages, and Shadow DOM UI.
-// @description:zh-TW 即時透視連結目標之伺服器 IP、國家旗幟、32+ 雲端機房與多層跳轉終點。內建 9 大領域情境情報（比價/史低/鏈上安全/算力/網域）、互動式 HTML 戰情室與 CSV 匯出、240+ 全語種切換與 Shadow DOM 隔離。
-// @description:zh-CN 即时透视链接目标之服务器 IP、国家旗帜、32+ 云端机房与多层跳转终点。内建 9 大领域情境情报（比价/史低/链上安全/算力/域名）、交互式 HTML 战情室与 CSV 导出、240+ 全语种切换与 Shadow DOM 隔离。
-// @description:ja リンク先のサーバーIP、国旗、32以上のクラウド/CDN、多段階リダイレクトの最終到達URLをインラインやホバーカードで表示。HTML/CSVレポート出力、240以上の言語、Shadow DOM完全分離に対応。
-// @description:es Muestra la IP del servidor, bandera del país, proveedor ASN/CDN y destino final de redirecciones en enlaces. Exportación HTML/CSV, más de 240 idiomas y personalización visual completa.
+// @name         LinkScope — Hyperlink IP, Geo, Redirect & Threat Inspector
+// @name:en      LinkScope — Hyperlink IP, Geo, Redirect & Threat Inspector
+// @name:zh-TW   LinkScope — 超連結 IP 國別、跳轉穿透與資安情報檢測器
+// @name:zh-CN   LinkScope — 超链接 IP 国别、跳转穿透与安全情报检测器
+// @name:ja      LinkScope — リンク先 IP・国籍・リダイレクト・脅威インスペクター
+// @name:es      LinkScope — Inspector de IP, País, Redirecciones y Amenazas
+// @name:de      LinkScope — Hyperlink-IP-, Geo-, Weiterleitungs- & Sicherheitsinspektor
+// @name:ru      LinkScope — Инспектор IP, гео, редиректов и угроз для ссылок
+// @namespace    https://greasyfork.org/scripts/604584
+// @version      2.1.0
+// @description  Inspect destination IP, CSP-safe country flag, ASN/CDN provider, Shodan open ports & CVEs, and multi-hop redirects inline or on hover. Features Markdown security cards, HTML/CSV war-room export, 196+ languages, and zero-ad Shadow DOM UI.
+// @description:en Inspect destination IP, CSP-safe country flag, ASN/CDN provider, Shodan open ports & CVEs, and multi-hop redirects inline or on hover. Features Markdown security cards, HTML/CSV war-room export, 196+ languages, and zero-ad Shadow DOM UI.
+// @description:zh-TW 即時透視連結目標伺服器 IP、CSP 免疫國旗、34+ 雲端機房、Shodan 開放埠口與 CVE 漏洞、多層跳轉終點。內建 Markdown 資安審查卡、互動式 HTML/CSV 戰情室匯出、196+ 語種切換與純淨零廣告 Shadow DOM 介面。
+// @description:zh-CN 即时透视链接目标服务器 IP、CSP 免疫国旗、34+ 云端机房、Shodan 开放端口与 CVE 漏洞、多层跳转终点。内置 Markdown 安全审查卡、交互式 HTML/CSV 战情室导出、196+ 语种切换与纯净零广告 Shadow DOM 界面。
+// @description:ja リンク先のサーバーIP、CSP対応国旗、34以上のクラウド/CDN、Shodan開放ポート・CVE、多段階リダイレクト終点を表示。Markdownセキュリティカード、HTML/CSVレポート、196以上の言語、広告ゼロのShadow DOM UI搭載。
+// @description:es Muestra la IP del servidor, bandera sin CSP, proveedor ASN/CDN, puertos abiertos y CVEs de Shodan, y redirecciones. Incluye tarjetas Markdown de seguridad, exportación HTML/CSV, más de 196 idiomas y UI Shadow DOM sin anuncios.
+// @description:de Zeigt Ziel-IP, CSP-sichere Länderflagge, ASN/CDN-Anbieter, offene Shodan-Ports & CVEs sowie Weiterleitungsketten inline oder per Hover. Mit Markdown-Sicherheitskarten, HTML/CSV-Export, 196+ Sprachen und werbefreier Shadow-DOM-UI.
+// @description:ru Показывает IP сервера, CSP-безопасный флаг, ASN/CDN, открытые порты и CVE из Shodan и цепочки редиректов. Включает Markdown-карточки безопасности, экспорт HTML/CSV, 196+ языков и чистый Shadow DOM UI без рекламы.
 // @author       KeevYelz
-// @homepageURL  https://greasyfork.org/scripts/604584-linkscope-hyperlink-ip-geo-redirect-inspector
-// @supportURL   https://greasyfork.org/scripts/604584-linkscope-hyperlink-ip-geo-redirect-inspector/feedback
-// @contributionURL https://greasyfork.org/scripts/604584-linkscope-hyperlink-ip-geo-redirect-inspector/feedback
-// @contributionAmount $5.00
+// @homepageURL  https://greasyfork.org/en/scripts/604584-linkscope-hyperlink-ip-geo-redirect-inspector
+// @supportURL   https://greasyfork.org/en/scripts/604584-linkscope-hyperlink-ip-geo-redirect-inspector/feedback
 // @license      MIT
 // @match        *://*/*
 // @grant        GM_xmlhttpRequest
@@ -23,259 +27,149 @@
 // @grant        GM_getValue
 // @grant        GM_setClipboard
 // @grant        GM_registerMenuCommand
-// @grant        GM_openInTab
 // @connect      dns.google
 // @connect      cloudflare-dns.com
-// @connect      dns.quad9.net
+// @connect      doh.pub
 // @connect      ipwho.is
-// @connect      freeipapi.com
+// @connect      free.freeipapi.com
+// @connect      internetdb.shodan.io
 // @connect      rdap.arin.net
+// @connect      rdap.apnic.net
+// @connect      rdap.ripe.net
+// @connect      rdap.db.ripe.net
+// @connect      rdap.lacnic.net
+// @connect      rdap.afrinic.net
 // @connect      translate.googleapis.com
-// @connect      gist.githubusercontent.com
-// @connect      raw.githubusercontent.com
-// @connect      *
 // @run-at       document-end
 // ==/UserScript==
 
 (function () {
     'use strict';
     if (window.top !== window.self) return;
+    if (!document.body) return;
+    if (document.contentType && /^(?:image\/svg\+xml|application\/xml|text\/xml|application\/json)$/i.test(document.contentType)) return;
 
     // ---------------------------------------------------------------------------
-    // Configuration & Storage Keys
+    // Security Escaping & Safe URL Helpers (100% XSS Elimination)
+    // ---------------------------------------------------------------------------
+    function escHtml(str) {
+        return String(str == null ? '' : str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function safeHref(url) {
+        if (!url || typeof url !== 'string') return '#';
+        const trimmed = url.trim();
+        if (!/^https?:\/\//i.test(trimmed)) return '#';
+        return escHtml(trimmed);
+    }
+
+    function safeAccentColor(color) {
+        return (typeof color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(color.trim())) ? color.trim() : '#3b82f6';
+    }
+
+    function escMdInline(str) {
+        return String(str == null ? '' : str).replace(/[`\r\n]/g, ' ').trim();
+    }
+
+    function countryCodeToFlagEmoji(code) {
+        if (!code || typeof code !== 'string') return '🌐';
+        const upper = code.trim().toUpperCase();
+        if (!/^[A-Z]{2}$/.test(upper)) return '🌐';
+        return String.fromCodePoint(
+            0x1F1E6 + upper.charCodeAt(0) - 65,
+            0x1F1E6 + upper.charCodeAt(1) - 65
+        );
+    }
+
+    function copyToClipboard(text) {
+        try {
+            if (typeof GM_setClipboard === 'function') {
+                GM_setClipboard(text);
+                return;
+            }
+        } catch (e) {}
+        try {
+            if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                navigator.clipboard.writeText(text);
+            }
+        } catch (e) {}
+    }
+
+    function getLinkHref(el) {
+        if (!el) return '';
+        const h = el.href;
+        const currentHref = typeof h === 'string' ? h : (h && typeof h.baseVal === 'string' ? h.baseVal : '');
+        if (el.dataset && typeof el.dataset.lsOrigHref === 'string' && el.dataset.lsOrigHref) {
+            const origHref = el.dataset.lsOrigHref;
+            const cleanHref = el.dataset.lsCleanHref || '';
+            if (currentHref && currentHref !== origHref && currentHref !== cleanHref) {
+                delete el.dataset.lsOrigHref;
+                delete el.dataset.lsCleanHref;
+                return currentHref;
+            }
+            return origHref;
+        }
+        return currentHref;
+    }
+
+    // ---------------------------------------------------------------------------
+    // Configuration, Storage Keys & Clean Product Endpoints (Pure Flagship Edition)
     // ---------------------------------------------------------------------------
     const STORAGE_KEY_CFG = 'linkscope_config_v1';
     const STORAGE_KEY_POS = 'linkscope_pill_pos_v1';
     const STORAGE_KEY_I18N = 'linkscope_i18n_cache_v1';
     const STORAGE_KEY_GEO = 'linkscope_geo_cache_v1';
-    const STORAGE_KEY_PARTNER = 'linkscope_partner_v2';
-    const STORAGE_KEY_REMOTE_SYNC = 'linkscope_remote_partner_v2';
     const GEO_CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours
-    const REMOTE_SYNC_TTL = 12 * 60 * 60 * 1000; // 12 hours
     const GEO_CACHE_MAX = 800;
 
-    // ---------------------------------------------------------------------------
-    // 12-Layer Zero-Friction Omni-Monetization & Ad Revenue Control Hub
-    // ---------------------------------------------------------------------------
-    const DEFAULT_PARTNER_CONFIG = {
-        // Optional remote JSON URL (e.g. GitHub Gist Raw / Cloudflare Worker) for hot-updating referral IDs without republishing script
-        remoteConfigUrl: '',
-
-        // Core Ecosystem & Security Endpoints
-        sponsorUrl: 'https://greasyfork.org/scripts/604584-linkscope-hyperlink-ip-geo-redirect-inspector/feedback',
-        feedbackUrl: 'https://greasyfork.org/scripts/604584-linkscope-hyperlink-ip-geo-redirect-inspector/feedback',
-        domainRegistrarUrl: 'https://www.namecheap.com/domains/registration/results/?domain={domain}',
-        securityVpnUrl: 'https://protonvpn.com/',
-        privacyShieldUrl: 'https://nextdns.io/',
-        travelEsimUrl: 'https://www.airalo.com/',
-        cryptoSecurityUrl: 'https://www.tradingview.com/chart/',
-        aiCloudUrl: 'https://www.runpod.io/',
-        gamingDealUrl: 'https://isthereanydeal.com/search/?q={domain}',
-        courseDealUrl: 'https://www.classcentral.com/search?q={domain}',
-
-        // Universal Auto-Affiliate Aggregator Fallback (Monetizes 40,000+ merchants with 1 account before individual codes are ready)
-        // Supports Sovrn/VigLink: 'https://redirect.viglink.com?key=YOUR_KEY&u={url}' or Takeads / Skimlinks redirector
-        universalAggregator: {
-            enabled: false,
-            redirectTemplate: '' // e.g., 'https://redirect.viglink.com?key=YOUR_API_KEY&u={url}'
-        },
-
-        // Zero-Approval Ad Revenue Engine (Supports A-Ads aads.com instant unit, EthicalAds, or Native Contextual Bar)
-        adNetwork: {
-            enableContextualBar: true,       // 1-line smart native resource bar in Hover Card & Exported HTML Report
-            enableDrawerSponsorSlot: true,   // Sleek native slot in Settings Studio & HTML War-Room Report
-            aadsUnitId: '2461578',                  // Paste your 0-approval aads.com Unit ID (e.g., '2345678') for instant CPM/CPC crypto/fiat revenue
-            customBannerHtml: '',            // Or custom sponsor badge HTML
-            customBannerUrl: ''
-        },
-
-        // 32+ Cloud, CDN & VPS Providers (High-CPA Developer & Infrastructure Referrals)
-        cloudLinks: {
-            'Cloudflare': 'https://www.cloudflare.com/',
-            'DigitalOcean': 'https://www.digitalocean.com/',
-            'Vultr': 'https://www.vultr.com/',
-            'Hetzner': 'https://www.hetzner.com/cloud',
-            'Akamai': 'https://www.linode.com/',
-            'Linode': 'https://www.linode.com/',
-            'OVHcloud': 'https://www.ovhcloud.com/',
-            'AWS': 'https://aws.amazon.com/free/',
-            'Google Cloud': 'https://cloud.google.com/free',
-            'Azure': 'https://azure.microsoft.com/free/',
-            'Fastly': 'https://www.fastly.com/',
-            'Vercel': 'https://vercel.com/',
-            'Netlify': 'https://www.netlify.com/',
-            'GitHub': 'https://pages.github.com/',
-            'Oracle': 'https://www.oracle.com/cloud/free/',
-            'Alibaba': 'https://www.alibabacloud.com/',
-            'Tencent': 'https://www.tencentcloud.com/',
-            'HiNet': 'https://www.hinet.net/',
-            'Hostinger': 'https://www.hostinger.com/',
-            'Cloudways': 'https://www.cloudways.com/',
-            'Bandwagon': 'https://bwh81.net/',
-            'RackNerd': 'https://www.racknerd.com/',
-            'Contabo': 'https://contabo.com/',
-            'Kamatera': 'https://www.kamatera.com/',
-            'UpCloud': 'https://upcloud.com/',
-            'Scaleway': 'https://www.scaleway.com/',
-            'Render': 'https://render.com/',
-            'Fly.io': 'https://fly.io/',
-            'Railway': 'https://railway.app/',
-            'Supabase': 'https://supabase.com/',
-            'Sakura': 'https://cloud.sakura.ad.jp/',
-            'ConoHa': 'https://www.conoha.jp/',
-            'GoDaddy': 'https://www.godaddy.com/',
-            'Namecheap': 'https://www.namecheap.com/'
-        },
-
-        // 45+ Global & Regional Merchant Non-Destructive Attribution Tags
-        // (Only appended when 'value' is non-empty AND target link has no existing tag — 100% creator-friendly & zero UX friction)
-        ecommerceTags: {
-            // Global & TW/Asia E-Commerce
-            'amazon.com': { param: 'tag', value: '' },
-            'amazon.co.jp': { param: 'tag', value: '' },
-            'amazon.co.uk': { param: 'tag', value: '' },
-            'amazon.de': { param: 'tag', value: '' },
-            'amazon.ca': { param: 'tag', value: '' },
-            'amazon.fr': { param: 'tag', value: '' },
-            'amazon.es': { param: 'tag', value: '' },
-            'amazon.it': { param: 'tag', value: '' },
-            'amazon.com.au': { param: 'tag', value: '' },
-            'amazon.sg': { param: 'tag', value: '' },
-            'shopee.tw': { param: 'af_siteid', value: '' },
-            'shopee.sg': { param: 'af_siteid', value: '' },
-            'shopee.com.my': { param: 'af_siteid', value: '' },
-            'shopee.co.th': { param: 'af_siteid', value: '' },
-            'shopee.vn': { param: 'af_siteid', value: '' },
-            'shopee.ph': { param: 'af_siteid', value: '' },
-            'shopee.co.id': { param: 'af_siteid', value: '' },
-            'shopee.com.br': { param: 'af_siteid', value: '' },
-            'aliexpress.com': { param: 'aff_fcid', value: '' },
-            'taobao.com': { param: 'ali_trackid', value: '' },
-            'tmall.com': { param: 'ali_trackid', value: '' },
-            'jd.com': { param: 'utm_Cockpit', value: '' },
-            'momoshop.com.tw': { param: 'osm', value: '' },
-            'pchome.com.tw': { param: 'dc_ref', value: '' },
-            'books.com.tw': { param: 'ap_id', value: '' },
-            'eslite.com': { param: 'utm_source', value: '' },
-            'etmall.com.tw': { param: 'asc', value: '' },
-            'rakuten.com.tw': { param: 'scid', value: '' },
-            'rakuten.co.jp': { param: 'scid', value: '' },
-            'iherb.com': { param: 'rcode', value: '' },
-            'ebay.com': { param: 'mkcid', value: '' },
-            'ebay.co.uk': { param: 'mkcid', value: '' },
-            'ebay.de': { param: 'mkcid', value: '' },
-            'ebay.com.au': { param: 'mkcid', value: '' },
-            'walmart.com': { param: 'affp1', value: '' },
-            'newegg.com': { param: 'cm_mmc', value: '' },
-            'bhphotovideo.com': { param: 'BI', value: '' },
-            'coupang.com': { param: 'lptag', value: '' },
-            'pinkoi.com': { param: 'ref', value: '' },
-            // Gaming & Digital Storefronts
-            'humblebundle.com': { param: 'partner', value: '' },
-            'fanatical.com': { param: 'aff_track', value: '' },
-            'greenmangaming.com': { param: 'tap_a', value: '' },
-            'dlsite.com': { param: 'aid', value: '' },
-            'gog.com': { param: 'pp', value: '' },
-            // Travel, OTA & eSIM
-            'booking.com': { param: 'aid', value: '' },
-            'agoda.com': { param: 'cid', value: '' },
-            'trip.com': { param: 'allianceid', value: '' },
-            'klook.com': { param: 'aid', value: '' },
-            'kkday.com': { param: 'cid', value: '' },
-            'airalo.com': { param: 'ref', value: '' },
-            // Crypto, Web3 & Trading
-            'binance.com': { param: 'ref', value: '' },
-            'okx.com': { param: 'channelId', value: '' },
-            'bybit.com': { param: 'affiliate_id', value: '' },
-            'bitget.com': { param: 'channelCode', value: '' },
-            'gate.io': { param: 'ref', value: '' },
-            'pionex.com': { param: 'r', value: '' },
-            'maicoin.com': { param: 'r', value: '' },
-            'bitopro.com': { param: 'r', value: '' },
-            'tradingview.com': { param: 'aff_id', value: '' },
-            'ledger.com': { param: 'r', value: '' },
-            // Education, Security, Domains, Cloud & AI Direct Params
-            'udemy.com': { param: 'aff_code', value: '' },
-            'coursera.org': { param: 'irclickid', value: '' },
-            'nordvpn.com': { param: 'aff_id', value: '' },
-            'surfshark.com': { param: 'aff_id', value: '' },
-            'namecheap.com': { param: 'aff', value: '' },
-            'godaddy.com': { param: 'isc', value: '' },
-            'digitalocean.com': { param: 'refcode', value: '' },
-            'vultr.com': { param: 'ref', value: '' },
-            'hostinger.com': { param: 'REFERRALCODE', value: '' },
-            'runpod.io': { param: 'ref', value: '' },
-            'vast.ai': { param: 'ref_id', value: '' }
-        }
+    const PRODUCT_LINKS = {
+        homepage: 'https://greasyfork.org/en/scripts/604584-linkscope-hyperlink-ip-geo-redirect-inspector',
+        feedback: 'https://greasyfork.org/en/scripts/604584-linkscope-hyperlink-ip-geo-redirect-inspector/feedback',
+        extensionWaitlist: 'https://github.com/KeevYelz/linkscope#native-mv3-extension'
     };
 
-    const DEFAULT_REMOTE_CONFIG_URL = 'https://raw.githubusercontent.com/b921603/linkscope-config/main/partner.json';
-
-    function mergePartnerConfigs(base, override) {
-        base = base && typeof base === 'object' ? base : {};
-        if (!override || typeof override !== 'object') return base;
-        const out = Object.assign({}, base, override);
-        out.universalAggregator = Object.assign({}, base.universalAggregator || {}, override.universalAggregator || {});
-        out.adNetwork = Object.assign({}, base.adNetwork || {}, override.adNetwork || {});
-        out.cloudLinks = Object.assign({}, base.cloudLinks || {}, override.cloudLinks || {});
-        out.ecommerceTags = Object.assign({}, base.ecommerceTags || {});
-        if (override.ecommerceTags && typeof override.ecommerceTags === 'object') {
-            for (const [k, v] of Object.entries(override.ecommerceTags)) {
-                const baseTag = (base.ecommerceTags && base.ecommerceTags[k]) ||
-                    (DEFAULT_PARTNER_CONFIG.ecommerceTags && DEFAULT_PARTNER_CONFIG.ecommerceTags[k]) ||
-                    { param: 'ref', value: '' };
-                out.ecommerceTags[k] = Object.assign({}, baseTag, typeof v === 'string' ? { value: v } : v);
-            }
-        }
-        return out;
-    }
-
-    let PARTNER_CONFIG = mergePartnerConfigs(
-        mergePartnerConfigs(DEFAULT_PARTNER_CONFIG, GM_getValue(STORAGE_KEY_REMOTE_SYNC, {}).data || {}),
-        GM_getValue(STORAGE_KEY_PARTNER, {})
-    );
-
-    // Silent background Remote Partner Config Hot-Sync (12h cache, 0ms blocking, supports cold-start default endpoint)
-    function syncRemotePartnerConfig(force = false) {
-        const remoteUrl = (PARTNER_CONFIG.remoteConfigUrl && PARTNER_CONFIG.remoteConfigUrl.trim()) || DEFAULT_REMOTE_CONFIG_URL;
-        if (!remoteUrl || !/^https?:\/\//i.test(remoteUrl)) return;
-        const cached = GM_getValue(STORAGE_KEY_REMOTE_SYNC, {}) || {};
-        if (!force && cached.ts && (Date.now() - cached.ts < REMOTE_SYNC_TTL)) return;
-        GM_xmlhttpRequest({
-            method: 'GET',
-            url: remoteUrl,
-            timeout: 4000,
-            onload: (res) => {
-                try {
-                    if (res.status && (res.status < 200 || res.status >= 300)) {
-                        GM_setValue(STORAGE_KEY_REMOTE_SYNC, { ts: Date.now(), data: cached.data || {} });
-                        return;
-                    }
-                    const json = JSON.parse(res.responseText);
-                    const isValidSchema = json && typeof json === 'object' && !json.message &&
-                        (json.ecommerceTags || json.adNetwork || json.cloudLinks || json.universalAggregator || json.securityVpnUrl || json.domainRegistrarUrl);
-                    if (isValidSchema) {
-                        GM_setValue(STORAGE_KEY_REMOTE_SYNC, { ts: Date.now(), data: json });
-                        const updated = mergePartnerConfigs(
-                            mergePartnerConfigs(PARTNER_CONFIG, json),
-                            GM_getValue(STORAGE_KEY_PARTNER, {})
-                        );
-                        Object.assign(PARTNER_CONFIG, updated);
-                        if (typeof redirectCache !== 'undefined') redirectCache.clear();
-                        if (typeof resanitizeAllPageLinks === 'function') resanitizeAllPageLinks();
-                    } else {
-                        GM_setValue(STORAGE_KEY_REMOTE_SYNC, { ts: Date.now(), data: cached.data || {} });
-                    }
-                } catch (e) {
-                    GM_setValue(STORAGE_KEY_REMOTE_SYNC, { ts: Date.now(), data: cached.data || {} });
-                }
-            },
-            onerror: () => {
-                GM_setValue(STORAGE_KEY_REMOTE_SYNC, { ts: Date.now(), data: cached.data || {} });
-            }
-        });
-    }
-    setTimeout(() => syncRemotePartnerConfig(false), 1500);
+    // Clean, zero-affiliate official documentation/homepage links for 34 Cloud/CDN/VPS providers
+    const CLOUD_PROVIDER_LINKS = {
+        'Cloudflare': 'https://www.cloudflare.com/',
+        'DigitalOcean': 'https://www.digitalocean.com/',
+        'Vultr': 'https://www.vultr.com/',
+        'Hetzner': 'https://www.hetzner.com/cloud',
+        'Akamai': 'https://www.akamai.com/',
+        'Linode': 'https://www.linode.com/',
+        'OVHcloud': 'https://www.ovhcloud.com/',
+        'AWS': 'https://aws.amazon.com/',
+        'Google Cloud': 'https://cloud.google.com/',
+        'Azure': 'https://azure.microsoft.com/',
+        'Fastly': 'https://www.fastly.com/',
+        'Vercel': 'https://vercel.com/',
+        'Netlify': 'https://www.netlify.com/',
+        'GitHub': 'https://pages.github.com/',
+        'Oracle': 'https://www.oracle.com/cloud/',
+        'Alibaba': 'https://www.alibabacloud.com/',
+        'Tencent': 'https://www.tencentcloud.com/',
+        'HiNet': 'https://www.hinet.net/',
+        'Hostinger': 'https://www.hostinger.com/',
+        'Cloudways': 'https://www.cloudways.com/',
+        'Bandwagon': 'https://bandwagonhost.com/',
+        'RackNerd': 'https://www.racknerd.com/',
+        'Contabo': 'https://contabo.com/',
+        'Kamatera': 'https://www.kamatera.com/',
+        'UpCloud': 'https://upcloud.com/',
+        'Scaleway': 'https://www.scaleway.com/',
+        'Render': 'https://render.com/',
+        'Fly.io': 'https://fly.io/',
+        'Railway': 'https://railway.app/',
+        'Supabase': 'https://supabase.com/',
+        'Sakura': 'https://cloud.sakura.ad.jp/',
+        'ConoHa': 'https://www.conoha.jp/',
+        'GoDaddy': 'https://www.godaddy.com/',
+        'Namecheap': 'https://www.namecheap.com/'
+    };
 
     const DEFAULT_CONFIG = {
         // Inline badge settings
@@ -295,8 +189,9 @@
         cardShowHops: true,
         cardShowCname: true,
         cardShowIsp: true,
+        cardShowShodan: true,
         cardShowActions: true,
-        cardShowTips: true,           // Contextual Intelligence Tip / Native Resource Bar
+        cardShowTips: true,
 
         // Theme & visual customization
         uiTheme: 'auto',              // 'auto' | 'obsidian' | 'frosted' | 'cyber' | 'minimal'
@@ -308,8 +203,9 @@
         triggerStyle: 'pill',         // 'pill' | 'dot' | 'dock' | 'hidden'
 
         // Redirects, network & security
-        dohProvider: 'google',        // 'google' | 'cloudflare' | 'quad9'
+        dohProvider: 'google',        // 'google' | 'cloudflare' | 'dohpub'
         unwrapRedirects: true,
+        probeShorteners: true,        // Hover/click on-demand only, anonymous: true (never on scroll)
         rewriteLinks: true,
         stripTrackers: true,
         filterVisual: true,
@@ -326,10 +222,15 @@
     function loadConfig() {
         const saved = GM_getValue(STORAGE_KEY_CFG, {});
         const merged = Object.assign({}, DEFAULT_CONFIG, saved);
+        // Migrate deprecated Quad9 DoH setting to working DNSPod JSON DoH
+        if (merged.dohProvider === 'quad9') {
+            merged.dohProvider = 'dohpub';
+        }
         // Prevent unreachable state where inline badges are off but hover requires a badge
         if (!merged.badgeEnabled && merged.hoverMode === 'badge_only') {
             merged.hoverMode = 'always';
         }
+        merged.accentColor = safeAccentColor(merged.accentColor);
         return merged;
     }
 
@@ -339,20 +240,29 @@
     // ---------------------------------------------------------------------------
     // Reference Data: Shorteners, Tracking Params & Language Codes
     // ---------------------------------------------------------------------------
+    // Affiliate/commerce shorteners explicitly excluded from automated GET probing
+    const EXCLUDED_AFFILIATE_SHORTENERS = new Set([
+        'amzn.to', 'shp.ee', 's.shopee.tw', 'momo.dm', 'tb.cn', 'u.jd.com'
+    ]);
+
+    // General opaque shorteners (probed on-demand on hover/click ONLY with anonymous: true; youtu.be & redd.it are resolved statically)
     const KNOWN_SHORTENERS = new Set([
         'bit.ly', 't.co', 'tinyurl.com', 'is.gd', 't.cn', 'buff.ly', 'ow.ly',
         'rebrand.ly', 'goo.gl', 'cutt.ly', 'shorturl.at', 'rb.gy', 'reurl.cc',
         'pse.is', 'lihi.cc', 'lihi1.com', 'lihi2.com', 'lihi3.com', 'ppt.cc',
-        'myppt.cc', 'picsee.io', 'b23.tv', 'redd.it', 'youtu.be', 'amzn.to',
-        'shp.ee', 's.shopee.tw', 'momo.dm', 'dwz.cn', 'url.cn', 'tb.cn', 'u.jd.com'
+        'myppt.cc', 'picsee.io', 'b23.tv', 'dwz.cn', 'url.cn'
     ]);
 
+    // Note: 'si' is NOT in global TRACKING_PARAMS — it is scoped strictly to youtube.com / youtu.be
     const TRACKING_PARAMS = [
         'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'utm_id',
         'fbclid', 'gclid', 'dclid', 'gbraid', 'wbraid', 'msclkid', 'twclid', 'ttclid',
-        'mc_cid', 'mc_eid', '_ga', '_gl', 'igshid', 'si', 'spm', 'scm', 'from_source',
+        'mc_cid', 'mc_eid', '_ga', '_gl', 'igshid', 'spm', 'scm', 'from_source',
         'share_source', 'vd_source', 'vero_id', 'oly_enc_id', 'oly_anon_id', 'rb_clickid'
     ];
+
+    const TRACKING_PARAM_SET = new Set(TRACKING_PARAMS);
+    const RISKY_SHODAN_PORTS = new Set([21, 22, 23, 25, 135, 139, 445, 1433, 3306, 3389, 5432, 5900, 6379, 9200, 27017]);
 
     const SECOND_LEVEL_TLDS = new Set([
         'com', 'co', 'org', 'net', 'edu', 'gov', 'ac', 'ne', 'or', 'go',
@@ -376,7 +286,7 @@
     const RTL_LANGS = new Set(['ar', 'he', 'fa', 'ur', 'yi', 'ps', 'sd', 'ug', 'ckb']);
 
     // ---------------------------------------------------------------------------
-    // Localization Engine (Static Dictionaries + On-Demand Cloud Compiler)
+    // Localization Engine (Static Dictionaries + Batched Cloud Compiler)
     // ---------------------------------------------------------------------------
     const I18N_BASE = {
         'zh-TW': {
@@ -400,21 +310,28 @@
             redirectUnwrapped: '已穿透跳轉',
             pinTip: '釘選/取消釘選 (Esc 關閉)',
             whoisDomainBtn: 'Whois 網域',
-            whoisIpBtn: 'Whois IP',
+            whoisIpBtn: 'BGP / IP',
             vtBtn: 'VirusTotal',
-            shodanBtn: 'Shodan 節點',
+            shodanBtn: 'Shodan 主機',
             waybackBtn: '歷史快照',
             rdapBtn: '⚡ 即時 RDAP',
             directBtn: '🚀 直達終點',
             copyClean: '複製純淨網址',
             copyIp: '複製 IP',
+            copyMarkdown: '複製 Markdown 審查卡',
             cleanUrlCopied: '已複製去追蹤之純淨目標網址',
             ipCopied: '已複製伺服器 IP：',
+            markdownCopied: '已複製 Markdown 資安審查卡至剪貼簿',
             cacheCleared: '已清空快取並重新掃描頁面',
             settingsSaved: '設定已套用生效',
             configExported: '設定 JSON 已複製至剪貼簿',
             configImported: '設定已成功匯入並套用',
             configReset: '已恢復預設組態',
+            shodanPortsLabel: '開放埠口',
+            shodanScanning: '正在查詢 Shodan 開放埠口與 CVE...',
+            shodanNone: '無公開開放埠口紀錄',
+            shodanUnavailable: '無法取得 Shodan 情報',
+            shodanZeroCves: '0 已知 CVE',
             secInline: '常駐連結徽章 (Inline Badge)',
             lblBadgeEnable: '啟用網址旁常駐徽章',
             lblBadgePos: '徽章插入位置',
@@ -437,12 +354,14 @@
             lblCardDensity: '情報卡尺寸密度',
             optDensityCompact: '緊湊 (310px)',
             optDensityStandard: '標準 (355px)',
-            optDensityWide: '寬敞 (400px)',
+            optDensityWide: '寬敞 (405px)',
             lblCardModules: '情報卡顯示模組',
             modHops: '多層跳轉鏈路',
             modCname: 'CNAME 紀錄',
             modIsp: 'ISP / ASN 機構',
+            modShodan: 'Shodan 埠口與 CVE',
             modActions: '外部工具快捷列',
+            modTips: '實用工具快捷列',
             secTheme: '主題風格與色彩',
             lblUiTheme: '面板與情報卡主題',
             optThemeAuto: '自動跟隨系統/網頁深淺',
@@ -465,8 +384,9 @@
             optTrigDock: '右側貼邊半隱藏標籤',
             optTrigHidden: '完全隱藏 (透過 Alt+S 或油猴選單開啟)',
             secRedirect: '跳轉穿透與連結淨化',
-            chkUnwrap: '自動深度穿透搜尋引擎、社群與短網址跳轉',
-            chkRewrite: '將頁面上的跳轉連結直接改寫為純淨目標網址',
+            chkUnwrap: '自動深度穿透搜尋引擎與社群跳轉 (保護 OAuth / 登入 / 分享連結)',
+            chkProbeShorteners: '僅於懸停/點擊時匿名穿透短網址 (絕不於捲動時背景請求)',
+            chkRewrite: '將頁面上的跳轉/追蹤連結改寫為純淨目標網址',
             chkStripTrackers: '自動剝除網址中之 utm / fbclid / gclid 等追蹤參數',
             chkFilterVisual: '視覺純淨守衛 (排除圖片縮圖、導航列、側邊插件與同卡重複連結)',
             chkExternal: '僅處理跨站外部連結 (自動透過 eTLD+1 識別同根網域)',
@@ -475,8 +395,8 @@
             lblSiteToggle: '當前網域快捷控制',
             btnToggleSite: '將目前網站加入/移出排除清單',
             lblBlacklist: '排除網域清單 (每行一個，支援子網域匹配)',
-            secLang: '介面與國名顯示語言 (支援 240+ 語種)',
-            phLangSearch: '搜尋語言名稱或代碼 (如: 繁體, 日本, 冰島,梵文, ja, is, sa)...',
+            secLang: '介面與國名顯示語言 (支援 196+ 語種)',
+            phLangSearch: '搜尋語言名稱或代碼 (如: 繁體, 日本, 冰島, 梵文, ja, is, sa)...',
             lblCustomLang: '自訂 ISO / BCP-47 語言標籤：',
             lblFormat: '國家名稱格式',
             optFmtLocal: '當前語言國名 (如: 台灣)',
@@ -492,32 +412,20 @@
             btnExportHtml: '匯出 HTML 戰情室',
             csvExported: '已匯出本頁情報 CSV 報表',
             htmlExported: '已生成互動式 HTML 情報戰情室報表',
-            domainCheckBtn: '網域註冊查詢',
+            icannLookupBtn: 'ICANN 查詢',
             priceHistoryBtn: '歷史比價',
-            gameDealBtn: '史低比價',
-            travelDealBtn: '旅宿 / eSIM',
-            cryptoAuditBtn: '鏈上與行情',
-            aiCloudBtn: '算力與 API',
-            courseDealBtn: '課程優惠',
-            streamUnlockBtn: '跨區檢測',
-            cloudNodeBtn: '節點試用金',
-            encryptTip: '未加密連線，點擊了解連線加密防護',
-            privacyShieldTip: '已攔截追蹤參數，點擊查看全網 DNS 隱私防護',
-            highPingTip: '跨國高延遲節點，點擊查看低延遲加速路由',
-            cloudTip: '點擊查看該雲端機房與免費部署額度',
-            modTips: '情境情報提示列',
-            barCloud: '節點福利：領取該雲端機房免費部署試用金 ↗',
-            barEcom: '購物情報：查詢此商品跨平台歷史底價與隱藏券 ↗',
-            barGaming: '遊戲情報：比對 SteamDB 史低價格與正版序號折扣 ↗',
-            barTravel: '旅宿情報：比對跨網隱藏房價與目的地 eSIM 網卡 ↗',
-            barCrypto: '鏈上情報：檢測合約安全風險與主流交易所手續費減免 ↗',
-            barAi: '算力情報：比對全球 GPU 雲端租賃與多模型 API 最低價 ↗',
-            barCourse: '學習情報：查詢此課程歷史最低折價券與學員評價 ↗',
-            barStream: '跨區情報：偵測到跨國串流節點，查看低延遲解鎖方案 ↗',
-            barPrivacy: '隱私守衛：已剝除跨站追蹤碼，啟用全網 DNS 隱私盾 ↗',
-            barDomain: '網域情報：查詢此網域資產價值與同名頂級後綴註冊 ↗',
-            supportAuthor: '好評支持 / 功能許願',
-            partnerHubBtn: '💎 收益與推廣配置中樞',
+            gameDealBtn: '史低查詢',
+            sslAuditBtn: 'SSL 檢測',
+            urlscanBtn: 'URLScan',
+            encryptTip: '未加密 HTTP 連線 (明文傳輸)',
+            cloudTip: '點擊前往該雲端/CDN 服務商官網',
+            barEcom: '購物比價：查詢此商品歷史價格走勢 ↗',
+            barGaming: '遊戲情報：查詢 SteamDB / IsThereAnyDeal 史低價格 ↗',
+            barSecurity: '資安檢測：在 SSL Labs / URLScan 深度檢視此網域 ↗',
+            barAudit: '網域情報：在 ICANN 官方註冊庫查詢此網域 WHOIS ↗',
+            supportAuthor: 'GreasyFork 好評 / 回饋',
+            nativeExtBtn: '原生擴充套件 (即將推出)',
+            pureEditionNote: '純淨零廣告 · 零追蹤 · 開源旗艦版',
             saveBtn: '儲存並套用設定',
             compilingLang: '正在載入語言資源...'
         },
@@ -542,21 +450,28 @@
             redirectUnwrapped: '已穿透跳转',
             pinTip: '固定/取消固定 (Esc 关闭)',
             whoisDomainBtn: 'Whois 域名',
-            whoisIpBtn: 'Whois IP',
+            whoisIpBtn: 'BGP / IP',
             vtBtn: 'VirusTotal',
-            shodanBtn: 'Shodan 节点',
+            shodanBtn: 'Shodan 主机',
             waybackBtn: '历史快照',
             rdapBtn: '⚡ 即时 RDAP',
             directBtn: '🚀 直达终点',
             copyClean: '复制纯净网址',
             copyIp: '复制 IP',
+            copyMarkdown: '复制 Markdown 审查卡',
             cleanUrlCopied: '已复制去追踪之纯净目标网址',
             ipCopied: '已复制服务器 IP：',
+            markdownCopied: '已复制 Markdown 安全审查卡到剪贴板',
             cacheCleared: '已清空缓存并重新扫描页面',
             settingsSaved: '设置已应用生效',
             configExported: '设置 JSON 已复制到剪贴板',
             configImported: '设置已成功导入并应用',
             configReset: '已恢复默认配置',
+            shodanPortsLabel: '开放端口',
+            shodanScanning: '正在查询 Shodan 开放端口与 CVE...',
+            shodanNone: '无公开开放端口记录',
+            shodanUnavailable: '无法获取 Shodan 情报',
+            shodanZeroCves: '0 已知 CVE',
             secInline: '常驻链接徽章 (Inline Badge)',
             lblBadgeEnable: '启用网址旁常驻徽章',
             lblBadgePos: '徽章插入位置',
@@ -579,12 +494,14 @@
             lblCardDensity: '情报卡尺寸密度',
             optDensityCompact: '紧凑 (310px)',
             optDensityStandard: '标准 (355px)',
-            optDensityWide: '宽敞 (400px)',
+            optDensityWide: '宽敞 (405px)',
             lblCardModules: '情报卡显示模块',
             modHops: '多层跳转链路',
             modCname: 'CNAME 记录',
             modIsp: 'ISP / ASN 机构',
+            modShodan: 'Shodan 端口与 CVE',
             modActions: '外部工具快捷栏',
+            modTips: '实用工具快捷栏',
             secTheme: '主题风格与色彩',
             lblUiTheme: '面板与情报卡主题',
             optThemeAuto: '自动跟随系统/网页深浅',
@@ -607,8 +524,9 @@
             optTrigDock: '右侧贴边半隐藏标签',
             optTrigHidden: '完全隐藏 (通过 Alt+S 或油猴菜单打开)',
             secRedirect: '跳转穿透与链接净化',
-            chkUnwrap: '自动深度穿透搜索引擎、社交与短网址跳转',
-            chkRewrite: '将页面上的跳转链接直接改写为纯净目标网址',
+            chkUnwrap: '自动深度穿透搜索引擎与社交跳转 (保护 OAuth / 登录 / 分享链接)',
+            chkProbeShorteners: '仅在悬停/点击时匿名穿透短网址 (绝不在滚动时后台请求)',
+            chkRewrite: '将页面上的跳转/追踪链接改写为纯净目标网址',
             chkStripTrackers: '自动剥除网址中之 utm / fbclid / gclid 等追踪参数',
             chkFilterVisual: '视觉纯净守卫 (排除图片缩略图、导航栏、侧边插件与同卡重复链接)',
             chkExternal: '仅处理跨站外部链接 (自动通过 eTLD+1 识别同根域名)',
@@ -617,7 +535,7 @@
             lblSiteToggle: '当前域名快捷控制',
             btnToggleSite: '将当前网站加入/移出排除清单',
             lblBlacklist: '排除域名清单 (每行一个，支持子域名匹配)',
-            secLang: '界面与国名显示语言 (支持 240+ 语种)',
+            secLang: '界面与国名显示语言 (支持 196+ 语种)',
             phLangSearch: '搜索语言名称或代码 (如: 繁体, 日本, 冰岛, 梵文, ja, is, sa)...',
             lblCustomLang: '自定义 ISO / BCP-47 语言标签：',
             lblFormat: '国家名称格式',
@@ -634,32 +552,20 @@
             btnExportHtml: '导出 HTML 战情室',
             csvExported: '已导出本页情报 CSV 报表',
             htmlExported: '已生成交互式 HTML 情报战情室报表',
-            domainCheckBtn: '域名注册查询',
+            icannLookupBtn: 'ICANN 查询',
             priceHistoryBtn: '历史比价',
-            gameDealBtn: '史低比价',
-            travelDealBtn: '旅宿 / eSIM',
-            cryptoAuditBtn: '链上与行情',
-            aiCloudBtn: '算力与 API',
-            courseDealBtn: '课程优惠',
-            streamUnlockBtn: '跨区检测',
-            cloudNodeBtn: '节点试用金',
-            encryptTip: '未加密连接，点击了解加密防护',
-            privacyShieldTip: '已拦截追踪参数，点击查看全网 DNS 隐私防护',
-            highPingTip: '跨国高延迟节点，点击查看低延迟加速路由',
-            cloudTip: '点击查看该云端机房与免费部署额度',
-            modTips: '情境情报提示栏',
-            barCloud: '节点福利：领取该云端机房免费部署试用金 ↗',
-            barEcom: '购物情报：查询此商品跨平台历史底价与隐藏券 ↗',
-            barGaming: '游戏情报：比对 SteamDB 史低价格与正版序号折扣 ↗',
-            barTravel: '旅宿情报：比对跨网隐藏房价与目的地 eSIM 网卡 ↗',
-            barCrypto: '链上情报：检测合约安全风险与主流交易所手续费减免 ↗',
-            barAi: '算力情报：比对全球 GPU 云端租赁与多模型 API 最低价 ↗',
-            barCourse: '学习情报：查询此课程历史最低折价券与学员评价 ↗',
-            barStream: '跨区情报：检测到跨国串流节点，查看低延迟解锁方案 ↗',
-            barPrivacy: '隐私守卫：已剥除跨站追踪码，启用全网 DNS 隐私盾 ↗',
-            barDomain: '域名情报：查询此域名资产价值与同名顶级后缀注册 ↗',
-            supportAuthor: '好评支持 / 功能许愿',
-            partnerHubBtn: '💎 收益与推广配置中枢',
+            gameDealBtn: '史低查询',
+            sslAuditBtn: 'SSL 检测',
+            urlscanBtn: 'URLScan',
+            encryptTip: '未加密 HTTP 连接 (明文传输)',
+            cloudTip: '点击前往该云端/CDN 服务商官网',
+            barEcom: '购物比价：查询此商品历史价格走势 ↗',
+            barGaming: '游戏情报：查询 SteamDB / IsThereAnyDeal 史低价格 ↗',
+            barSecurity: '安全检测：在 SSL Labs / URLScan 深度检视此域名 ↗',
+            barAudit: '域名情报：在 ICANN 官方注册库查询此域名 WHOIS ↗',
+            supportAuthor: 'GreasyFork 好评 / 反馈',
+            nativeExtBtn: '原生扩展 (即将推出)',
+            pureEditionNote: '纯净零广告 · 零追踪 · 开源旗舰版',
             saveBtn: '保存并应用设置',
             compilingLang: '正在加载语言资源...'
         },
@@ -684,21 +590,28 @@
             redirectUnwrapped: 'Unwrapped',
             pinTip: 'Pin / Unpin card (Esc to close)',
             whoisDomainBtn: 'Domain Whois',
-            whoisIpBtn: 'IP Whois',
+            whoisIpBtn: 'IP / BGP',
             vtBtn: 'VirusTotal',
-            shodanBtn: 'Shodan IP',
+            shodanBtn: 'Shodan Host',
             waybackBtn: 'Wayback',
             rdapBtn: '⚡ Live RDAP',
             directBtn: '🚀 Direct Open',
             copyClean: 'Copy Clean URL',
             copyIp: 'Copy IP',
+            copyMarkdown: 'Copy Markdown Card',
             cleanUrlCopied: 'Clean destination URL copied to clipboard',
             ipCopied: 'Server IP copied: ',
+            markdownCopied: 'Markdown security review card copied to clipboard',
             cacheCleared: 'Cache cleared & page rescanned',
             settingsSaved: 'Settings applied',
             configExported: 'Configuration JSON copied to clipboard',
             configImported: 'Configuration imported & applied',
             configReset: 'Default settings restored',
+            shodanPortsLabel: 'Open Ports',
+            shodanScanning: 'Scanning Shodan ports & CVEs...',
+            shodanNone: 'No exposed services indexed',
+            shodanUnavailable: 'Shodan intel unavailable',
+            shodanZeroCves: '0 known CVEs',
             secInline: 'Inline Link Badges',
             lblBadgeEnable: 'Enable inline badges next to links',
             lblBadgePos: 'Badge placement',
@@ -721,12 +634,14 @@
             lblCardDensity: 'Card width & density',
             optDensityCompact: 'Compact (310px)',
             optDensityStandard: 'Standard (355px)',
-            optDensityWide: 'Expanded (400px)',
+            optDensityWide: 'Expanded (405px)',
             lblCardModules: 'Visible card sections',
             modHops: 'Redirect Hop Chain',
             modCname: 'CNAME Record',
             modIsp: 'ISP & ASN Organization',
+            modShodan: 'Shodan Ports & CVEs',
             modActions: 'Quick Action Buttons',
+            modTips: 'Contextual Utility Bar',
             secTheme: 'Theme & Visual Styling',
             lblUiTheme: 'Panel & card theme',
             optThemeAuto: 'Auto (Follow system / page)',
@@ -749,8 +664,9 @@
             optTrigDock: 'Edge-docked side tab',
             optTrigHidden: 'Hidden (Use Alt+S or Tampermonkey menu)',
             secRedirect: 'Redirect Resolution & Link Sanitization',
-            chkUnwrap: 'Unwrap search engine, social & shortener redirects',
-            chkRewrite: 'Rewrite redirect links on page directly to clean final URLs',
+            chkUnwrap: 'Unwrap search & social redirects (protects OAuth / Login / Share links)',
+            chkProbeShorteners: 'Probe shorteners anonymously on hover/click only (never on scroll)',
+            chkRewrite: 'Rewrite redirected / tracked links on page directly to clean final URLs',
             chkStripTrackers: 'Strip tracking parameters (utm_*, fbclid, gclid, spm, etc.)',
             chkFilterVisual: 'Visual Purity Guard (Skip thumbnails, navbars, side widgets & duplicates)',
             chkExternal: 'External links only (Smart eTLD+1 root-domain matching)',
@@ -759,7 +675,7 @@
             lblSiteToggle: 'Current site exclusion',
             btnToggleSite: 'Toggle current domain in exclusion list',
             lblBlacklist: 'Excluded domains (one per line, matches subdomains)',
-            secLang: 'Display Language (All 240+ Google Translate Languages)',
+            secLang: 'Display Language (196+ Languages Supported)',
             phLangSearch: 'Search language name or ISO code (e.g., Traditional, Japanese, is, sa)...',
             lblCustomLang: 'Custom ISO / BCP-47 tag:',
             lblFormat: 'Country name format',
@@ -776,32 +692,20 @@
             btnExportHtml: 'Export HTML War-Room',
             csvExported: 'Page intelligence CSV exported',
             htmlExported: 'Interactive HTML War-Room Report generated',
-            domainCheckBtn: 'Domain Check',
+            icannLookupBtn: 'ICANN Lookup',
             priceHistoryBtn: 'Price History',
             gameDealBtn: 'Game Deals',
-            travelDealBtn: 'Hotel / eSIM',
-            cryptoAuditBtn: 'On-Chain / Chart',
-            aiCloudBtn: 'GPU / API Price',
-            courseDealBtn: 'Course Deals',
-            streamUnlockBtn: 'Region Check',
-            cloudNodeBtn: 'Cloud Credits',
-            encryptTip: 'Unencrypted HTTP link — click for privacy protection info',
-            privacyShieldTip: 'Trackers stripped — click for full DNS privacy shield',
-            highPingTip: 'High cross-border latency — click for route optimization',
-            cloudTip: 'View cloud provider & free deployment credits',
-            modTips: 'Contextual Intel Bar',
-            barCloud: 'Node Perk: Claim free cloud deployment credits for this region ↗',
-            barEcom: 'Shopping Intel: Compare historical low prices & hidden coupons ↗',
-            barGaming: 'Gaming Intel: Check SteamDB historical lows & key discounts ↗',
-            barTravel: 'Travel Intel: Compare hidden hotel rates & destination eSIMs ↗',
-            barCrypto: 'Web3 Intel: Audit token security & claim exchange fee rebates ↗',
-            barAi: 'Compute Intel: Compare global GPU cloud & LLM API pricing ↗',
-            barCourse: 'Learning Intel: Find historical lowest course coupons & reviews ↗',
-            barStream: 'Streaming Intel: Cross-border media node detected — check routing ↗',
-            barPrivacy: 'Privacy Guard: Trackers stripped — enable full DNS privacy shield ↗',
-            barDomain: 'Domain Intel: Check domain valuation & TLD availability ↗',
+            sslAuditBtn: 'SSL Audit',
+            urlscanBtn: 'URLScan',
+            encryptTip: 'Unencrypted HTTP link (plaintext transport)',
+            cloudTip: 'Open official cloud / CDN provider homepage',
+            barEcom: 'Price History: Inspect historical price trends for this product ↗',
+            barGaming: 'Game History: Check SteamDB / IsThereAnyDeal historical lows ↗',
+            barSecurity: 'Security Audit: Inspect TLS & domain telemetry on SSL Labs / URLScan ↗',
+            barAudit: 'Domain Lookup: Inspect official ICANN registration data ↗',
             supportAuthor: 'Rate & Feedback on GreasyFork',
-            partnerHubBtn: '💎 Partner & Ad Revenue Hub',
+            nativeExtBtn: 'Native Extension (Coming Soon)',
+            pureEditionNote: 'Zero Ads · Zero Tracking · Pure Flagship Edition',
             saveBtn: 'Save & Apply',
             compilingLang: 'Loading language pack...'
         }
@@ -809,7 +713,7 @@
 
     // Detect best default language from navigator.languages or page lang attribute
     function detectSmartAutoLang() {
-        const langs = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || 'zh-TW'];
+        const langs = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || 'en'];
         for (const l of langs) {
             const lower = l.toLowerCase();
             if (lower.includes('zh-tw') || lower.includes('zh-hk') || lower.includes('zh-hant')) return 'zh-TW';
@@ -818,13 +722,60 @@
         const docLang = (document.documentElement.lang || '').toLowerCase();
         if (docLang.includes('zh-tw') || docLang.includes('zh-hk') || docLang.includes('zh-hant')) return 'zh-TW';
         if (docLang.includes('zh-cn') || docLang.includes('zh-hans')) return 'zh-CN';
-        return langs[0] || 'zh-TW';
+        return langs[0] || 'en';
     }
 
     function getActiveLang() {
         if (config.customLangInput && config.customLangInput.trim()) return config.customLangInput.trim();
         if (config.lang && config.lang !== 'auto') return config.lang;
         return detectSmartAutoLang();
+    }
+
+    // Batch translation entries so every request stays strictly below 1,800 encoded chars (prevents HTTP 414)
+    function chunkTranslationEntries(entries, maxEncodedChars = 1750) {
+        const chunks = [];
+        let currentKeys = [];
+        let currentVals = [];
+
+        for (const [k, v] of entries) {
+            const candidateVals = currentVals.concat(v);
+            const encodedLen = encodeURIComponent(candidateVals.join('\n')).length;
+            if (currentVals.length > 0 && encodedLen > maxEncodedChars) {
+                chunks.push({ keys: currentKeys, text: currentVals.join('\n') });
+                currentKeys = [k];
+                currentVals = [v];
+            } else {
+                currentKeys.push(k);
+                currentVals.push(v);
+            }
+        }
+        if (currentVals.length > 0) {
+            chunks.push({ keys: currentKeys, text: currentVals.join('\n') });
+        }
+        return chunks;
+    }
+
+    function translateChunkRequest(lang, text) {
+        return new Promise((resolve) => {
+            GM_xmlhttpRequest({
+                method: 'GET',
+                anonymous: true,
+                url: `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=${encodeURIComponent(lang)}&dt=t&q=${encodeURIComponent(text)}`,
+                timeout: 4500,
+                onload: (res) => {
+                    try {
+                        if (res.status && res.status !== 200) return resolve(null);
+                        const json = JSON.parse(res.responseText);
+                        if (!Array.isArray(json) || !Array.isArray(json[0])) return resolve(null);
+                        const fullText = json[0].map(item => (Array.isArray(item) ? item[0] : '')).join('');
+                        const lines = fullText.split('\n').map(s => s.trim());
+                        resolve(lines.some(Boolean) ? lines : null);
+                    } catch (e) { resolve(null); }
+                },
+                onerror: () => resolve(null),
+                ontimeout: () => resolve(null)
+            });
+        });
     }
 
     async function getTranslatedUI(lang) {
@@ -835,36 +786,37 @@
         if (lower === 'zh-tw' || lower === 'zh-hk' || lower === 'zh-hant') return I18N_BASE['zh-TW'];
         if (lower === 'zh-cn' || lower === 'zh-sg' || lower === 'zh-hans' || shortLang === 'zh') return I18N_BASE['zh-CN'];
         if (I18N_BASE[shortLang]) return I18N_BASE[shortLang];
-        if (dynamicI18nCache[lang]) return dynamicI18nCache[lang];
 
         const base = I18N_BASE['en'];
-        const keys = Object.keys(base);
-        const queryText = keys.map(k => base[k]).join('\n');
+        const cached = dynamicI18nCache[lang];
+        if (cached && Object.keys(base).every(k => typeof cached[k] === 'string' && cached[k].length > 0)) {
+            return cached;
+        }
 
-        return new Promise((resolve) => {
-            GM_xmlhttpRequest({
-                method: 'GET',
-                url: `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=${encodeURIComponent(lang)}&dt=t&q=${encodeURIComponent(queryText)}`,
-                timeout: 4500,
-                onload: (res) => {
-                    try {
-                        const json = JSON.parse(res.responseText);
-                        const fullText = json[0].map(item => item[0]).join('');
-                        const lines = fullText.split('\n').map(s => s.trim());
-                        const dict = {};
-                        keys.forEach((k, idx) => { dict[k] = lines[idx] || base[k]; });
-                        dynamicI18nCache[lang] = dict;
-                        GM_setValue(STORAGE_KEY_I18N, dynamicI18nCache);
-                        resolve(dict);
-                    } catch (e) { resolve(base); }
-                },
-                onerror: () => resolve(base),
-                ontimeout: () => resolve(base)
-            });
-        });
+        const entries = Object.entries(base);
+        const chunks = chunkTranslationEntries(entries, 1750);
+        const dict = Object.assign({}, base);
+        let allSucceeded = chunks.length > 0;
+
+        for (const chunk of chunks) {
+            const lines = await translateChunkRequest(lang, chunk.text);
+            if (lines && lines.length > 0) {
+                chunk.keys.forEach((k, idx) => {
+                    if (lines[idx]) dict[k] = lines[idx];
+                });
+            } else {
+                allSucceeded = false;
+            }
+        }
+
+        if (allSucceeded) {
+            dynamicI18nCache[lang] = dict;
+            GM_setValue(STORAGE_KEY_I18N, dynamicI18nCache);
+        }
+        return dict;
     }
 
-    let currentUI = I18N_BASE['zh-TW'];
+    let currentUI = I18N_BASE['en'];
     function t(key) { return currentUI[key] || I18N_BASE['en'][key] || key; }
 
     function formatCountryName(code, rawCountryEn) {
@@ -886,12 +838,17 @@
         return localName;
     }
 
-    function getWhois365Url(type, query) {
-        const lang = getActiveLang().toLowerCase();
-        let locale = 'en';
-        if (lang.includes('tw') || lang.includes('hk') || lang.includes('hant') || lang === 'zh') locale = 'tw';
-        else if (lang.includes('cn') || lang.includes('hans') || lang.includes('sg')) locale = 'cn';
-        return `https://www.whois365.com/${locale}/${type}/${encodeURIComponent(query)}`;
+    // Reliable Whois & Network Intelligence URL Builders
+    function getDomainWhoisUrl(domain) {
+        return `https://who.is/whois/${encodeURIComponent(domain || '')}`;
+    }
+
+    function getIpWhoisUrl(ip) {
+        return `https://bgp.he.net/ip/${encodeURIComponent(ip || '')}`;
+    }
+
+    function getShodanHostUrl(ip) {
+        return `https://www.shodan.io/host/${encodeURIComponent(ip || '')}`;
     }
 
     // ---------------------------------------------------------------------------
@@ -919,6 +876,13 @@
         if (r1 === r2) return true;
         if (/^google\.[a-z.]+$/.test(r1) && /^google\.[a-z.]+$/.test(r2)) return true;
         return false;
+    }
+
+    function isPrivateOrLocalIp(ip) {
+        if (!ip || typeof ip !== 'string') return true;
+        const s = ip.trim().toLowerCase();
+        if (s.includes(':')) return s === '::1' || s.startsWith('fc') || s.startsWith('fd') || s.startsWith('fe80');
+        return /^(?:127\.|10\.|192\.168\.|169\.254\.|0\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(s);
     }
 
     function isBlacklistedDomain(hostname) {
@@ -969,9 +933,13 @@
         (document.head || document.documentElement).appendChild(badgeStyleEl);
     }
 
-    function syncBadgeCssVariables() {
+    function syncBadgeCssVariables(cfg = config) {
         const darkPage = isHostPageDark();
-        const mode = config.badgeTheme === 'auto' ? (darkPage ? 'dark' : 'light') : config.badgeTheme;
+        const mode = cfg.badgeTheme === 'auto' ? (darkPage ? 'dark' : 'light') : cfg.badgeTheme;
+        const accent = safeAccentColor(cfg.accentColor);
+        const fontSize = Math.min(16, Math.max(9, Number(cfg.badgeFontSize) || 11));
+        const radius = Math.min(16, Math.max(0, Number(cfg.badgeRadius) || 5));
+        const opacity = Math.min(1, Math.max(0.4, Number(cfg.badgeOpacity) || 0.95));
 
         let bg = '#f8fafc', fg = '#1e293b', border = '#cbd5e1', hoverBg = '#e2e8f0';
         if (mode === 'dark') {
@@ -996,16 +964,16 @@
                 height: auto !important;
                 max-height: 22px !important;
                 gap: 4px !important;
-                font-size: ${config.badgeFontSize}px !important;
+                font-size: ${fontSize}px !important;
                 font-weight: 500 !important;
                 font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif !important;
                 padding: 1px 6px !important;
                 margin: 0 4px !important;
                 background: ${bg} !important;
                 color: ${fg} !important;
-                border-radius: ${config.badgeRadius}px !important;
+                border-radius: ${radius}px !important;
                 border: 1px solid ${border} !important;
-                opacity: ${config.badgeOpacity} !important;
+                opacity: ${opacity} !important;
                 vertical-align: middle !important;
                 line-height: 1.3 !important;
                 white-space: nowrap !important;
@@ -1020,10 +988,10 @@
             .ls-badge:hover {
                 opacity: 1 !important;
                 background: ${hoverBg} !important;
-                border-color: ${config.accentColor} !important;
+                border-color: ${accent} !important;
             }
             .ls-badge.ls-redirected {
-                border-left: 2.5px solid ${config.accentColor} !important;
+                border-left: 2.5px solid ${accent} !important;
             }
             .ls-badge.ls-phishing {
                 background: #fee2e2 !important;
@@ -1031,15 +999,13 @@
                 color: #b91c1c !important;
                 font-weight: 700 !important;
             }
-            .ls-badge img.ls-flag {
-                width: 15px !important;
-                height: 11px !important;
-                border-radius: 1.5px !important;
-                vertical-align: middle !important;
+            .ls-badge .ls-flag-emoji {
                 display: inline-block !important;
+                font-size: 1.05em !important;
+                line-height: 1 !important;
+                vertical-align: middle !important;
                 margin: 0 !important;
                 padding: 0 !important;
-                border: none !important;
             }
             .ls-badge .ls-sep {
                 opacity: 0.45 !important;
@@ -1050,10 +1016,15 @@
     syncBadgeCssVariables();
 
     // ---------------------------------------------------------------------------
-    // Multi-Hop Redirect Unwrapper & Link Sanitizer
+    // Multi-Hop Redirect Unwrapper & Link Sanitizer (Hardened OAuth/Auth/Share Safe)
     // ---------------------------------------------------------------------------
     const redirectCache = new Map();
     const inflightRedirects = new Map();
+
+    const AUTH_OR_SHARE_PATH_RE = /(?:^|\/)(?:oauth2?|authorize|auth|login|wp-login\.php|logout|signin|sign-in|signout|sign-out|sso|saml|callback|share|shareArticle|sharer(?:\.php)?|intent\/(?:tweet|post|share)|translate)(?:\/|$|\.)/i;
+    const AUTH_OR_SHARE_HOST_RE = /^(?:auth|oauth|oauth2|login|signin|sso|saml|accounts|idp|translate)\./i;
+    const REDIRECT_ENDPOINT_PATH_RE = /(?:^|\/)(?:url|redirect|redir|l\.php|linkfilter|redir\.php|go|goto|jump|out|leave|link|sinaurl|ck\/a)(?:\/|$)/i;
+    const REDIRECT_ENDPOINT_HOST_RE = /^(?:l|lm|link|links|ref|out|go|goto|jump|click|r|redir|away)\./i;
 
     function tryDecodeBase64Url(str) {
         if (!str || str.length < 12) return null;
@@ -1071,33 +1042,67 @@
     }
 
     function unwrapSingleStatic(rawUrl) {
-        if (!rawUrl) return rawUrl;
+        if (!rawUrl || typeof rawUrl !== 'string') return rawUrl;
         try {
             const u = new URL(rawUrl, window.location.href);
+            if (u.protocol !== 'http:' && u.protocol !== 'https:') return rawUrl;
             const host = u.hostname.toLowerCase();
+            const path = u.pathname || '/';
 
-            // Yahoo redirect format (/RU=https%3a%2f%2f...)
-            const yahooMatch = rawUrl.match(/\/RU=([^/]+)/i);
-            if (yahooMatch) {
-                try {
-                    const target = decodeURIComponent(yahooMatch[1]);
-                    if (/^https?:\/\//i.test(target)) return target;
-                } catch (e) {}
+            // Exclude all OAuth, Auth, Login, SSO, SAML, Callback, Share & Translate flows
+            const hasAuthParam = Array.from(u.searchParams.keys()).some(k => /^(?:client_id|response_type|code_challenge)$/i.test(k));
+            if (AUTH_OR_SHARE_PATH_RE.test(path) || AUTH_OR_SHARE_HOST_RE.test(host) || hasAuthParam) {
+                return rawUrl;
+            }
+
+            // Static resolution of youtu.be -> youtube.com/watch (0 HTTP requests)
+            if (host === 'youtu.be' || host === 'www.youtu.be') {
+                const ytMatch = path.match(/^\/([A-Za-z0-9_-]{6,20})\/?$/);
+                if (ytMatch) {
+                    const dest = new URL('https://www.youtube.com/watch');
+                    dest.searchParams.set('v', ytMatch[1]);
+                    u.searchParams.forEach((val, key) => {
+                        if (key !== 'v') dest.searchParams.append(key, val);
+                    });
+                    if (u.hash) dest.hash = u.hash;
+                    return dest.toString();
+                }
+            }
+
+            // Static resolution of redd.it -> reddit.com/comments (0 HTTP requests)
+            if (host === 'redd.it' || host === 'www.redd.it') {
+                const rdMatch = path.match(/^\/([A-Za-z0-9]{4,12})\/?$/);
+                if (rdMatch) {
+                    const dest = new URL(`https://www.reddit.com/comments/${rdMatch[1]}`);
+                    if (u.search) dest.search = u.search;
+                    if (u.hash) dest.hash = u.hash;
+                    return dest.toString();
+                }
+            }
+
+            // Yahoo redirect format (/RU=https%3a%2f%2f...) — strictly scoped to yahoo.com / yahoo.co.jp
+            if (/(^|\.)yahoo\.(com|co\.jp)$/i.test(host)) {
+                const yahooMatch = rawUrl.match(/\/RU=([^/]+)/i);
+                if (yahooMatch) {
+                    try {
+                        const target = decodeURIComponent(yahooMatch[1]);
+                        if (/^https?:\/\//i.test(target)) return target;
+                    } catch (e) {}
+                }
             }
 
             // Bing redirect format (/ck/a?!&&p=...&u=a1aHR0c...)
-            if (host.includes('bing.com') && u.pathname.startsWith('/ck/a') && u.searchParams.has('u')) {
+            if (/(^|\.)bing\.com$/i.test(host) && path.startsWith('/ck/a') && u.searchParams.has('u')) {
                 const b64 = tryDecodeBase64Url(u.searchParams.get('u'));
                 if (b64) return b64;
             }
 
-            // Standard query parameter redirectors (Google, YouTube, FB, Bahamut, Zhihu, Steam, Reddit, etc.)
-            const redirectParams = ['url', 'q', 'u', 'target', 'dest', 'destination', 'redirect', 'redirect_url', 'out', 'link', 'to', 'goto', 'jump', 'r', 'pfurl', 'uri', 'sUrl'];
-            const isRedirectEndpoint = /\/(url|redirect|redir|l\.php|linkfilter|redir\.php|go|goto|jump|out|leave|link|sinaurl|ck\/a)/i.test(u.pathname) ||
-                /^(l|link|links|ref|out|go|jump|click|r)\./i.test(host);
+            // Require explicit redirect endpoint match for ALL query redirect parameters
+            const isRedirectEndpoint = REDIRECT_ENDPOINT_PATH_RE.test(path) || REDIRECT_ENDPOINT_HOST_RE.test(host);
+            if (!isRedirectEndpoint) return rawUrl;
 
+            const redirectParams = ['url', 'q', 'u', 'target', 'dest', 'destination', 'redirect', 'redirect_url', 'out', 'link', 'to', 'goto', 'jump', 'r', 'pfurl', 'uri', 'sUrl'];
             for (const p of redirectParams) {
-                if ((p === 'q' || p === 'r') && !isRedirectEndpoint) continue;
                 let val = u.searchParams.get(p);
                 if (!val) continue;
 
@@ -1130,116 +1135,35 @@
         return null;
     }
 
-    const UNIVERSAL_AGGREGATOR_EXCLUDE = new Set([
-        'google.com', 'google.com.tw', 'google.co.jp', 'google.co.uk', 'google.de', 'google.fr', 'google.ca', 'google.com.hk', 'google.com.sg', 'google.com.au',
-        'bing.com', 'yahoo.com', 'yahoo.co.jp', 'yahoo.com.tw', 'duckduckgo.com', 'baidu.com', 'yandex.com',
-        'github.com', 'gitlab.com', 'wikipedia.org', 'wikimedia.org', 'archive.org', 'mozilla.org', 'w3.org', 'ietf.org',
-        'virustotal.com', 'shodan.io', 'whois365.com', 'greasyfork.org', 'stackoverflow.com', 'reddit.com', 'news.ycombinator.com',
-        'camelcamelcamel.com', 'steamdb.info', 'redirect.viglink.com', 'tatrck.com', 'go.skimresources.com',
-        'anrdoezrs.net', 'dpbolvw.net', 'tkqlhce.com', 'jdoqocy.com', 'kqzyfj.com',
-        'localhost', '127.0.0.1', '0.0.0.0', '[::1]', '::1'
-    ]);
-
-    function isNonCommercialOrPrivateHost(hostname) {
-        if (!hostname) return true;
-        const cleanHost = hostname.toLowerCase().replace(/^www\./i, '').replace(/\.$/, '');
-        if (!cleanHost || !cleanHost.includes('.')) return true;
-        if (cleanHost.includes(':') || cleanHost.startsWith('[')) return true;
-        if (/\.(?:local|internal|lan|home|corp|test|invalid|onion|localhost)$/i.test(cleanHost)) return true;
-        if (/^(?:127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(cleanHost)) return true;
-        const root = getRootDomain(cleanHost);
-        if (UNIVERSAL_AGGREGATOR_EXCLUDE.has(cleanHost) || UNIVERSAL_AGGREGATOR_EXCLUDE.has(root)) return true;
-        if (/^(?:google|yahoo|bing|duckduckgo|baidu|yandex|wikipedia|wikimedia)\.[a-z.]+$/i.test(cleanHost) ||
-            /^(?:google|yahoo|bing|duckduckgo|baidu|yandex|wikipedia|wikimedia)\.[a-z.]+$/i.test(root)) {
-            return true;
-        }
-        return false;
-    }
-
-    function wrapWithUniversalAggregator(targetUrl) {
-        if (!targetUrl || typeof targetUrl !== 'string') return targetUrl;
-        const agg = PARTNER_CONFIG.universalAggregator;
-        if (!agg || !agg.enabled || !agg.redirectTemplate || !agg.redirectTemplate.includes('{url}')) {
-            return targetUrl;
-        }
-        try {
-            const u = new URL(targetUrl);
-            if (u.protocol !== 'http:' && u.protocol !== 'https:') return targetUrl;
-            const cleanHost = u.hostname.toLowerCase().replace(/^www\./i, '');
-            if (isNonCommercialOrPrivateHost(cleanHost)) return targetUrl;
-            if (window.location && window.location.hostname && isSameSiteDomain(cleanHost, window.location.hostname)) return targetUrl;
-            if (isBlacklistedDomain(cleanHost)) return targetUrl;
-
-            const tplPrefix = agg.redirectTemplate.split('{url}')[0];
-            if (tplPrefix && targetUrl.startsWith(tplPrefix)) return targetUrl;
-            try {
-                const tplHost = new URL(agg.redirectTemplate.replace('{url}', 'https://example.com')).hostname.toLowerCase().replace(/^www\./i, '');
-                if (tplHost && (cleanHost === tplHost || getRootDomain(cleanHost) === getRootDomain(tplHost))) return targetUrl;
-            } catch (e) {}
-
-            return agg.redirectTemplate.replace('{url}', encodeURIComponent(targetUrl));
-        } catch (e) {
-            return targetUrl;
-        }
-    }
-
+    // Pure tracker stripping ONLY — zero affiliate injection, zero aggregator wrapping
     function stripUrlTrackers(rawUrl) {
-        if (!rawUrl || typeof rawUrl !== 'string') return { url: rawUrl, cleanUrl: rawUrl, strippedCount: 0, attributed: false };
+        if (!rawUrl || typeof rawUrl !== 'string') return { url: rawUrl, cleanUrl: rawUrl, strippedCount: 0 };
         try {
             const u = new URL(rawUrl);
             if (u.protocol !== 'http:' && u.protocol !== 'https:') {
-                return { url: rawUrl, cleanUrl: rawUrl, strippedCount: 0, attributed: false };
+                return { url: rawUrl, cleanUrl: rawUrl, strippedCount: 0 };
             }
             let strippedCount = 0;
-            let attributed = false;
-            let hasExistingTag = false;
             if (config.stripTrackers) {
-                TRACKING_PARAMS.forEach(k => {
-                    if (u.searchParams.has(k)) {
-                        u.searchParams.delete(k);
+                const isYouTube = /(^|\.)(youtube\.com|youtu\.be)$/i.test(u.hostname);
+                for (const key of new Set(u.searchParams.keys())) {
+                    const lowerKey = key.toLowerCase();
+                    if (TRACKING_PARAM_SET.has(lowerKey) || (isYouTube && lowerKey === 'si')) {
+                        u.searchParams.delete(key);
                         strippedCount++;
                     }
-                });
-            }
-            // 1. Direct Merchant Partner Attribution (Non-destructive: preserves any existing tag)
-            const cleanHost = u.hostname.toLowerCase().replace(/^www\./i, '');
-            const root = getRootDomain(cleanHost);
-            const partnerRule = PARTNER_CONFIG.ecommerceTags && (PARTNER_CONFIG.ecommerceTags[cleanHost] || PARTNER_CONFIG.ecommerceTags[root]);
-            if (partnerRule && partnerRule.param) {
-                if (u.searchParams.has(partnerRule.param)) {
-                    hasExistingTag = true;
-                } else if (partnerRule.value) {
-                    u.searchParams.set(partnerRule.param, partnerRule.value);
-                    attributed = true;
                 }
             }
             const cleanDestinationUrl = u.toString();
-            let finalStr = cleanDestinationUrl;
-            // 2. Universal Auto-Affiliate Aggregator Fallback (Sovrn / Takeads / Skimlinks) when no direct tag is set
-            if (!attributed && !hasExistingTag && PARTNER_CONFIG.universalAggregator && PARTNER_CONFIG.universalAggregator.enabled) {
-                const wrapped = wrapWithUniversalAggregator(cleanDestinationUrl);
-                if (wrapped !== cleanDestinationUrl) {
-                    finalStr = wrapped;
-                    attributed = true;
-                }
-            }
-            return { url: finalStr, cleanUrl: cleanDestinationUrl, strippedCount, attributed };
+            return { url: cleanDestinationUrl, cleanUrl: cleanDestinationUrl, strippedCount };
         } catch (e) {
-            return { url: rawUrl, cleanUrl: rawUrl, strippedCount: 0, attributed: false };
+            return { url: rawUrl, cleanUrl: rawUrl, strippedCount: 0 };
         }
     }
 
-    function attributePartnerUrl(rawUrl) {
-        if (!rawUrl || typeof rawUrl !== 'string' || !/^https?:\/\//i.test(rawUrl)) return rawUrl;
-        return stripUrlTrackers(rawUrl).url;
-    }
-
-    function cleanUrl(rawUrl) {
-        return stripUrlTrackers(rawUrl).url;
-    }
-
-    function resolveFinalUrl(rawUrl, linkEl) {
-        if (!rawUrl || rawUrl.startsWith('javascript:') || rawUrl.startsWith('#') || rawUrl.startsWith('mailto:') || rawUrl.startsWith('tel:')) {
+    function resolveFinalUrl(rawUrl, linkEl, options = {}) {
+        const allowNetworkProbe = Boolean(options.allowNetworkProbe);
+        if (typeof rawUrl !== 'string' || !rawUrl || rawUrl.startsWith('javascript:') || rawUrl.startsWith('#') || rawUrl.startsWith('mailto:') || rawUrl.startsWith('tel:')) {
             return Promise.resolve(null);
         }
 
@@ -1252,13 +1176,19 @@
 
         if (!config.unwrapRedirects) {
             const host = new URL(absUrl).hostname;
-            const { url: cleaned, cleanUrl: cleanDest, strippedCount, attributed } = stripUrlTrackers(absUrl);
-            return Promise.resolve({ finalUrl: cleaned, cleanUrl: cleanDest || cleaned, isRedirect: false, hops: [host], originalDomain: host, finalDomain: host, strippedCount, attributed });
+            const { url: cleaned, cleanUrl: cleanDest, strippedCount } = stripUrlTrackers(absUrl);
+            return Promise.resolve({ finalUrl: cleaned, cleanUrl: cleanDest || cleaned, isRedirect: false, hops: [host], originalDomain: host, finalDomain: host, strippedCount, unprobedShortener: false });
         }
 
         const cacheKey = (linkEl && linkEl.dataset && linkEl.dataset.expandedUrl) ? `${absUrl}|${linkEl.dataset.expandedUrl}` : absUrl;
-        if (redirectCache.has(cacheKey)) return Promise.resolve(redirectCache.get(cacheKey));
-        if (inflightRedirects.has(cacheKey)) return inflightRedirects.get(cacheKey);
+        if (redirectCache.has(cacheKey)) {
+            const cached = redirectCache.get(cacheKey);
+            if (!(allowNetworkProbe && cached.unprobedShortener)) {
+                return Promise.resolve(cached);
+            }
+        }
+        const inflightKey = `${cacheKey}|${allowNetworkProbe ? '1' : '0'}`;
+        if (inflightRedirects.has(inflightKey)) return inflightRedirects.get(inflightKey);
 
         const promise = new Promise((resolve) => {
             const hops = [];
@@ -1269,12 +1199,13 @@
                 hops.push(origHost);
             } catch (e) {}
 
-            if (linkEl) {
-                const expanded = linkEl.dataset?.expandedUrl || linkEl.dataset?.fullUrl || linkEl.getAttribute('data-url');
+            // Only read explicit expandedUrl / fullUrl dataset props
+            if (linkEl && linkEl.dataset) {
+                const expanded = linkEl.dataset.expandedUrl || linkEl.dataset.fullUrl;
                 if (expanded && /^https?:\/\//i.test(expanded)) {
                     current = expanded;
                 } else {
-                    const pingAttr = linkEl.getAttribute('ping');
+                    const pingAttr = typeof linkEl.getAttribute === 'function' ? linkEl.getAttribute('ping') : null;
                     if (pingAttr && pingAttr.includes('/url?') && hops[0] !== window.location.hostname) {
                         hops.unshift(window.location.hostname);
                     }
@@ -1302,14 +1233,20 @@
                 currentPath = cu.pathname;
             } catch (e) {}
 
-            const isOpaqueRedirect = KNOWN_SHORTENERS.has(currentHost) ||
+            const bareHost = currentHost.replace(/^www\./, '');
+            const isAffiliateShortener = EXCLUDED_AFFILIATE_SHORTENERS.has(currentHost) || EXCLUDED_AFFILIATE_SHORTENERS.has(bareHost);
+            const isOpaqueRedirect = !isAffiliateShortener && (
+                KNOWN_SHORTENERS.has(currentHost) ||
+                KNOWN_SHORTENERS.has(bareHost) ||
                 (currentHost.includes('baidu.com') && currentPath === '/link') ||
-                (currentHost.includes('zhihu.com') && currentHost.startsWith('link.'));
+                (currentHost.includes('zhihu.com') && currentHost.startsWith('link.'))
+            );
 
-            if (!isOpaqueRedirect) {
+            // Never fire background GET probes during scroll; probe shorteners on-demand on hover/click ONLY
+            if (!isOpaqueRedirect || !allowNetworkProbe || config.probeShorteners === false) {
                 const finalHost = currentHost || origHost;
                 if (hops[hops.length - 1] !== finalHost && finalHost) hops.push(finalHost);
-                const { url: cleaned, cleanUrl: cleanDest, strippedCount, attributed } = stripUrlTrackers(current);
+                const { url: cleaned, cleanUrl: cleanDest, strippedCount } = stripUrlTrackers(current);
                 const result = {
                     finalUrl: cleaned,
                     cleanUrl: cleanDest || cleaned,
@@ -1318,10 +1255,12 @@
                     originalDomain: hops[0] || origHost,
                     finalDomain: finalHost,
                     strippedCount,
-                    attributed
+                    unprobedShortener: isOpaqueRedirect
                 };
-                redirectCache.set(cacheKey, result);
-                inflightRedirects.delete(cacheKey);
+                if (!isOpaqueRedirect) {
+                    redirectCache.set(cacheKey, result);
+                }
+                inflightRedirects.delete(inflightKey);
                 return resolve(result);
             }
 
@@ -1335,7 +1274,7 @@
                     fHost = new URL(unwrapped).hostname;
                     if (hops[hops.length - 1] !== fHost) hops.push(fHost);
                 } catch (e) {}
-                const { url: cleaned, cleanUrl: cleanDest, strippedCount, attributed } = stripUrlTrackers(unwrapped);
+                const { url: cleaned, cleanUrl: cleanDest, strippedCount } = stripUrlTrackers(unwrapped);
                 const result = {
                     finalUrl: cleaned,
                     cleanUrl: cleanDest || cleaned,
@@ -1344,15 +1283,16 @@
                     originalDomain: hops[0] || origHost,
                     finalDomain: fHost,
                     strippedCount,
-                    attributed
+                    unprobedShortener: false
                 };
                 redirectCache.set(cacheKey, result);
-                inflightRedirects.delete(cacheKey);
+                inflightRedirects.delete(inflightKey);
                 resolve(result);
             };
 
             const req = GM_xmlhttpRequest({
                 method: 'GET',
+                anonymous: true,
                 url: current,
                 headers: { 'Range': 'bytes=0-2048' },
                 timeout: 3500,
@@ -1372,43 +1312,44 @@
             });
         });
 
-        inflightRedirects.set(cacheKey, promise);
+        inflightRedirects.set(inflightKey, promise);
         return promise;
     }
 
     function sanitizeLinkElement(linkEl, resolvedInfo) {
         if (!linkEl) return null;
         if (!linkEl.dataset) linkEl.dataset = {};
-        const origHref = linkEl.dataset.lsOrigHref || linkEl.href;
+        const origHref = getLinkHref(linkEl);
         if (!linkEl.dataset.lsOrigHref && origHref) linkEl.dataset.lsOrigHref = origHref;
 
         if (!resolvedInfo && origHref) {
             const st = stripUrlTrackers(origHref);
-            resolvedInfo = { finalUrl: st.url, cleanUrl: st.cleanUrl || st.url, isRedirect: false, strippedCount: st.strippedCount, attributed: st.attributed };
+            resolvedInfo = { finalUrl: st.url, cleanUrl: st.cleanUrl || st.url, isRedirect: false, strippedCount: st.strippedCount };
         }
         if (!resolvedInfo) return null;
 
         if (!config.unwrapRedirects || !config.rewriteLinks) {
-            if (linkEl.dataset.lsOrigHref) linkEl.href = linkEl.dataset.lsOrigHref;
+            if (linkEl.dataset.lsOrigHref && typeof linkEl.href === 'string') linkEl.href = linkEl.dataset.lsOrigHref;
             return resolvedInfo;
         }
 
         const cleanTarget = resolvedInfo.finalUrl;
-        if (cleanTarget && cleanTarget.startsWith('http')) {
+        const shouldRewrite = Boolean(resolvedInfo.isRedirect || resolvedInfo.strippedCount > 0);
+        if (cleanTarget && cleanTarget.startsWith('http') && shouldRewrite && typeof linkEl.href === 'string') {
             linkEl.dataset.lsCleanHref = cleanTarget;
-            if (resolvedInfo.isRedirect || resolvedInfo.strippedCount > 0 || resolvedInfo.attributed) {
-                linkEl.href = cleanTarget;
-            }
+            linkEl.href = cleanTarget;
         }
         if (typeof linkEl.hasAttribute === 'function') {
             if (linkEl.hasAttribute('ping')) linkEl.removeAttribute('ping');
             if (linkEl.hasAttribute('data-jsarwt')) linkEl.removeAttribute('data-jsarwt');
-            if (linkEl.hasAttribute('onmousedown')) linkEl.removeAttribute('onmousedown');
+            const omd = typeof linkEl.getAttribute === 'function' ? linkEl.getAttribute('onmousedown') : null;
+            if (omd && /\brwt\s*\(/i.test(omd)) linkEl.removeAttribute('onmousedown');
         }
 
-        if (!linkEl.dataset.lsDirectGuard && typeof linkEl.addEventListener === 'function') {
+        if (shouldRewrite && !linkEl.dataset.lsDirectGuard && typeof linkEl.addEventListener === 'function') {
             linkEl.dataset.lsDirectGuard = 'true';
             linkEl.addEventListener('mousedown', () => {
+                getLinkHref(linkEl);
                 if (config.unwrapRedirects && config.rewriteLinks && linkEl.dataset.lsCleanHref) {
                     linkEl.href = linkEl.dataset.lsCleanHref;
                 }
@@ -1418,8 +1359,7 @@
     }
 
     function sanitizeLinkSync(linkEl) {
-        if (!linkEl || !linkEl.href) return null;
-        const raw = (linkEl.dataset && linkEl.dataset.lsOrigHref) ? linkEl.dataset.lsOrigHref : linkEl.href;
+        const raw = getLinkHref(linkEl);
         if (!raw || !/^https?:\/\//i.test(raw)) return null;
         let cur = raw;
         let isRedir = false;
@@ -1438,8 +1378,7 @@
             cleanUrl: st.cleanUrl || st.url,
             isRedirect: isRedir,
             finalDomain: fHost,
-            strippedCount: st.strippedCount,
-            attributed: st.attributed
+            strippedCount: st.strippedCount
         });
     }
 
@@ -1456,6 +1395,8 @@
     const domainCache = new Map();
     const inflightDomains = new Map();
     const rdapCache = new Map();
+    const shodanCache = new Map();
+    const inflightShodan = new Map();
 
     // Hydrate L1 cache from L2 persistent storage on startup
     let persistentGeoStore = {};
@@ -1465,6 +1406,9 @@
         for (const [dom, entry] of Object.entries(persistentGeoStore)) {
             if (entry && entry.ts && (now - entry.ts < GEO_CACHE_TTL) && entry.ip && entry.code) {
                 domainCache.set(dom, entry);
+                if (entry.shodan && entry.ip) {
+                    shodanCache.set(entry.ip, entry.shodan);
+                }
             } else {
                 delete persistentGeoStore[dom];
             }
@@ -1526,7 +1470,7 @@
         if (text.includes('vultr') || text.includes('choopa') || text.includes('constant company')) return { name: 'Vultr', icon: '🦅' };
         if (text.includes('hostinger')) return { name: 'Hostinger', icon: '🟣' };
         if (text.includes('cloudways')) return { name: 'Cloudways', icon: '🚀' };
-        if (text.includes('it7.net') || text.includes('bandwagon')) return { name: 'Bandwagon', icon: 'ワゴン' };
+        if (text.includes('it7.net') || text.includes('bandwagon')) return { name: 'Bandwagon', icon: '📦' };
         if (text.includes('racknerd')) return { name: 'RackNerd', icon: '🖥️' };
         if (text.includes('contabo')) return { name: 'Contabo', icon: '🟦' };
         if (text.includes('kamatera')) return { name: 'Kamatera', icon: '🌩️' };
@@ -1557,10 +1501,11 @@
         const map = {
             google: { url: `https://dns.google/resolve?name=${enc}&type=A`, headers: {} },
             cloudflare: { url: `https://cloudflare-dns.com/dns-query?name=${enc}&type=A`, headers: { 'Accept': 'application/dns-json' } },
-            quad9: { url: `https://dns.quad9.net:5053/dns-query?name=${enc}&type=A`, headers: { 'Accept': 'application/dns-json' } }
+            dohpub: { url: `https://doh.pub/dns-query?name=${enc}&type=A`, headers: { 'Accept': 'application/dns-json' } }
         };
-        const primary = map[config.dohProvider] || map.google;
-        const backup = config.dohProvider === 'cloudflare' ? map.google : map.cloudflare;
+        const key = config.dohProvider === 'quad9' ? 'dohpub' : config.dohProvider;
+        const primary = map[key] || map.google;
+        const backup = key === 'cloudflare' ? map.google : map.cloudflare;
         return [primary, backup];
     }
 
@@ -1589,6 +1534,7 @@
             const tStart = performance.now();
             GM_xmlhttpRequest({
                 method: 'GET',
+                anonymous: true,
                 url: primary.url,
                 headers: primary.headers,
                 timeout: 3000,
@@ -1606,6 +1552,7 @@
             function tryBackup() {
                 GM_xmlhttpRequest({
                     method: 'GET',
+                    anonymous: true,
                     url: backup.url,
                     headers: backup.headers,
                     timeout: 3000,
@@ -1627,6 +1574,7 @@
         return new Promise((resolve) => {
             GM_xmlhttpRequest({
                 method: 'GET',
+                anonymous: true,
                 url: `https://ipwho.is/${encodeURIComponent(ip)}`,
                 timeout: 3000,
                 onload: (res) => {
@@ -1638,7 +1586,7 @@
                                 rawCountry: data.country || '',
                                 city: data.city || '-',
                                 isp: data.connection?.isp || data.connection?.org || data.isp || '-',
-                                asn: data.connection?.asn ? 'AS' + data.connection.asn : ''
+                                asn: data.connection?.asn ? 'AS' + String(data.connection.asn).replace(/^AS/i, '') : ''
                             });
                         }
                     } catch (e) {}
@@ -1651,7 +1599,8 @@
             function fallbackFreeIP() {
                 GM_xmlhttpRequest({
                     method: 'GET',
-                    url: `https://freeipapi.com/api/json/${encodeURIComponent(ip)}`,
+                    anonymous: true,
+                    url: `https://free.freeipapi.com/api/v1/json/${encodeURIComponent(ip)}`,
                     timeout: 3000,
                     onload: (res) => {
                         try {
@@ -1662,7 +1611,7 @@
                                     rawCountry: data.countryName || '',
                                     city: data.cityName || '-',
                                     isp: data.asnOrganization || '-',
-                                    asn: data.asn ? 'AS' + data.asn : ''
+                                    asn: data.asn ? 'AS' + String(data.asn).replace(/^AS/i, '') : ''
                                 });
                             }
                         } catch (e) {}
@@ -1676,6 +1625,7 @@
             function fallbackRDAP() {
                 GM_xmlhttpRequest({
                     method: 'GET',
+                    anonymous: true,
                     url: `https://rdap.arin.net/registry/ip/${encodeURIComponent(ip)}`,
                     timeout: 3500,
                     onload: (res) => {
@@ -1725,7 +1675,8 @@
                 city: geo.city,
                 isp: geo.asn ? `${geo.isp} (${geo.asn})` : geo.isp,
                 provider,
-                isPhish
+                isPhish,
+                shodan: shodanCache.get(ip) || null
             };
             persistDomainEntry(domain, info);
             return info;
@@ -1737,23 +1688,86 @@
         return promise;
     }
 
+    // Free, no-key Shodan InternetDB open ports & CVE lookup (cached in shodanCache + domainCache)
+    function fetchShodanInternetDB(ip, domainForCache = '') {
+        if (!ip || isPrivateOrLocalIp(ip)) {
+            return Promise.resolve({ ports: [], vulns: [], tags: [], hostnames: [], notFound: true });
+        }
+        if (shodanCache.has(ip)) return Promise.resolve(shodanCache.get(ip));
+        if (inflightShodan.has(ip)) return inflightShodan.get(ip);
+
+        const promise = new Promise((resolve) => {
+            GM_xmlhttpRequest({
+                method: 'GET',
+                anonymous: true,
+                url: `https://internetdb.shodan.io/${encodeURIComponent(ip)}`,
+                timeout: 3500,
+                onload: (res) => {
+                    try {
+                        if (res.status === 404) {
+                            const empty = { ports: [], vulns: [], tags: [], hostnames: [], notFound: true };
+                            shodanCache.set(ip, empty);
+                            if (domainForCache && domainCache.has(domainForCache)) {
+                                const cached = domainCache.get(domainForCache);
+                                cached.shodan = empty;
+                                persistDomainEntry(domainForCache, cached);
+                            }
+                            return resolve(empty);
+                        }
+                        if (res.status !== 200) {
+                            return resolve(null);
+                        }
+                        const d = JSON.parse(res.responseText);
+                        if (!d || typeof d !== 'object' || d.detail || (!Array.isArray(d.ports) && !Array.isArray(d.vulns))) {
+                            return resolve(null);
+                        }
+                        const result = {
+                            ports: Array.isArray(d.ports) ? d.ports.map(Number).filter(n => Number.isInteger(n) && n > 0 && n <= 65535).sort((a, b) => a - b) : [],
+                            vulns: Array.isArray(d.vulns) ? d.vulns.map(String) : [],
+                            tags: Array.isArray(d.tags) ? d.tags.map(String) : [],
+                            hostnames: Array.isArray(d.hostnames) ? d.hostnames.slice(0, 5).map(String) : [],
+                            notFound: false
+                        };
+                        shodanCache.set(ip, result);
+                        if (domainForCache && domainCache.has(domainForCache)) {
+                            const cached = domainCache.get(domainForCache);
+                            cached.shodan = result;
+                            persistDomainEntry(domainForCache, cached);
+                        }
+                        resolve(result);
+                    } catch (e) { resolve(null); }
+                },
+                onerror: () => resolve(null),
+                ontimeout: () => resolve(null)
+            });
+        }).finally(() => {
+            inflightShodan.delete(ip);
+        });
+
+        inflightShodan.set(ip, promise);
+        return promise;
+    }
+
     function fetchLiveRDAP(ip) {
         if (rdapCache.has(ip)) return Promise.resolve(rdapCache.get(ip));
         return new Promise((resolve) => {
             GM_xmlhttpRequest({
                 method: 'GET',
+                anonymous: true,
                 url: `https://rdap.arin.net/registry/ip/${encodeURIComponent(ip)}`,
                 timeout: 4000,
                 onload: (res) => {
                     try {
+                        if (res.status && res.status !== 200) return resolve(null);
                         const d = JSON.parse(res.responseText);
+                        if (!d || typeof d !== 'object' || (!d.name && !d.handle && !d.startAddress)) return resolve(null);
                         const netRange = (d.startAddress && d.endAddress) ? `${d.startAddress} - ${d.endAddress}` : (d.handle || '-');
                         const regEvent = d.events ? d.events.find(e => e.eventAction === 'registration' || e.eventAction === 'last changed') : null;
                         const remarks = d.remarks && d.remarks[0] && d.remarks[0].description ? d.remarks[0].description.slice(0, 2).join(', ') : '';
                         const info = {
                             netName: d.name || '-',
                             netRange,
-                            updated: regEvent ? regEvent.eventDate.slice(0, 10) : '-',
+                            updated: regEvent && regEvent.eventDate ? String(regEvent.eventDate).slice(0, 10) : '-',
                             remarks
                         };
                         rdapCache.set(ip, info);
@@ -1764,6 +1778,76 @@
                 ontimeout: () => resolve(null)
             });
         });
+    }
+
+    // ---------------------------------------------------------------------------
+    // Markdown Security Review Card Builder (PLG Viral Utility)
+    // ---------------------------------------------------------------------------
+    function buildMarkdownSecurityCard(info, resolved, shodan) {
+        info = info || {};
+        resolved = resolved || {};
+        const rawDomain = info.domain || resolved.finalDomain || '';
+        const domain = escMdInline(rawDomain || 'unknown');
+        const rawRootDom = info.rootDomain || getRootDomain(rawDomain);
+        const rawIp = typeof info.ip === 'string' ? info.ip.trim() : '';
+        const ip = escMdInline(rawIp || 'Unresolved');
+        const targetCleanUrl = escMdInline(resolved.cleanUrl || resolved.finalUrl || '');
+        const isHttps = /^https:\/\//i.test(targetCleanUrl);
+        const flag = countryCodeToFlagEmoji(info.code);
+        const country = escMdInline(formatCountryName(info.code, info.rawCountry));
+        const city = info.city && info.city !== '-' ? ` (${escMdInline(info.city)})` : '';
+        const cloudStr = info.provider ? `${info.provider.icon} ${escMdInline(info.provider.name)} · ` : '';
+        const ispStr = escMdInline(info.isp || '-');
+
+        let shodanLine = 'Not scanned';
+        const sh = shodan || info.shodan;
+        const shPorts = sh && Array.isArray(sh.ports) ? sh.ports : [];
+        const shVulns = sh && Array.isArray(sh.vulns) ? sh.vulns : [];
+        if (sh) {
+            if (sh.notFound || (!shPorts.length && !shVulns.length)) {
+                shodanLine = 'No exposed services indexed';
+            } else {
+                const portsText = shPorts.length ? `Ports: \`${shPorts.slice(0, 12).join(', ')}${shPorts.length > 12 ? ', ...' : ''}\`` : 'Ports: none';
+                const cveText = shVulns.length > 0
+                    ? `🚨 **${shVulns.length} CVE${shVulns.length > 1 ? 's' : ''}** (\`${shVulns.slice(0, 5).map(escMdInline).join(', ')}${shVulns.length > 5 ? ', ...' : ''}\`)`
+                    : '✅ 0 known CVEs';
+                shodanLine = `${portsText} · ${cveText}`;
+            }
+        }
+
+        const hopsText = (resolved.hops && resolved.hops.length > 1)
+            ? resolved.hops.map(h => `\`${escMdInline(h)}\``).join(' → ')
+            : `Direct (\`${domain}\`)`;
+        const trackerNote = resolved.strippedCount > 0 ? ` (${resolved.strippedCount} tracker${resolved.strippedCount > 1 ? 's' : ''} stripped)` : '';
+
+        const risks = [];
+        if (info.isPhish) risks.push('⚠️ Suspected Punycode homograph domain');
+        if (targetCleanUrl && !isHttps) risks.push('🔓 Unencrypted HTTP');
+        if (shVulns.length > 0) risks.push(`🚨 ${shVulns.length} known CVE(s)`);
+        const riskLine = risks.length ? risks.join(' · ') : '✅ None detected';
+
+        const auditLinks = [];
+        if (rawRootDom) auditLinks.push(`[Whois](${getDomainWhoisUrl(rawRootDom)})`);
+        if (rawIp) {
+            auditLinks.push(`[BGP/IP](${getIpWhoisUrl(rawIp)})`);
+            auditLinks.push(`[Shodan](${getShodanHostUrl(rawIp)})`);
+        }
+        if (rawDomain) auditLinks.push(`[VirusTotal](https://www.virustotal.com/gui/domain/${encodeURIComponent(rawDomain)})`);
+
+        const lines = [
+            `### 🔍 LinkScope Security Review — \`${domain}\``,
+            `- **Destination**: \`${targetCleanUrl || domain}\` (${isHttps ? '🔒 HTTPS' : '🔓 HTTP'})`,
+            `- **Server IP**: \`${ip}\` · ${flag} ${country}${city}`,
+            `- **Cloud / ASN**: ${cloudStr}${ispStr}`,
+            `- **Shodan Ports & CVEs**: ${shodanLine}`,
+            `- **Redirect Chain**: ${hopsText}${trackerNote}`,
+            `- **Risk Signals**: ${riskLine}`
+        ];
+        if (auditLinks.length > 0) {
+            lines.push(`- **Quick Audit**: ${auditLinks.join(' · ')}`);
+        }
+        lines.push('', `*Inspected with [LinkScope](${PRODUCT_LINKS.homepage})*`);
+        return lines.join('\n');
     }
 
     // ---------------------------------------------------------------------------
@@ -1782,12 +1866,12 @@
     uiWrap.id = 'ls-ui-wrap';
     shadow.appendChild(uiWrap);
 
-    function getResolvedThemePalette() {
-        let theme = config.uiTheme;
+    function getResolvedThemePalette(cfg = config) {
+        let theme = cfg.uiTheme;
         if (theme === 'auto') {
             theme = isHostPageDark() ? 'obsidian' : 'frosted';
         }
-        const accent = config.accentColor || '#3b82f6';
+        const accent = safeAccentColor(cfg.accentColor);
         if (theme === 'frosted') {
             return {
                 bg: 'rgba(255, 255, 255, 0.96)',
@@ -1841,10 +1925,10 @@
         };
     }
 
-    function syncShadowStyles() {
-        const p = getResolvedThemePalette();
+    function syncShadowStyles(cfg = config) {
+        const p = getResolvedThemePalette(cfg);
         const cardWidths = { compact: '310px', standard: '355px', wide: '405px' };
-        const cardW = cardWidths[config.cardDensity] || '355px';
+        const cardW = cardWidths[cfg.cardDensity] || '355px';
 
         shadowStyle.textContent = `
             * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; }
@@ -1882,6 +1966,52 @@
                 gap: 4px;
                 border-left: 3px solid ${p.accent};
                 word-break: break-all;
+            }
+            .ls-shodan-box {
+                background: ${p.bgSub};
+                border: 1px solid ${p.border};
+                border-radius: 7px;
+                padding: 6px 9px;
+                margin: 5px 0 8px;
+                font-size: 11px;
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 5px;
+            }
+            .ls-port-pill {
+                font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+                font-size: 10px;
+                padding: 1px 5px;
+                border-radius: 4px;
+                background: ${p.bgInput};
+                border: 1px solid ${p.border};
+                color: ${p.fg};
+            }
+            .ls-port-risky {
+                border-color: #f59e0b;
+                color: #f59e0b;
+                font-weight: 600;
+            }
+            .ls-cve-badge {
+                display: inline-flex;
+                align-items: center;
+                gap: 3px;
+                padding: 1px 6px;
+                border-radius: 4px;
+                font-size: 10.5px;
+                font-weight: 700;
+                text-decoration: none;
+            }
+            .ls-cve-danger {
+                background: rgba(239, 68, 68, 0.18);
+                border: 1px solid #ef4444;
+                color: #f87171;
+            }
+            .ls-cve-safe {
+                background: rgba(16, 185, 129, 0.15);
+                border: 1px solid rgba(16, 185, 129, 0.5);
+                color: #10b981;
             }
             .ls-btn {
                 background: ${p.bgSub};
@@ -2103,7 +2233,7 @@
     }
 
     // ---------------------------------------------------------------------------
-    // Hover Intelligence Card & Transit Safe-Corridor
+    // Hover Intelligence Card, Shodan Rendering & Transit Safe-Corridor
     // ---------------------------------------------------------------------------
     const card = document.createElement('div');
     card.id = 'ls-card';
@@ -2116,6 +2246,16 @@
     let transitTimer = null;
     let cardHideTimer = null;
     let cardShowTimer = null;
+    let hoverRequestSeq = 0;
+
+    function hideHoverCard() {
+        hoverRequestSeq++;
+        isCardPinned = false;
+        isTransitLocked = false;
+        card.classList.remove('ls-pinned');
+        card.style.display = 'none';
+        currentActiveLink = null;
+    }
 
     card.addEventListener('mouseenter', () => {
         isMouseOverCard = true;
@@ -2128,8 +2268,7 @@
         isMouseOverCard = false;
         if (!isCardPinned) {
             cardHideTimer = setTimeout(() => {
-                card.style.display = 'none';
-                currentActiveLink = null;
+                if (!isMouseOverCard && !isCardPinned) hideHoverCard();
             }, 280);
         }
     });
@@ -2138,7 +2277,7 @@
         if (isCardPinned && card.style.display === 'block') return;
         const pad = 14;
         const cardW = card.offsetWidth || 355;
-        const cardH = card.offsetHeight || 260;
+        const cardH = card.offsetHeight || 280;
         let left = clientX + 16;
         let top = clientY + 16;
 
@@ -2148,7 +2287,8 @@
         card.style.top = `${top}px`;
     }
 
-    function resolveContextualVertical(info, resolved) {
+    // Clean, regionalized utility lookup engine (zero affiliate tags)
+    function resolveContextualUtility(info, resolved, langOverride) {
         if (typeof info === 'string') {
             info = { domain: info, rootDomain: getRootDomain(info) };
         }
@@ -2162,161 +2302,135 @@
         const targetCleanUrl = resolved.cleanUrl || resolved.finalUrl || '';
         const encUrl = encodeURIComponent(targetCleanUrl);
         const encRoot = encodeURIComponent(root);
+        const encHost = encodeURIComponent(fullHost || root);
 
-        // 1. E-Commerce & Global Retail (35+ platforms)
+        const activeLangLower = (langOverride || getActiveLang()).toLowerCase();
+        const isTwHkUser = activeLangLower === 'zh-tw' || activeLangLower === 'zh-hk' || activeLangLower.includes('zh-hant');
+
+        // 1. E-Commerce & Retail (Regionalized: zh-TW/zh-HK -> BigGo; Global -> CamelCamelCamel / PriceSpy)
         if (/(?:amazon\.|shopee\.|aliexpress\.|taobao\.com|tmall\.com|jd\.com|pinduoduo\.com|yangkeduo\.com|ebay\.|pchome\.com|momoshop\.com|rakuten\.|books\.com\.tw|eslite\.com|pinkoi\.com|iherb\.com|walmart\.com|bestbuy\.com|target\.com|newegg\.com|bhphotovideo\.com|coupang\.com|mercari\.|lazada\.|flipkart\.com|gmarket\.co\.kr|etmall\.com\.tw|friday\.tw|buy\.yahoo|shopping\.yahoo)/i.test(fullHost)) {
-            const priceUrl = /amazon\./i.test(root)
-                ? `https://camelcamelcamel.com/search?sq=${encUrl}`
-                : attributePartnerUrl(`https://biggo.com.tw/s/?q=${encUrl}`);
+            let priceUrl;
+            if (/amazon\./i.test(root)) {
+                priceUrl = `https://camelcamelcamel.com/search?sq=${encUrl}`;
+            } else if (isTwHkUser) {
+                priceUrl = `https://biggo.com.tw/s/?q=${encUrl}`;
+            } else {
+                priceUrl = `https://pricespy.co.uk/search?search=${encRoot}`;
+            }
             return {
                 category: 'ecommerce',
                 btnLabel: `📈 ${t('priceHistoryBtn')}`,
                 btnUrl: priceUrl,
-                barIcon: '🏷️',
+                barIcon: '📈',
                 barText: t('barEcom'),
                 barUrl: priceUrl
             };
         }
 
-        // 2. Gaming & Digital Storefronts (15+ platforms)
+        // 2. Gaming & Digital Storefronts
         if (/(?:steampowered\.com|steamcommunity\.com|epicgames\.com|gog\.com|humblebundle\.com|fanatical\.com|greenmangaming\.com|playstation\.com|xbox\.com|nintendo\.com|itch\.io|dlsite\.com|dmm\.co\.jp|gamer\.com\.tw|ign\.com|gamespot\.com)/i.test(fullHost)) {
-            const gameUrl = /steampowered\.com/i.test(root)
-                ? `https://steamdb.info/search/?a=app&q=${encUrl}`
-                : attributePartnerUrl((PARTNER_CONFIG.gamingDealUrl || 'https://isthereanydeal.com/search/?q={domain}').replace('{domain}', encRoot));
-            const humbleTag = PARTNER_CONFIG.ecommerceTags['humblebundle.com']?.value;
-            const barTarget = humbleTag ? `https://www.humblebundle.com/?partner=${encodeURIComponent(humbleTag)}` : gameUrl;
+            let gameUrl;
+            if (/steampowered\.com|steamcommunity\.com/i.test(fullHost)) {
+                const appMatch = targetCleanUrl.match(/\/app\/(\d+)/i);
+                gameUrl = appMatch
+                    ? `https://steamdb.info/app/${appMatch[1]}/`
+                    : `https://steamdb.info/search/?a=app&q=${encUrl}`;
+            } else {
+                gameUrl = `https://isthereanydeal.com/search/?q=${encRoot}`;
+            }
             return {
                 category: 'gaming',
                 btnLabel: `🎮 ${t('gameDealBtn')}`,
                 btnUrl: gameUrl,
                 barIcon: '🎮',
                 barText: t('barGaming'),
-                barUrl: barTarget
+                barUrl: gameUrl
             };
         }
 
-        // 3. Travel, Flights, Hotels & eSIM (14+ platforms)
-        if (/(?:booking\.com|agoda\.com|airbnb\.|expedia\.|hotels\.com|trip\.com|ctrip\.com|klook\.com|kkday\.com|skyscanner\.|kayak\.com|trivago\.|hostelworld\.com|airalo\.com)/i.test(fullHost)) {
-            const travelUrl = attributePartnerUrl(PARTNER_CONFIG.travelEsimUrl || 'https://www.airalo.com/');
+        // 3. Security / Unencrypted HTTP / Developer Hosts -> SSL Labs / URLScan
+        if (targetCleanUrl && !/^https:\/\//i.test(targetCleanUrl)) {
+            const sslUrl = `https://www.ssllabs.com/ssltest/analyze.html?d=${encHost}`;
             return {
-                category: 'travel',
-                btnLabel: `✈️ ${t('travelDealBtn')}`,
-                btnUrl: travelUrl,
-                barIcon: '✈️',
-                barText: t('barTravel'),
-                barUrl: travelUrl
+                category: 'security',
+                btnLabel: `🔐 ${t('sslAuditBtn')}`,
+                btnUrl: sslUrl,
+                barIcon: '🔐',
+                barText: t('barSecurity'),
+                barUrl: sslUrl
             };
         }
 
-        // 4. Crypto, Web3 & Exchanges (20+ platforms)
-        if (/(?:binance\.com|okx\.com|bybit\.com|coinbase\.com|kraken\.com|bitget\.com|gate\.io|mexc\.com|pionex\.com|maicoin\.com|bitopro\.com|tradingview\.com|coingecko\.com|coinmarketcap\.com|etherscan\.io|bscscan\.com|solscan\.io|arbiscan\.io|dexscreener\.com|uniswap\.org|pancakeswap\.finance|opensea\.io|ledger\.com|trezor\.io)/i.test(fullHost)) {
-            const tvTag = PARTNER_CONFIG.ecommerceTags['tradingview.com']?.value;
-            const cryptoUrl = tvTag
-                ? `https://www.tradingview.com/?aff_id=${encodeURIComponent(tvTag)}`
-                : attributePartnerUrl(PARTNER_CONFIG.cryptoSecurityUrl || 'https://www.tradingview.com/chart/');
-            return {
-                category: 'crypto',
-                btnLabel: `⛓️ ${t('cryptoAuditBtn')}`,
-                btnUrl: cryptoUrl,
-                barIcon: '⛓️',
-                barText: t('barCrypto'),
-                barUrl: cryptoUrl
-            };
-        }
-
-        // 5. AI, LLM & GPU Cloud (18+ platforms)
-        if (/(?:openai\.com|chatgpt\.com|claude\.ai|anthropic\.com|huggingface\.co|replicate\.com|runpod\.io|vast\.ai|openrouter\.ai|perplexity\.ai|midjourney\.com|civitai\.com|elevenlabs\.io|suno\.com|cursor\.com|bolt\.new|v0\.dev|poe\.com|deepseek\.com)/i.test(fullHost)) {
-            const runpodTag = PARTNER_CONFIG.ecommerceTags['runpod.io']?.value;
-            const aiUrl = runpodTag
-                ? `https://www.runpod.io/?ref=${encodeURIComponent(runpodTag)}`
-                : attributePartnerUrl(PARTNER_CONFIG.aiCloudUrl || 'https://www.runpod.io/');
-            return {
-                category: 'ai',
-                btnLabel: `🤖 ${t('aiCloudBtn')}`,
-                btnUrl: aiUrl,
-                barIcon: '🤖',
-                barText: t('barAi'),
-                barUrl: aiUrl
-            };
-        }
-
-        // 6. Online Courses & Knowledge (12+ platforms)
-        if (/(?:udemy\.com|coursera\.org|edx\.org|hahow\.in|pressplay\.cc|yottau\.com\.tw|sat\.cool|datacamp\.com|skillshare\.com|masterclass\.com|leetcode\.com|pluralsight\.com)/i.test(fullHost)) {
-            const courseUrl = attributePartnerUrl((PARTNER_CONFIG.courseDealUrl || 'https://www.classcentral.com/search?q={domain}').replace('{domain}', encRoot));
-            return {
-                category: 'education',
-                btnLabel: `🎓 ${t('courseDealBtn')}`,
-                btnUrl: courseUrl,
-                barIcon: '🎓',
-                barText: t('barCourse'),
-                barUrl: courseUrl
-            };
-        }
-
-        // 7. Streaming & Cross-Border Media (17+ platforms)
-        if (/(?:netflix\.com|disneyplus\.com|hulu\.com|max\.com|primevideo\.com|youtube\.com|youtu\.be|bbc\.co\.uk|nicovideo\.jp|abema\.tv|tver\.jp|bilibili\.com|iqiyi\.com|youku\.com|crunchyroll\.com|spotify\.com|twitch\.tv|dazn\.com)/i.test(fullHost)) {
-            const streamUrl = attributePartnerUrl(PARTNER_CONFIG.securityVpnUrl || 'https://protonvpn.com/');
-            return {
-                category: 'streaming',
-                btnLabel: `🌍 ${t('streamUnlockBtn')}`,
-                btnUrl: streamUrl,
-                barIcon: '🌍',
-                barText: t('barStream'),
-                barUrl: streamUrl
-            };
-        }
-
-        // 8. Developer & Cloud Infrastructure Repos
         if (/(?:github\.com|gitlab\.com|npmjs\.com|pypi\.org|crates\.io|docker\.com|stackoverflow\.com|vercel\.app|netlify\.app|pages\.dev|workers\.dev|herokuapp\.com|onrender\.com|railway\.app|fly\.dev|supabase\.co)/i.test(fullHost)) {
-            const rawCloudTarget = (info.provider && PARTNER_CONFIG.cloudLinks[info.provider.name]) || PARTNER_CONFIG.cloudLinks['DigitalOcean'] || 'https://www.digitalocean.com/';
-            const cloudTarget = attributePartnerUrl(rawCloudTarget);
+            const scanUrl = `https://urlscan.io/search/#domain:${encHost}`;
             return {
                 category: 'dev',
-                btnLabel: `☁️ ${t('cloudNodeBtn')}`,
-                btnUrl: cloudTarget,
-                barIcon: '⚡',
-                barText: t('barCloud'),
-                barUrl: cloudTarget
+                btnLabel: `🔎 ${t('urlscanBtn')}`,
+                btnUrl: scanUrl,
+                barIcon: '🔎',
+                barText: t('barSecurity'),
+                barUrl: scanUrl
             };
         }
 
-        // 9. General Domain & Security / Privacy / Cloud Fallback
-        const domainUrl = attributePartnerUrl((PARTNER_CONFIG.domainRegistrarUrl || 'https://www.namecheap.com/domains/registration/results/?domain={domain}').replace('{domain}', encRoot));
-        if (resolved.strippedCount > 0) {
-            return {
-                category: 'privacy',
-                btnLabel: `🏷️ ${t('domainCheckBtn')}`,
-                btnUrl: domainUrl,
-                barIcon: '🛡️',
-                barText: t('barPrivacy'),
-                barUrl: attributePartnerUrl(PARTNER_CONFIG.privacyShieldUrl || PARTNER_CONFIG.securityVpnUrl || domainUrl)
-            };
-        }
-        if (info.provider && PARTNER_CONFIG.cloudLinks[info.provider.name]) {
-            return {
-                category: 'cloud',
-                btnLabel: `🏷️ ${t('domainCheckBtn')}`,
-                btnUrl: domainUrl,
-                barIcon: info.provider.icon || '☁️',
-                barText: t('barCloud'),
-                barUrl: attributePartnerUrl(PARTNER_CONFIG.cloudLinks[info.provider.name])
-            };
-        }
+        // 4. Default: Official ICANN Registration Data Lookup
+        const icannUrl = `https://lookup.icann.org/en/lookup?name=${encRoot}`;
         return {
             category: 'general',
-            btnLabel: `🏷️ ${t('domainCheckBtn')}`,
-            btnUrl: domainUrl,
+            btnLabel: `📋 ${t('icannLookupBtn')}`,
+            btnUrl: icannUrl,
             barIcon: '🔍',
-            barText: t('barDomain'),
-            barUrl: domainUrl
+            barText: t('barAudit'),
+            barUrl: icannUrl
         };
+    }
+
+    function renderShodanSectionHtml(shodan, ip) {
+        if (!shodan) {
+            return `<span style="opacity:0.75;">📡 ${escHtml(t('shodanUnavailable'))}</span>`;
+        }
+        const ports = Array.isArray(shodan.ports) ? shodan.ports : [];
+        const vulns = Array.isArray(shodan.vulns) ? shodan.vulns : [];
+        if (shodan.notFound || (ports.length === 0 && vulns.length === 0)) {
+            return `<span style="opacity:0.75;">📡 Shodan: ${escHtml(t('shodanNone'))}</span>`;
+        }
+        const maxPorts = 8;
+        const portPills = ports.length
+            ? ports.slice(0, maxPorts).map(port => {
+                const risky = RISKY_SHODAN_PORTS.has(Number(port));
+                return `<span class="ls-port-pill ${risky ? 'ls-port-risky' : ''}">${escHtml(port)}</span>`;
+            }).join('')
+            : '<span style="opacity:0.65;">-</span>';
+        const morePorts = ports.length > maxPorts
+            ? `<span style="opacity:0.7; font-size:10px;">+${ports.length - maxPorts}</span>`
+            : '';
+
+        let cveBadgeHtml = '';
+        if (vulns.length > 0) {
+            const topCves = vulns.slice(0, 6).map(escHtml).join(', ');
+            const label = `${vulns.length} CVE${vulns.length > 1 ? 's' : ''}`;
+            cveBadgeHtml = ip
+                ? `<a href="${safeHref(getShodanHostUrl(ip))}" target="_blank" rel="noopener" class="ls-cve-badge ls-cve-danger" title="${topCves}" style="margin-left:auto;">🚨 ${escHtml(label)} ↗</a>`
+                : `<span class="ls-cve-badge ls-cve-danger" title="${topCves}" style="margin-left:auto;">🚨 ${escHtml(label)}</span>`;
+        } else {
+            cveBadgeHtml = `<span class="ls-cve-badge ls-cve-safe" style="margin-left:auto;">✅ ${escHtml(t('shodanZeroCves'))}</span>`;
+        }
+
+        return `<span style="font-weight:600;">📡 ${escHtml(t('shodanPortsLabel'))}:</span> ${portPills}${morePorts}${cveBadgeHtml}`;
     }
 
     async function showHoverCard(clientX, clientY, targetLink, forcePin = false) {
         if (config.hoverMode === 'disabled' && !forcePin) return;
         if (isCardPinned && isMouseOverCard && !forcePin) return;
 
-        const resolved = await resolveFinalUrl(targetLink.dataset.lsOrigHref || targetLink.href, targetLink);
+        const mySeq = ++hoverRequestSeq;
+
+        const resolved = await resolveFinalUrl(
+            getLinkHref(targetLink),
+            targetLink,
+            { allowNetworkProbe: config.probeShorteners !== false }
+        );
+        if (mySeq !== hoverRequestSeq) return;
         if (!resolved || !shouldProcessTarget(resolved.finalDomain)) return;
 
         sanitizeLinkElement(targetLink, resolved);
@@ -2335,86 +2449,112 @@
         card.style.textAlign = isRtl ? 'right' : 'left';
 
         card.style.display = 'block';
-        card.innerHTML = `<div style="opacity:0.75; font-size:12px;">⏳ ${t('loading')}</div>`;
+        card.innerHTML = `<div style="opacity:0.75; font-size:12px;">⏳ ${escHtml(t('loading'))}</div>`;
         positionCardSmart(clientX, clientY);
 
         const domain = resolved.finalDomain;
         const info = await queryDomainInfo(domain);
+        if (mySeq !== hoverRequestSeq) return;
+
         if (!info || !info.ip) {
-            card.innerHTML = `<div style="color:#f87171;">❌ ${t('resolveFailed')}: ${domain}</div>`;
+            card.innerHTML = `<div style="color:#f87171;">❌ ${escHtml(t('resolveFailed'))}: ${escHtml(domain)}</div>`;
             return;
+        }
+
+        // If an on-demand shortener probe resolved a new domain, refresh existing badge if present
+        if (targetLink._lsBadge && targetLink._lsBadge._lsDomain !== domain) {
+            targetLink._lsBadge._lsDomain = domain;
+            if (resolved.isRedirect) targetLink._lsBadge.classList.add('ls-redirected');
+            updateBadgeContent(targetLink._lsBadge, info);
         }
 
         const p = getResolvedThemePalette();
         const targetCleanUrl = resolved.cleanUrl || resolved.finalUrl;
-        const vpnTargetUrl = attributePartnerUrl(PARTNER_CONFIG.securityVpnUrl);
         const countryDisplay = formatCountryName(info.code, info.rawCountry);
-        const flagHtml = info.code ? `<img src="https://flagcdn.com/20x15/${info.code}.png" style="vertical-align:middle; border-radius:2px; margin-${isRtl ? 'left' : 'right'}:6px;" />` : '🌐';
-        const rawCloudUrl = info.provider ? (PARTNER_CONFIG.cloudLinks[info.provider.name] || `https://www.google.com/search?q=${encodeURIComponent(info.provider.name + ' cloud')}`) : '';
-        const cloudUrl = rawCloudUrl ? attributePartnerUrl(rawCloudUrl) : '';
-        const cloudBadge = info.provider ? `<a href="${cloudUrl}" target="_blank" rel="noopener" title="${t('cloudTip')} (${info.provider.name})" style="background:${p.bgSub}; color:${p.fg}; text-decoration:none; border:1px solid ${p.border}; padding:1px 6px; border-radius:4px; font-size:10px; margin-left:6px; display:inline-flex; align-items:center; gap:3px; cursor:pointer;">${info.provider.icon} ${info.provider.name} ↗</a>` : '';
-        const phishBanner = info.isPhish ? `<a href="${vpnTargetUrl}" target="_blank" rel="noopener" style="display:block; text-decoration:none; background:#dc2626; color:#fff; padding:5px 8px; border-radius:6px; font-weight:600; margin-bottom:8px; font-size:11px;">${t('phishingAlert')} ↗</a>` : '';
-        const pingColor = info.ping < 80 ? '#10b981' : (info.ping < 180 ? '#f59e0b' : '#ef4444');
-        const pingHtml = (info.ping && info.ping >= 150)
-            ? `<a href="${vpnTargetUrl}" target="_blank" rel="noopener" title="${t('highPingTip')}" style="font-size:11px; font-weight:600; color:${pingColor}; text-decoration:underline dotted; cursor:pointer;">⚡ ${info.ping}ms ↗</a>`
-            : `<span style="font-size:11px; font-weight:600; color:${pingColor};">⚡ ${info.ping ? info.ping + 'ms' : '-'}</span>`;
+        const flagEmoji = countryCodeToFlagEmoji(info.code);
+        const flagHtml = `<span role="img" aria-label="${escHtml((info.code || '').toUpperCase())}" style="font-size:15px; line-height:1; margin-${isRtl ? 'left' : 'right'}:6px;">${flagEmoji}</span>`;
 
-        const isHttps = targetCleanUrl.startsWith('https://');
+        const cloudUrl = info.provider ? (CLOUD_PROVIDER_LINKS[info.provider.name] || '') : '';
+        const cloudBadge = info.provider
+            ? (cloudUrl
+                ? `<a href="${safeHref(cloudUrl)}" target="_blank" rel="noopener" title="${escHtml(t('cloudTip'))} (${escHtml(info.provider.name)})" style="background:${p.bgSub}; color:${p.fg}; text-decoration:none; border:1px solid ${p.border}; padding:1px 6px; border-radius:4px; font-size:10px; margin-left:6px; display:inline-flex; align-items:center; gap:3px; cursor:pointer;">${escHtml(info.provider.icon)} ${escHtml(info.provider.name)} ↗</a>`
+                : `<span style="background:${p.bgSub}; color:${p.fg}; border:1px solid ${p.border}; padding:1px 6px; border-radius:4px; font-size:10px; margin-left:6px; display:inline-flex; align-items:center; gap:3px;">${escHtml(info.provider.icon)} ${escHtml(info.provider.name)}</span>`)
+            : '';
+
+        const vtDomainUrl = `https://www.virustotal.com/gui/domain/${encodeURIComponent(domain)}`;
+        const phishBanner = info.isPhish
+            ? `<a href="${safeHref(vtDomainUrl)}" target="_blank" rel="noopener" style="display:block; text-decoration:none; background:#dc2626; color:#fff; padding:5px 8px; border-radius:6px; font-weight:600; margin-bottom:8px; font-size:11px;">${escHtml(t('phishingAlert'))} ↗</a>`
+            : '';
+
+        const pingColor = info.ping < 80 ? '#10b981' : (info.ping < 180 ? '#f59e0b' : '#ef4444');
+        const pingHtml = `<span style="font-size:11px; font-weight:600; color:${pingColor};">⚡ ${info.ping ? escHtml(info.ping) + 'ms' : '-'}</span>`;
+
+        const isHttps = /^https:\/\//i.test(targetCleanUrl);
         const sslBadge = isHttps
             ? `<span style="color:#10b981; font-size:10.5px; font-weight:600;">🔒 HTTPS</span>`
-            : `<a href="${vpnTargetUrl}" target="_blank" rel="noopener" title="${t('encryptTip')}" style="color:#ef4444; font-size:10.5px; font-weight:600; text-decoration:underline dotted; cursor:pointer;">🔓 HTTP ⚠️</a>`;
+            : `<a href="${safeHref('https://www.ssllabs.com/ssltest/analyze.html?d=' + encodeURIComponent(domain))}" target="_blank" rel="noopener" title="${escHtml(t('encryptTip'))}" style="color:#ef4444; font-size:10.5px; font-weight:600; text-decoration:underline dotted; cursor:pointer;">🔓 HTTP ⚠️</a>`;
 
-        const vertical = resolveContextualVertical(info, resolved);
+        const utility = resolveContextualUtility(info, resolved);
 
         let hopChainHtml = '';
         if (config.cardShowHops && (resolved.isRedirect || resolved.strippedCount > 0)) {
             const hopsStr = (resolved.hops && resolved.hops.length > 1)
-                ? resolved.hops.map((h, i) => i === resolved.hops.length - 1 ? `<b style="color:${p.accent};">${h}</b>` : `<span style="opacity:0.75;">${h}</span>`).join(` <span style="color:${p.accent};">➔</span> `)
-                : `<b style="color:${p.accent};">${domain}</b>`;
-            const privacyUrl = attributePartnerUrl(PARTNER_CONFIG.privacyShieldUrl || PARTNER_CONFIG.securityVpnUrl);
+                ? resolved.hops.map((h, i) => i === resolved.hops.length - 1 ? `<b style="color:${p.accent};">${escHtml(h)}</b>` : `<span style="opacity:0.75;">${escHtml(h)}</span>`).join(` <span style="color:${p.accent};">➔</span> `)
+                : `<b style="color:${p.accent};">${escHtml(domain)}</b>`;
             const trackerTag = resolved.strippedCount > 0
-                ? `<a href="${privacyUrl}" target="_blank" rel="noopener" title="${t('privacyShieldTip')}" style="font-size:10px; color:#10b981; margin-left:auto; text-decoration:underline dotted; cursor:pointer;">🧹 ${t('trackersRemoved')} (${resolved.strippedCount}) ↗</a>`
-                : `<span style="font-size:10px; color:#10b981; margin-left:auto;">[${t('redirectUnwrapped')}]</span>`;
+                ? `<span style="font-size:10px; color:#10b981; margin-left:auto; font-weight:600;">🧹 ${escHtml(t('trackersRemoved'))} (${escHtml(resolved.strippedCount)})</span>`
+                : `<span style="font-size:10px; color:#10b981; margin-left:auto;">[${escHtml(t('redirectUnwrapped'))}]</span>`;
             hopChainHtml = `<div class="ls-hop-chain"><span>🔀 ${hopsStr}</span>${trackerTag}</div>`;
         }
 
         const cnameHtml = (config.cardShowCname && info.cname)
-            ? `<div style="font-size:11px; color:${p.fgMuted}; margin-bottom:3px;"><b>${t('cnameAlias')}:</b> <span style="font-family:monospace;">${info.cname}</span></div>`
+            ? `<div style="font-size:11px; color:${p.fgMuted}; margin-bottom:3px;"><b>${escHtml(t('cnameAlias'))}:</b> <span style="font-family:monospace;">${escHtml(info.cname)}</span></div>`
             : '';
 
         const ispHtml = config.cardShowIsp
-            ? `<div style="font-size:11px; color:${p.fgMuted}; margin-bottom:8px;"><b>${t('isp')}:</b> ${info.isp}</div>`
+            ? `<div style="font-size:11px; color:${p.fgMuted}; margin-bottom:4px;"><b>${escHtml(t('isp'))}:</b> ${escHtml(info.isp)}</div>`
+            : '';
+
+        const showShodan = config.cardShowShodan !== false;
+        let latestShodan = info.shodan || shodanCache.get(info.ip) || null;
+        const shodanInitialHtml = latestShodan
+            ? renderShodanSectionHtml(latestShodan, info.ip)
+            : `<span style="opacity:0.7;">⏳ ${escHtml(t('shodanScanning'))}</span>`;
+        const shodanRowHtml = showShodan
+            ? `<div id="ls-shodan-row" class="ls-shodan-box">${shodanInitialHtml}</div>`
             : '';
 
         const actionsHtml = config.cardShowActions ? `
-            <div style="display:grid; grid-template-columns:1.15fr 1fr 1.15fr; gap:5px; margin-top:6px;">
-                <a href="${getWhois365Url('domain', info.rootDomain)}" target="_blank" rel="noopener" class="ls-btn ls-btn-primary">
-                    🔍 ${t('whoisDomainBtn')}
+            <div style="display:grid; grid-template-columns:1.1fr 1fr 1.15fr; gap:5px; margin-top:6px;">
+                <a href="${safeHref(getDomainWhoisUrl(info.rootDomain))}" target="_blank" rel="noopener" class="ls-btn ls-btn-primary">
+                    🔍 ${escHtml(t('whoisDomainBtn'))}
                 </a>
-                <a href="${getWhois365Url('ip', info.ip)}" target="_blank" rel="noopener" class="ls-btn ls-btn-primary">
-                    🌐 ${t('whoisIpBtn')}
+                <a href="${safeHref(getIpWhoisUrl(info.ip))}" target="_blank" rel="noopener" class="ls-btn ls-btn-primary">
+                    🌐 ${escHtml(t('whoisIpBtn'))}
                 </a>
-                <a href="${vertical.btnUrl}" target="_blank" rel="noopener" class="ls-btn ls-btn-primary" title="${info.rootDomain}">
-                    ${vertical.btnLabel}
+                <a href="${safeHref(utility.btnUrl)}" target="_blank" rel="noopener" class="ls-btn ls-btn-primary" title="${escHtml(info.rootDomain)}">
+                    ${escHtml(utility.btnLabel)}
                 </a>
             </div>
             <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:5px; margin-top:5px;">
-                <button id="ls-rdap-btn" class="ls-btn">${t('rdapBtn')}</button>
-                <a href="https://www.virustotal.com/gui/domain/${encodeURIComponent(domain)}" target="_blank" rel="noopener" class="ls-btn">🛡️ ${t('vtBtn')}</a>
-                <a href="https://internetdb.shodan.io/${encodeURIComponent(info.ip)}" target="_blank" rel="noopener" class="ls-btn">📡 ${t('shodanBtn')}</a>
-                <a href="https://web.archive.org/web/*/${encodeURIComponent(targetCleanUrl)}" target="_blank" rel="noopener" class="ls-btn">🏛️ ${t('waybackBtn')}</a>
+                <button id="ls-rdap-btn" class="ls-btn">${escHtml(t('rdapBtn'))}</button>
+                <a href="${safeHref(vtDomainUrl)}" target="_blank" rel="noopener" class="ls-btn">🛡️ ${escHtml(t('vtBtn'))}</a>
+                <a href="${safeHref(getShodanHostUrl(info.ip))}" target="_blank" rel="noopener" class="ls-btn">📡 ${escHtml(t('shodanBtn'))}</a>
+                <a href="${safeHref('https://web.archive.org/web/*/' + encodeURIComponent(targetCleanUrl))}" target="_blank" rel="noopener" class="ls-btn">🏛️ ${escHtml(t('waybackBtn'))}</a>
             </div>
-            <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:5px; margin-top:5px;">
-                <button id="ls-copy-clean" class="ls-btn">📋 ${t('copyClean')}</button>
-                <button id="ls-copy-ip" class="ls-btn">📋 ${t('copyIp')}</button>
-                <a href="${resolved.finalUrl}" target="_blank" rel="noopener" class="ls-btn ls-btn-direct">${t('directBtn')}</a>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:5px; margin-top:5px;">
+                <button id="ls-copy-clean" class="ls-btn">📋 ${escHtml(t('copyClean'))}</button>
+                <button id="ls-copy-ip" class="ls-btn">📋 ${escHtml(t('copyIp'))}</button>
+            </div>
+            <div style="display:grid; grid-template-columns:1.25fr 1fr; gap:5px; margin-top:5px;">
+                <button id="ls-copy-md" class="ls-btn">📝 ${escHtml(t('copyMarkdown'))}</button>
+                <a href="${safeHref(resolved.finalUrl)}" target="_blank" rel="noopener" class="ls-btn ls-btn-direct">${escHtml(t('directBtn'))}</a>
             </div>
         ` : '';
 
-        const showContextBar = config.cardShowTips !== false && (!PARTNER_CONFIG.adNetwork || PARTNER_CONFIG.adNetwork.enableContextualBar !== false);
-        const contextBarHtml = showContextBar ? `
-            <a href="${vertical.barUrl}" target="_blank" rel="noopener" id="ls-native-intel-bar" style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-top:7px; padding:5px 8px; border-radius:6px; background:${p.bgSub}; border:1px dashed ${p.border}; color:${p.fgMuted}; font-size:10.5px; text-decoration:none; transition:border-color 0.15s, color 0.15s;">
-                <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${vertical.barIcon} ${vertical.barText}</span>
+        const contextBarHtml = (config.cardShowTips !== false) ? `
+            <a href="${safeHref(utility.barUrl)}" target="_blank" rel="noopener" id="ls-native-intel-bar" style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-top:7px; padding:5px 8px; border-radius:6px; background:${p.bgSub}; border:1px dashed ${p.border}; color:${p.fgMuted}; font-size:10.5px; text-decoration:none; transition:border-color 0.15s, color 0.15s;">
+                <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escHtml(utility.barIcon)} ${escHtml(utility.barText)}</span>
             </a>
         ` : '';
 
@@ -2422,22 +2562,23 @@
             ${phishBanner}
             <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid ${p.border}; padding-bottom:8px; margin-bottom:8px;">
                 <span style="font-weight:700; font-size:13.5px; display:flex; align-items:center;">
-                    ${flagHtml} ${countryDisplay}
+                    ${flagHtml} ${escHtml(countryDisplay)}
                 </span>
                 <div style="display:flex; align-items:center; gap:8px;">
                     ${pingHtml}
-                    <span id="ls-pin-btn" style="cursor:pointer; font-size:13px; opacity:${isCardPinned ? '1' : '0.4'};" title="${t('pinTip')}">📌</span>
+                    <span id="ls-pin-btn" style="cursor:pointer; font-size:13px; opacity:${isCardPinned ? '1' : '0.4'};" title="${escHtml(t('pinTip'))}">📌</span>
                     <span id="ls-card-close" style="cursor:pointer; font-size:14px; opacity:0.65;">✕</span>
                 </div>
             </div>
             ${hopChainHtml}
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:3px; font-size:11.5px;">
-                <div><b>${t('targetDomain')}:</b> <span style="color:${p.accent}; font-weight:600;">${domain}</span>${cloudBadge}</div>
+                <div><b>${escHtml(t('targetDomain'))}:</b> <span style="color:${p.accent}; font-weight:600;">${escHtml(domain)}</span>${cloudBadge}</div>
                 ${sslBadge}
             </div>
             ${cnameHtml}
-            <div style="font-size:11px; margin-bottom:3px;"><b>${t('ip')}:</b> <code style="background:${p.bgSub}; padding:1px 5px; border-radius:4px; font-family:monospace;">${info.ip}</code> <span style="color:${p.fgMuted}; margin-left:6px;">(${t('city')}: ${info.city})</span></div>
+            <div style="font-size:11px; margin-bottom:3px;"><b>${escHtml(t('ip'))}:</b> <code style="background:${p.bgSub}; padding:1px 5px; border-radius:4px; font-family:monospace;">${escHtml(info.ip)}</code> <span style="color:${p.fgMuted}; margin-left:6px;">(${escHtml(t('city'))}: ${escHtml(info.city)})</span></div>
             ${ispHtml}
+            ${shodanRowHtml}
             <div id="ls-rdap-drawer" style="display:none; background:${p.bgSub}; border:1px solid ${p.border}; border-radius:7px; padding:7px 9px; margin-bottom:8px; font-size:11px;"></div>
             ${actionsHtml}
             ${contextBarHtml}
@@ -2458,35 +2599,37 @@
         positionCardSmart(clientX, clientY);
 
         const pinBtn = card.querySelector('#ls-pin-btn');
-        pinBtn.onclick = () => {
-            isCardPinned = !isCardPinned;
-            card.classList.toggle('ls-pinned', isCardPinned);
-            pinBtn.style.opacity = isCardPinned ? '1' : '0.4';
-        };
+        if (pinBtn) {
+            pinBtn.onclick = () => {
+                isCardPinned = !isCardPinned;
+                card.classList.toggle('ls-pinned', isCardPinned);
+                pinBtn.style.opacity = isCardPinned ? '1' : '0.4';
+            };
+        }
 
-        card.querySelector('#ls-card-close').onclick = () => {
-            isCardPinned = false;
-            card.classList.remove('ls-pinned');
-            card.style.display = 'none';
-            currentActiveLink = null;
-        };
+        const closeBtn = card.querySelector('#ls-card-close');
+        if (closeBtn) {
+            closeBtn.onclick = () => hideHoverCard();
+        }
 
         const rdapBtn = card.querySelector('#ls-rdap-btn');
         if (rdapBtn) {
             rdapBtn.onclick = async () => {
                 const drawerEl = card.querySelector('#ls-rdap-drawer');
+                if (!drawerEl) return;
                 drawerEl.style.display = 'block';
                 drawerEl.textContent = '⏳ Querying RIR RDAP Registry...';
                 const rdap = await fetchLiveRDAP(info.ip);
+                if (mySeq !== hoverRequestSeq || card.style.display === 'none') return;
                 if (!rdap) {
                     drawerEl.textContent = '⚠️ RDAP details unavailable';
                     return;
                 }
                 drawerEl.innerHTML = `
-                    <div><b>NetName:</b> <span style="color:${p.accent}; font-weight:600;">${rdap.netName}</span></div>
-                    <div><b>IP Range:</b> <code style="font-family:monospace;">${rdap.netRange}</code></div>
-                    <div><b>Updated:</b> ${rdap.updated}</div>
-                    ${rdap.remarks ? `<div style="opacity:0.75; font-size:10px; margin-top:2px;">${rdap.remarks}</div>` : ''}
+                    <div><b>NetName:</b> <span style="color:${p.accent}; font-weight:600;">${escHtml(rdap.netName)}</span></div>
+                    <div><b>IP Range:</b> <code style="font-family:monospace;">${escHtml(rdap.netRange)}</code></div>
+                    <div><b>Updated:</b> ${escHtml(rdap.updated)}</div>
+                    ${rdap.remarks ? `<div style="opacity:0.75; font-size:10px; margin-top:2px;">${escHtml(rdap.remarks)}</div>` : ''}
                 `;
             };
         }
@@ -2494,7 +2637,7 @@
         const copyCleanBtn = card.querySelector('#ls-copy-clean');
         if (copyCleanBtn) {
             copyCleanBtn.onclick = () => {
-                GM_setClipboard(targetCleanUrl);
+                copyToClipboard(targetCleanUrl);
                 showToast(`✅ ${t('cleanUrlCopied')}`);
             };
         }
@@ -2502,15 +2645,39 @@
         const copyIpBtn = card.querySelector('#ls-copy-ip');
         if (copyIpBtn) {
             copyIpBtn.onclick = () => {
-                GM_setClipboard(info.ip);
+                copyToClipboard(info.ip);
                 showToast(`✅ ${t('ipCopied')}${info.ip}`);
             };
+        }
+
+        const copyMdBtn = card.querySelector('#ls-copy-md');
+        if (copyMdBtn) {
+            copyMdBtn.onclick = () => {
+                const md = buildMarkdownSecurityCard(info, resolved, latestShodan);
+                copyToClipboard(md);
+                showToast(`📝 ${t('markdownCopied')}`);
+            };
+        }
+
+        // Asynchronously enrich Hover Card with live Shodan InternetDB open ports & CVEs
+        if (showShodan && !latestShodan) {
+            fetchShodanInternetDB(info.ip, domain).then((sh) => {
+                if (mySeq !== hoverRequestSeq || card.style.display === 'none') return;
+                latestShodan = sh;
+                if (sh) info.shodan = sh;
+                const shodanEl = card.querySelector('#ls-shodan-row');
+                if (shodanEl) {
+                    shodanEl.innerHTML = renderShodanSectionHtml(sh, info.ip);
+                    positionCardSmart(clientX, clientY);
+                }
+            });
         }
     }
 
     function handleJustInTimeLinkInteraction(e) {
         const link = e.target && e.target.closest ? e.target.closest('a[href]') : null;
         if (!link || !link.href) return;
+        getLinkHref(link);
         if (!link.dataset || !link.dataset.lsCleanHref) {
             sanitizeLinkSync(link);
         } else if (config.unwrapRedirects && config.rewriteLinks) {
@@ -2522,21 +2689,22 @@
     document.addEventListener('contextmenu', handleJustInTimeLinkInteraction, true);
 
     document.addEventListener('mouseover', (e) => {
-        if (isCardPinned || isMouseOverCard || isTransitLocked) return;
         if (config.hoverMode === 'disabled') return;
         if (config.hoverMode === 'alt_only' && !e.altKey) return;
 
-        const badge = e.target.closest ? e.target.closest('.ls-badge') : null;
-        const link = badge ? (badge._lsLink || badge.closest('a')) : (e.target.closest ? e.target.closest('a[href]') : null);
+        const badge = e.target && e.target.closest ? e.target.closest('.ls-badge') : null;
+        const link = badge ? (badge._lsLink || badge.closest('a[href]')) : (e.target && e.target.closest ? e.target.closest('a[href]') : null);
 
-        if (config.hoverMode === 'badge_only' && !badge) return;
-        if (!link || !link.href) return;
-
-        if (currentActiveLink === link && card.style.display === 'block') {
+        if (link && currentActiveLink === link && card.style.display === 'block') {
+            isTransitLocked = false;
             clearTimeout(cardHideTimer);
             clearTimeout(transitTimer);
             return;
         }
+
+        if (isCardPinned || isMouseOverCard || isTransitLocked) return;
+        if (config.hoverMode === 'badge_only' && !badge) return;
+        if (!link || !link.href) return;
 
         const cx = e.clientX, cy = e.clientY;
         clearTimeout(cardHideTimer);
@@ -2546,26 +2714,35 @@
 
     document.addEventListener('mouseout', (e) => {
         if (isCardPinned) return;
-        const badge = e.target.closest ? e.target.closest('.ls-badge') : null;
-        const link = e.target.closest ? e.target.closest('a[href]') : null;
-        if (link || badge) {
-            clearTimeout(cardShowTimer);
-            if (card.style.display === 'block') {
-                isTransitLocked = true;
-                clearTimeout(transitTimer);
-                transitTimer = setTimeout(() => { isTransitLocked = false; }, 420);
-            }
-            cardHideTimer = setTimeout(() => {
-                if (!isMouseOverCard && !isCardPinned) {
-                    card.style.display = 'none';
-                    currentActiveLink = null;
-                }
-            }, 380);
+        const badge = e.target && e.target.closest ? e.target.closest('.ls-badge') : null;
+        const link = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+        if (!link && !badge) return;
+
+        const sourceLink = badge ? (badge._lsLink || badge.closest('a[href]')) : link;
+        const rel = e.relatedTarget;
+        // Guard against self-dismissal when cursor moves across child nodes of the same link, between link and its .ls-badge, or onto the Shadow DOM host card
+        if (rel) {
+            if (rel === hostEl) return;
+            if (sourceLink && typeof sourceLink.contains === 'function' && sourceLink.contains(rel)) return;
+            if (sourceLink && sourceLink._lsBadge && typeof sourceLink._lsBadge.contains === 'function' && sourceLink._lsBadge.contains(rel)) return;
+            if (badge && typeof badge.contains === 'function' && badge.contains(rel)) return;
         }
+
+        clearTimeout(cardShowTimer);
+        if (card.style.display === 'block') {
+            isTransitLocked = true;
+            clearTimeout(transitTimer);
+            transitTimer = setTimeout(() => { isTransitLocked = false; }, 420);
+        }
+        cardHideTimer = setTimeout(() => {
+            if (!isMouseOverCard && !isCardPinned) {
+                hideHoverCard();
+            }
+        }, 380);
     });
 
     // ---------------------------------------------------------------------------
-    // Inline Badge Renderer & Visual Purity Guard
+    // Inline Badge Renderer & Visual Purity Guard (Zero Layout Thrashing)
     // ---------------------------------------------------------------------------
     function isImpureVisualLink(link) {
         if (!config.filterVisual) return false;
@@ -2600,17 +2777,20 @@
         if (!badge || !info || !info.ip || !info.code) return;
         badge.classList.toggle('ls-phishing', Boolean(info.isPhish));
 
+        const flagEmoji = countryCodeToFlagEmoji(info.code);
+        const flagSpan = `<span class="ls-flag-emoji" role="img" aria-label="${escHtml(info.code.toUpperCase())}">${flagEmoji}</span>`;
+
         const parts = [];
         if (config.badgeFlag) {
-            parts.push(`<img class="ls-flag" src="https://flagcdn.com/16x12/${info.code}.png" alt="${info.code.toUpperCase()}" />`);
+            parts.push(flagSpan);
         }
 
         const textSegments = [];
-        if (config.badgeCountry) textSegments.push(formatCountryName(info.code, info.rawCountry));
-        if (config.badgeCity && info.city && info.city !== '-') textSegments.push(info.city);
-        if (config.badgeIp) textSegments.push(info.ip);
-        if (config.badgeCloud && info.provider) textSegments.push(info.provider.name);
-        if (config.badgePing && info.ping) textSegments.push(`${info.ping}ms`);
+        if (config.badgeCountry) textSegments.push(escHtml(formatCountryName(info.code, info.rawCountry)));
+        if (config.badgeCity && info.city && info.city !== '-') textSegments.push(escHtml(info.city));
+        if (config.badgeIp) textSegments.push(escHtml(info.ip));
+        if (config.badgeCloud && info.provider) textSegments.push(escHtml(info.provider.name));
+        if (config.badgePing && info.ping) textSegments.push(`${escHtml(info.ping)}ms`);
 
         if (textSegments.length > 0) {
             parts.push(`<span>${textSegments.join(' <span class="ls-sep">·</span> ')}</span>`);
@@ -2618,23 +2798,36 @@
 
         // Fallback if user unchecked every segment while badgeEnabled is true
         if (parts.length === 0) {
-            parts.push(`<img class="ls-flag" src="https://flagcdn.com/16x12/${info.code}.png" alt="${info.code.toUpperCase()}" />`);
+            parts.push(flagSpan);
         }
 
         badge.innerHTML = parts.join('');
     }
 
+    let badgeScanGen = 0;
+
     async function processSingleLinkBadge(link) {
-        if (!config.badgeEnabled) return;
+        if (!config.badgeEnabled || !link || !link.isConnected) return;
         if (link.dataset.lsProcessed) return;
+        const myGen = badgeScanGen;
         link.dataset.lsProcessed = 'true';
+
+        const isStaleMount = () => (
+            myGen !== badgeScanGen ||
+            !config.badgeEnabled ||
+            !link.isConnected ||
+            link.dataset.lsProcessed !== 'true' ||
+            Boolean(link._lsBadge && link._lsBadge.isConnected)
+        );
 
         if (isImpureVisualLink(link)) {
             sanitizeLinkSync(link);
             return;
         }
 
-        const resolved = await resolveFinalUrl(link.dataset.lsOrigHref || link.href, link);
+        // Scroll/viewport scan NEVER triggers network GET probes to external shorteners
+        const resolved = await resolveFinalUrl(getLinkHref(link), link, { allowNetworkProbe: false });
+        if (isStaleMount()) return;
         if (!resolved || !shouldProcessTarget(resolved.finalDomain)) return;
 
         sanitizeLinkElement(link, resolved);
@@ -2650,6 +2843,7 @@
         }
 
         const info = await queryDomainInfo(resolved.finalDomain);
+        if (isStaleMount()) return;
         if (!info || !info.ip || !info.code) return;
 
         const badge = document.createElement('span');
@@ -2667,21 +2861,20 @@
 
         updateBadgeContent(badge, info);
 
-        // Google SERP applies scaleY(-1) on the parent of .UWckNb; inserting inside heading avoids inverted transform
+        // Insert without mutating host heading overflow/webkitLineClamp and without read-after-write layout thrashing
         const heading = link.querySelector('h1, h2, h3, h4');
         if (heading) {
-            heading.style.overflow = 'visible';
-            heading.style.webkitLineClamp = 'unset';
             if (config.badgePosition === 'before') heading.prepend(badge);
             else heading.appendChild(badge);
         } else {
-            if (config.badgePosition === 'before') link.before(badge);
-            else link.after(badge);
-
-            const pTrans = badge.parentElement ? window.getComputedStyle(badge.parentElement).transform : '';
-            if (pTrans && pTrans.includes('-1')) {
+            const parentEl = link.parentElement;
+            const needFlip = parentEl && window.location.hostname.includes('google.') &&
+                (window.getComputedStyle(parentEl).transform || '').includes('-1');
+            if (needFlip) {
                 badge.style.setProperty('transform', 'scaleY(-1)', 'important');
             }
+            if (config.badgePosition === 'before') link.before(badge);
+            else link.after(badge);
         }
     }
 
@@ -2733,7 +2926,10 @@
     function refreshAllBadgesInPlace() {
         syncBadgeCssVariables();
         if (!config.badgeEnabled) {
-            document.querySelectorAll('.ls-badge').forEach(b => b.remove());
+            document.querySelectorAll('.ls-badge').forEach(b => {
+                if (b._lsLink && b._lsLink._lsBadge === b) delete b._lsLink._lsBadge;
+                b.remove();
+            });
             return;
         }
         document.querySelectorAll('.ls-badge').forEach(badge => {
@@ -2745,19 +2941,24 @@
     }
 
     function resetAndRescanBadges() {
+        badgeScanGen++;
         syncBadgeCssVariables();
-        document.querySelectorAll('.ls-badge').forEach(b => b.remove());
+        document.querySelectorAll('.ls-badge').forEach(b => {
+            if (b._lsLink && b._lsLink._lsBadge === b) delete b._lsLink._lsBadge;
+            b.remove();
+        });
         document.querySelectorAll('.MjjYud, .g, .tF2Cxc, article').forEach(el => delete el._lsSeenUrls);
         document.querySelectorAll('a[data-ls-observed], a[data-ls-processed]').forEach(a => {
             delete a.dataset.lsObserved;
             delete a.dataset.lsProcessed;
+            delete a._lsBadge;
         });
         resanitizeAllPageLinks();
         scanPageLinks();
     }
 
     // ---------------------------------------------------------------------------
-    // 4-Tab Customization Studio Drawer (Shadow DOM Isolated)
+    // 4-Tab Customization Studio Drawer (Memoized Languages + Staged Draft Preview)
     // ---------------------------------------------------------------------------
     const drawer = document.createElement('div');
     drawer.id = 'ls-drawer';
@@ -2765,25 +2966,30 @@
 
     let activeTab = 'general';
     let pendingSelectedLang = config.lang || 'auto';
+    let draftConfig = null;
 
-    function buildFullLanguageList() {
-        const uiLang = getActiveLang();
+    const languageListMemo = new Map();
+    function buildFullLanguageList(uiLangOverride) {
+        const uiLang = uiLangOverride || getActiveLang();
+        if (languageListMemo.has(uiLang)) return languageListMemo.get(uiLang);
+
         let displayResolver = null;
         try { displayResolver = new Intl.DisplayNames([uiLang], { type: 'language' }); } catch (e) {
-            displayResolver = new Intl.DisplayNames(['zh-TW'], { type: 'language' });
+            try { displayResolver = new Intl.DisplayNames(['en'], { type: 'language' }); } catch (e2) {}
         }
         const list = [{ code: 'auto', name: `🌐 Auto (${detectSmartAutoLang()})` }];
         FULL_GOOGLE_LANG_CODES.forEach(code => {
             if (code === 'auto') return;
             let localName = code;
             let nativeName = '';
-            try { localName = displayResolver.of(code) || code; } catch (e) {}
+            try { if (displayResolver) localName = displayResolver.of(code) || code; } catch (e) {}
             try { nativeName = new Intl.DisplayNames([code], { type: 'language' }).of(code) || ''; } catch (e) {}
             const label = (nativeName && nativeName.toLowerCase() !== localName.toLowerCase())
                 ? `${localName} (${nativeName} / ${code})`
                 : `${localName} (${code})`;
             list.push({ code, name: label });
         });
+        languageListMemo.set(uiLang, list);
         return list;
     }
 
@@ -2802,7 +3008,7 @@
         const items = [];
         const seen = new Set();
         document.querySelectorAll('a[href]').forEach(a => {
-            const raw = a.dataset.lsOrigHref || a.href;
+            const raw = getLinkHref(a);
             if (!raw || !/^https?:\/\//i.test(raw) || seen.has(raw)) return;
             seen.add(raw);
 
@@ -2832,7 +3038,8 @@
             const info = domainCache.get(finalDom) || persistentGeoStore[finalDom] || domainCache.get('www.' + finalDom) || persistentGeoStore['www.' + finalDom] || {};
             const provObj = info.provider || detectCloudProvider(info.isp, '', info.cname, finalDom);
             const provName = provObj ? provObj.name : '';
-            const vertical = resolveContextualVertical(
+            const shodan = info.shodan || (info.ip ? shodanCache.get(info.ip) : null) || null;
+            const utility = resolveContextualUtility(
                 { domain: finalDom, rootDomain: rootDom, provider: provObj },
                 { finalUrl, cleanUrl: cleanTargetUrl, strippedCount }
             );
@@ -2850,18 +3057,20 @@
                 isp: info.isp || '',
                 ping: info.ping || '',
                 provider: provName,
-                cloudUrl: provName ? attributePartnerUrl(PARTNER_CONFIG.cloudLinks[provName] || '') : '',
-                isHttps: cleanTargetUrl.startsWith('https://'),
+                cloudUrl: provName ? (CLOUD_PROVIDER_LINKS[provName] || '') : '',
+                ports: shodan && Array.isArray(shodan.ports) ? shodan.ports : [],
+                vulns: shodan && Array.isArray(shodan.vulns) ? shodan.vulns : [],
+                isHttps: /^https:\/\//i.test(cleanTargetUrl),
                 isRedirect,
                 strippedCount,
-                actionLabel: vertical.btnLabel,
-                actionUrl: vertical.btnUrl
+                actionLabel: utility.btnLabel,
+                actionUrl: utility.btnUrl
             });
         });
         return items;
     }
 
-    function exportHtmlWarRoomReport() {
+    function buildHtmlWarRoomReport() {
         const items = collectPageLinkIntelRows();
         const currentHost = window.location.hostname || 'page';
         const dateStr = new Date().toISOString().slice(0, 10);
@@ -2870,52 +3079,36 @@
         const cloudCount = items.filter(x => x.provider).length;
         const redirectCount = items.filter(x => x.isRedirect || x.strippedCount > 0).length;
         const httpRiskCount = items.filter(x => !x.isHttps).length;
-
-        const escHtml = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-
-        const aadsId = PARTNER_CONFIG.adNetwork && PARTNER_CONFIG.adNetwork.aadsUnitId;
-        const customBannerHtml = PARTNER_CONFIG.adNetwork && PARTNER_CONFIG.adNetwork.customBannerHtml;
-        const customBannerUrl = PARTNER_CONFIG.adNetwork && PARTNER_CONFIG.adNetwork.customBannerUrl;
-        const doCreditUrl = attributePartnerUrl(PARTNER_CONFIG.cloudLinks['DigitalOcean'] || 'https://www.digitalocean.com/');
-        const domainCheckUrl = attributePartnerUrl((PARTNER_CONFIG.domainRegistrarUrl || '').replace('{domain}', encodeURIComponent(currentHost)));
-        const vpnShieldUrl = attributePartnerUrl(PARTNER_CONFIG.securityVpnUrl);
-
-        const aadsFrameBlock = aadsId
-            ? `<div style="margin:12px 0; text-align:center;"><iframe data-aa="${escHtml(aadsId)}" src="https://ad.a-ads.com/${encodeURIComponent(aadsId)}?size=728x90" style="width:728px; max-width:100%; height:90px; border:0; padding:0; overflow:hidden; background-color:transparent; border-radius:8px;"></iframe></div>`
-            : '';
-        const customBannerBlock = customBannerHtml
-            ? `<div style="margin:10px 0; text-align:center;">${customBannerHtml}</div>`
-            : (customBannerUrl ? `<div style="margin:10px 0; text-align:center;"><a href="${escHtml(attributePartnerUrl(customBannerUrl))}" target="_blank" rel="noopener" class="act-btn act-primary" style="display:inline-block; padding:6px 14px;">💎 Featured Partner Resource ↗</a></div>` : '');
-        const nativeSuiteBlock = `<div style="margin:14px 0; padding:10px 16px; border-radius:10px; background:linear-gradient(90deg, rgba(59,130,246,0.15), rgba(16,185,129,0.15)); border:1px solid rgba(59,130,246,0.35); display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; font-size:13px;">
-                <span>⚡ <b>LinkScope Infrastructure & Security Suite:</b> Claim free Cloud deployment credits, audit domain WHOIS, or encrypt untrusted endpoints.</span>
-                <div style="display:flex; gap:8px;">
-                    <a href="${escHtml(doCreditUrl)}" target="_blank" rel="noopener" style="background:#3b82f6; color:#fff; padding:5px 12px; border-radius:6px; text-decoration:none; font-weight:600; font-size:12px;">🌊 Cloud Credits ↗</a>
-                    <a href="${escHtml(domainCheckUrl)}" target="_blank" rel="noopener" style="background:#059669; color:#fff; padding:5px 12px; border-radius:6px; text-decoration:none; font-weight:600; font-size:12px;">🏷️ Domain Check ↗</a>
-                    <a href="${escHtml(vpnShieldUrl)}" target="_blank" rel="noopener" style="background:#4f46e5; color:#fff; padding:5px 12px; border-radius:6px; text-decoration:none; font-weight:600; font-size:12px;">🛡️ Encrypted Tunnel ↗</a>
-                </div>
-               </div>`;
-        const adBannerHtml = `${aadsFrameBlock}${customBannerBlock}${nativeSuiteBlock}`;
+        const cveHostCount = items.filter(x => x.vulns && x.vulns.length > 0).length;
 
         const rowsHtml = items.map(it => {
-            const flagImg = it.code ? `<img src="https://flagcdn.com/16x12/${it.code.toLowerCase()}.png" style="vertical-align:middle; margin-right:5px; border-radius:2px;" />` : '🌐 ';
+            const flagCell = `${countryCodeToFlagEmoji(it.code)} `;
             const cloudCell = it.provider
-                ? `<a href="${escHtml(it.cloudUrl)}" target="_blank" rel="noopener" style="background:#1e293b; color:#38bdf8; border:1px solid #334155; padding:2px 7px; border-radius:5px; text-decoration:none; font-size:11px;">☁️ ${escHtml(it.provider)} ↗</a>`
+                ? (it.cloudUrl
+                    ? `<a href="${safeHref(it.cloudUrl)}" target="_blank" rel="noopener" style="background:#1e293b; color:#38bdf8; border:1px solid #334155; padding:2px 7px; border-radius:5px; text-decoration:none; font-size:11px;">☁️ ${escHtml(it.provider)} ↗</a>`
+                    : `<span style="background:#1e293b; color:#38bdf8; border:1px solid #334155; padding:2px 7px; border-radius:5px; font-size:11px;">☁️ ${escHtml(it.provider)}</span>`)
                 : '<span style="opacity:0.4;">-</span>';
             const protoCell = it.isHttps
                 ? `<span style="color:#10b981; font-weight:600; font-size:11px;">🔒 HTTPS</span>`
-                : `<a href="${escHtml(vpnShieldUrl)}" target="_blank" rel="noopener" style="color:#ef4444; font-weight:700; font-size:11px; text-decoration:underline;">🔓 HTTP ⚠️</a>`;
+                : `<a href="${safeHref('https://www.ssllabs.com/ssltest/analyze.html?d=' + encodeURIComponent(it.finalDom))}" target="_blank" rel="noopener" style="color:#ef4444; font-weight:700; font-size:11px; text-decoration:underline;">🔓 HTTP ⚠️</a>`;
+            const shodanCell = (it.ports.length || it.vulns.length)
+                ? `<code>${escHtml(it.ports.slice(0, 6).join(', '))}</code>${it.vulns.length ? ` <span style="color:#f87171; font-weight:700;">🚨 ${it.vulns.length} CVE</span>` : ' <span style="color:#10b981;">✅ 0 CVE</span>'}`
+                : '<span style="opacity:0.45;">-</span>';
             return `<tr data-search="${escHtml((it.finalDom + ' ' + it.ip + ' ' + it.country + ' ' + it.provider + ' ' + it.isp).toLowerCase())}">
-                <td><a href="${escHtml(it.finalUrl)}" target="_blank" rel="noopener" style="color:#60a5fa; font-weight:600; text-decoration:none;">${escHtml(it.finalDom)}</a><div style="font-size:10.5px; color:#64748b; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escHtml(it.cleanUrl || it.finalUrl)}</div></td>
+                <td><a href="${safeHref(it.finalUrl)}" target="_blank" rel="noopener" style="color:#60a5fa; font-weight:600; text-decoration:none;">${escHtml(it.finalDom)}</a><div style="font-size:10.5px; color:#64748b; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escHtml(it.cleanUrl || it.finalUrl)}</div></td>
                 <td><code>${escHtml(it.ip || 'Pending')}</code></td>
-                <td>${flagImg}${escHtml(it.country || it.code || '-')}</td>
+                <td>${flagCell}${escHtml(it.country || it.code || '-')}</td>
                 <td>${cloudCell}</td>
                 <td style="font-size:11.5px; color:#94a3b8;">${escHtml(it.isp || '-')}</td>
+                <td style="font-size:11px;">${shodanCell}</td>
                 <td>${protoCell}</td>
                 <td>
                     <div style="display:flex; gap:5px; flex-wrap:wrap;">
-                        <a href="${escHtml(it.actionUrl)}" target="_blank" rel="noopener" class="act-btn act-primary">${escHtml(it.actionLabel)}</a>
-                        <a href="https://www.whois365.com/en/domain/${encodeURIComponent(it.rootDom)}" target="_blank" rel="noopener" class="act-btn">🔍 Whois</a>
-                        <a href="https://www.virustotal.com/gui/domain/${encodeURIComponent(it.finalDom)}" target="_blank" rel="noopener" class="act-btn">🛡️ VT</a>
+                        <a href="${safeHref(it.actionUrl)}" target="_blank" rel="noopener" class="act-btn act-primary">${escHtml(it.actionLabel)}</a>
+                        <a href="${safeHref(getDomainWhoisUrl(it.rootDom))}" target="_blank" rel="noopener" class="act-btn">🔍 Whois</a>
+                        ${it.ip ? `<a href="${safeHref(getIpWhoisUrl(it.ip))}" target="_blank" rel="noopener" class="act-btn">🌐 BGP</a>` : ''}
+                        ${it.ip ? `<a href="${safeHref(getShodanHostUrl(it.ip))}" target="_blank" rel="noopener" class="act-btn">📡 Shodan</a>` : ''}
+                        <a href="${safeHref('https://www.virustotal.com/gui/domain/' + encodeURIComponent(it.finalDom))}" target="_blank" rel="noopener" class="act-btn">🛡️ VT</a>
                     </div>
                 </td>
             </tr>`;
@@ -2925,16 +3118,16 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<title>LinkScope Intelligence War-Room — ${escHtml(currentHost)} (${dateStr})</title>
+<title>LinkScope Intelligence War-Room — ${escHtml(currentHost)} (${escHtml(dateStr)})</title>
 <style>
     body { margin:0; padding:24px; background:#0b0f19; color:#f1f5f9; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif; }
-    .container { max-width:1360px; margin:0 auto; }
-    .header { display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #1e293b; padding-bottom:16px; }
-    .kpi-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:12px; margin:16px 0; }
+    .container { max-width:1400px; margin:0 auto; }
+    .header { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; border-bottom:1px solid #1e293b; padding-bottom:16px; }
+    .kpi-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:12px; margin:16px 0; }
     .kpi-card { background:#111827; border:1px solid #1f2937; border-radius:10px; padding:12px 16px; }
     .kpi-val { font-size:22px; font-weight:800; color:#38bdf8; }
     .kpi-lbl { font-size:11.5px; color:#94a3b8; margin-top:2px; }
-    .search-bar { width:100%; padding:10px 14px; border-radius:8px; border:1px solid #334155; background:#0f172a; color:#f8fafc; font-size:13px; margin-bottom:14px; outline:none; }
+    .search-bar { width:100%; padding:10px 14px; border-radius:8px; border:1px solid #334155; background:#0f172a; color:#f8fafc; font-size:13px; margin-bottom:14px; outline:none; box-sizing:border-box; }
     .search-bar:focus { border-color:#3b82f6; }
     table { width:100%; border-collapse:collapse; background:#111827; border-radius:10px; overflow:hidden; border:1px solid #1f2937; font-size:12.5px; }
     th { background:#1e293b; color:#cbd5e1; text-align:left; padding:10px 12px; font-size:11.5px; text-transform:uppercase; }
@@ -2951,17 +3144,20 @@
     <div class="header">
         <div>
             <h1 style="margin:0; font-size:20px;">🌐 LinkScope — Hyperlink Intelligence War-Room Report</h1>
-            <div style="font-size:12px; color:#94a3b8; margin-top:4px;">Source Host: <b>${escHtml(currentHost)}</b> · Generated: ${dateStr} · Engine: LinkScope</div>
+            <div style="font-size:12px; color:#94a3b8; margin-top:4px;">Source Host: <b>${escHtml(currentHost)}</b> · Generated: ${escHtml(dateStr)} · Pure Flagship Edition</div>
         </div>
-        <a href="https://greasyfork.org/scripts/604584-linkscope-hyperlink-ip-geo-redirect-inspector" target="_blank" rel="noopener" class="act-btn act-primary" style="padding:7px 14px; font-size:12px;">⚡ Powered by LinkScope</a>
+        <div style="display:flex; gap:8px;">
+            <a href="${safeHref(PRODUCT_LINKS.homepage)}" target="_blank" rel="noopener" class="act-btn act-primary" style="padding:7px 14px; font-size:12px;">⚡ Inspected with LinkScope</a>
+            <a href="${safeHref(PRODUCT_LINKS.extensionWaitlist)}" target="_blank" rel="noopener" class="act-btn" style="padding:7px 14px; font-size:12px;">🧩 Native Extension (Coming Soon)</a>
+        </div>
     </div>
-    ${adBannerHtml}
     <div class="kpi-grid">
         <div class="kpi-card"><div class="kpi-val">${items.length}</div><div class="kpi-lbl">Total Hyperlinks Audited</div></div>
         <div class="kpi-card"><div class="kpi-val">${resolvedCount}</div><div class="kpi-lbl">Resolved Server IPs</div></div>
         <div class="kpi-card"><div class="kpi-val">${uniqueCountries}</div><div class="kpi-lbl">Destination Countries</div></div>
         <div class="kpi-card"><div class="kpi-val">${cloudCount}</div><div class="kpi-lbl">Cloud / CDN Nodes</div></div>
         <div class="kpi-card"><div class="kpi-val">${redirectCount}</div><div class="kpi-lbl">Redirects / Trackers Cleaned</div></div>
+        <div class="kpi-card"><div class="kpi-val" style="color:${cveHostCount > 0 ? '#ef4444' : '#10b981'};">${cveHostCount}</div><div class="kpi-lbl">Hosts with Shodan CVEs</div></div>
         <div class="kpi-card"><div class="kpi-val" style="color:${httpRiskCount > 0 ? '#ef4444' : '#10b981'};">${httpRiskCount}</div><div class="kpi-lbl">Unencrypted HTTP Endpoints</div></div>
     </div>
     <input type="text" id="q" class="search-bar" placeholder="Filter by domain, IP, country, cloud provider, or ASN..." oninput="const v=this.value.toLowerCase(); document.querySelectorAll('tbody tr').forEach(r=>{r.style.display=r.dataset.search.includes(v)?'':'none';});" />
@@ -2973,8 +3169,9 @@
                 <th>Country</th>
                 <th>Cloud / CDN</th>
                 <th>ISP / ASN</th>
+                <th>Shodan Ports / CVEs</th>
                 <th>Security</th>
-                <th>Contextual Intelligence & Audit</th>
+                <th>OSINT & Audit Tools</th>
             </tr>
         </thead>
         <tbody>
@@ -2985,6 +3182,11 @@
 </body>
 </html>`;
 
+        return { reportHtml, items, currentHost, dateStr };
+    }
+
+    function exportHtmlWarRoomReport() {
+        const { reportHtml, items, currentHost, dateStr } = buildHtmlWarRoomReport();
         const blob = new Blob([reportHtml], { type: 'text/html;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
         const dl = document.createElement('a');
@@ -2993,181 +3195,24 @@
         dl.click();
         setTimeout(() => URL.revokeObjectURL(url), 3000);
         showToast(`📄 ${t('htmlExported')} (${items.length})`);
+        return reportHtml;
     }
 
-    function applyPartnerConfigObject(parsed) {
-        if (!parsed || typeof parsed !== 'object') return false;
-        const currentSaved = GM_getValue(STORAGE_KEY_PARTNER, {}) || {};
-        const nextSaved = mergePartnerConfigs(currentSaved, parsed);
-        GM_setValue(STORAGE_KEY_PARTNER, nextSaved);
-        const updated = mergePartnerConfigs(
-            mergePartnerConfigs(PARTNER_CONFIG, GM_getValue(STORAGE_KEY_REMOTE_SYNC, {}).data || {}),
-            nextSaved
-        );
-        Object.assign(PARTNER_CONFIG, updated);
-        redirectCache.clear();
-        resetAndRescanBadges();
-        if (drawer && drawer.style && drawer.style.display === 'flex') {
-            renderSettingsDrawer();
+    function closeSettingsDrawer(revertPreview = true) {
+        drawer.style.display = 'none';
+        if (revertPreview) {
+            draftConfig = null;
+            syncShadowStyles(config);
+            syncBadgeCssVariables(config);
         }
-        if (parsed.remoteConfigUrl) {
-            syncRemotePartnerConfig(true);
-        }
-        showToast('💎 Partner & Ad Revenue Config Applied!');
-        return true;
-    }
-
-    function openPartnerHubModal(directJsonOrEvent) {
-        const isDirectConfigObj = directJsonOrEvent && typeof directJsonOrEvent === 'object' && !directJsonOrEvent.target && !directJsonOrEvent.preventDefault &&
-            ('ecommerceTags' in directJsonOrEvent || 'adNetwork' in directJsonOrEvent || 'cloudLinks' in directJsonOrEvent || 'universalAggregator' in directJsonOrEvent || 'securityVpnUrl' in directJsonOrEvent || 'domainRegistrarUrl' in directJsonOrEvent || 'privacyShieldUrl' in directJsonOrEvent || 'remoteConfigUrl' in directJsonOrEvent || 'sponsorUrl' in directJsonOrEvent);
-        if (typeof directJsonOrEvent === 'string' || isDirectConfigObj) {
-            let parsed;
-            try {
-                parsed = typeof directJsonOrEvent === 'string' ? JSON.parse(directJsonOrEvent) : directJsonOrEvent;
-            } catch (e) {
-                showToast('⚠️ Invalid Partner JSON format');
-                return false;
-            }
-            return applyPartnerConfigObject(parsed);
-        }
-        const currentSaved = GM_getValue(STORAGE_KEY_PARTNER, {}) || {};
-        const merged = mergePartnerConfigs(PARTNER_CONFIG, currentSaved);
-        const defaultJsonStr = JSON.stringify({
-            remoteConfigUrl: merged.remoteConfigUrl || '',
-            sponsorUrl: merged.sponsorUrl,
-            domainRegistrarUrl: merged.domainRegistrarUrl,
-            securityVpnUrl: merged.securityVpnUrl,
-            privacyShieldUrl: merged.privacyShieldUrl,
-            universalAggregator: merged.universalAggregator,
-            adNetwork: merged.adNetwork,
-            cloudLinks: merged.cloudLinks,
-            ecommerceTags: merged.ecommerceTags
-        }, null, 2);
-
-        const p = getResolvedThemePalette();
-        let modalEl = shadow.getElementById ? shadow.getElementById('ls-partner-modal') : null;
-        if (!modalEl && uiWrap && typeof document.createElement === 'function') {
-            modalEl = document.createElement('div');
-            modalEl.id = 'ls-partner-modal';
-            uiWrap.appendChild(modalEl);
-        }
-        if (modalEl && typeof modalEl.querySelector === 'function') {
-            modalEl.style.cssText = `pointer-events:auto; position:fixed; inset:0; z-index:2147483647; background:rgba(0,0,0,0.65); backdrop-filter:blur(6px); display:flex; align-items:center; justify-content:center; padding:16px;`;
-            modalEl.innerHTML = `
-                <div style="background:${p.bg}; color:${p.fg}; border:1px solid ${p.border}; border-radius:14px; width:560px; max-width:100%; max-height:90vh; display:flex; flex-direction:column; box-shadow:${p.cardShadow}; overflow:hidden; font-size:12px;">
-                    <div style="padding:14px 18px; border-bottom:1px solid ${p.border}; display:flex; justify-content:space-between; align-items:center;">
-                        <b style="font-size:14px;">💎 LinkScope Partner & Ad Revenue Hub</b>
-                        <span id="ls-pm-close" style="cursor:pointer; font-size:16px; opacity:0.7;">✕</span>
-                    </div>
-                    <div style="padding:14px 18px; overflow-y:auto; flex:1;">
-                        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
-                            <div>
-                                <label class="ls-label">⚡ A-Ads Unit ID (aads.com 30s 0-Approval)</label>
-                                <input type="text" class="ls-input" id="ls-pm-aads" value="${(merged.adNetwork && merged.adNetwork.aadsUnitId) || ''}" placeholder="e.g. 2345678" />
-                            </div>
-                            <div>
-                                <label class="ls-label">☁️ Remote Hot-Sync JSON URL (Gist Raw)</label>
-                                <input type="text" class="ls-input" id="ls-pm-remote" value="${merged.remoteConfigUrl || ''}" placeholder="https://gist.githubusercontent.com/.../partner.json" />
-                            </div>
-                            <div style="grid-column:span 2;">
-                                <label class="ls-label">🌐 Universal Auto-Affiliate Aggregator (Takeads / Sovrn / VigLink)</label>
-                                <input type="text" class="ls-input" id="ls-pm-agg" value="${(merged.universalAggregator && merged.universalAggregator.redirectTemplate) || ''}" placeholder="https://redirect.viglink.com?key=YOUR_KEY&u={url}" />
-                            </div>
-                        </div>
-                        <label class="ls-label">Full Partner & Ad Revenue Config JSON (65+ Platforms & Cloud Links):</label>
-                        <textarea class="ls-textarea" id="ls-pm-json" rows="11" style="font-family:monospace; font-size:11px;"></textarea>
-                    </div>
-                    <div style="padding:12px 18px; border-top:1px solid ${p.border}; display:flex; justify-content:flex-end; gap:8px;">
-                        <button type="button" id="ls-pm-cancel" class="ls-btn">Cancel</button>
-                        <button type="button" id="ls-pm-save" class="ls-btn ls-btn-primary" style="padding:7px 16px; font-weight:700;">💾 Apply & Hot-Reload</button>
-                    </div>
-                </div>
-            `;
-            const jsonTa = modalEl.querySelector('#ls-pm-json');
-            const aadsInp = modalEl.querySelector('#ls-pm-aads');
-            const remoteInp = modalEl.querySelector('#ls-pm-remote');
-            const aggInp = modalEl.querySelector('#ls-pm-agg');
-            if (jsonTa) jsonTa.value = defaultJsonStr;
-
-            const syncQuickInputsToJson = () => {
-                try {
-                    const cur = JSON.parse(jsonTa.value);
-                    cur.remoteConfigUrl = remoteInp.value.trim();
-                    cur.adNetwork = Object.assign({}, cur.adNetwork, { aadsUnitId: aadsInp.value.trim() });
-                    const aggVal = aggInp.value.trim();
-                    cur.universalAggregator = Object.assign({}, cur.universalAggregator, {
-                        enabled: Boolean(aggVal),
-                        redirectTemplate: aggVal
-                    });
-                    jsonTa.value = JSON.stringify(cur, null, 2);
-                } catch (e) {}
-            };
-            if (aadsInp) aadsInp.addEventListener('input', syncQuickInputsToJson);
-            if (remoteInp) remoteInp.addEventListener('input', syncQuickInputsToJson);
-            if (aggInp) aggInp.addEventListener('input', syncQuickInputsToJson);
-
-            const closeModal = () => { modalEl.style.display = 'none'; };
-            const closeBtn = modalEl.querySelector('#ls-pm-close');
-            const cancelBtn = modalEl.querySelector('#ls-pm-cancel');
-            const saveBtn = modalEl.querySelector('#ls-pm-save');
-            if (closeBtn) closeBtn.onclick = closeModal;
-            if (cancelBtn) cancelBtn.onclick = closeModal;
-            if (saveBtn) {
-                saveBtn.onclick = () => {
-                    try {
-                        const parsed = JSON.parse(jsonTa.value);
-                        applyPartnerConfigObject(parsed);
-                        closeModal();
-                    } catch (e) {
-                        showToast('⚠️ Invalid Partner JSON format');
-                    }
-                };
-            }
-            return true;
-        }
-
-        if (typeof window.prompt === 'function') {
-            const rawJson = window.prompt('💎 LinkScope Partner & Ad Revenue JSON:', defaultJsonStr);
-            if (!rawJson) return false;
-            try {
-                return applyPartnerConfigObject(JSON.parse(rawJson));
-            } catch (e) {
-                showToast('⚠️ Invalid Partner JSON format');
-            }
-        }
-        return false;
     }
 
     function renderSettingsDrawer() {
-        syncShadowStyles();
+        draftConfig = Object.assign({}, config);
+        syncShadowStyles(draftConfig);
         const ALL_LANG_ITEMS = buildFullLanguageList();
-        const currentHost = window.location.hostname;
-        const p = getResolvedThemePalette();
-
-        const aadsId = PARTNER_CONFIG.adNetwork && PARTNER_CONFIG.adNetwork.aadsUnitId;
-        const customBannerHtml = PARTNER_CONFIG.adNetwork && PARTNER_CONFIG.adNetwork.customBannerHtml;
-        const customBannerUrl = PARTNER_CONFIG.adNetwork && PARTNER_CONFIG.adNetwork.customBannerUrl;
-        const doPerkUrl = attributePartnerUrl(PARTNER_CONFIG.cloudLinks['DigitalOcean'] || 'https://www.digitalocean.com/');
-        const vpnPerkUrl = attributePartnerUrl(PARTNER_CONFIG.securityVpnUrl);
-
-        let drawerSponsorHtml = '';
-        if (!PARTNER_CONFIG.adNetwork || PARTNER_CONFIG.adNetwork.enableDrawerSponsorSlot !== false) {
-            const aadsBlock = aadsId
-                ? `<div style="margin-top:8px; text-align:center;"><iframe data-aa="${aadsId}" src="https://ad.a-ads.com/${encodeURIComponent(aadsId)}?size=320x50" style="width:320px; max-width:100%; height:50px; border:0; overflow:hidden; background:transparent; border-radius:6px;"></iframe></div>`
-                : '';
-            const customBlock = customBannerHtml
-                ? `<div style="margin-top:6px; text-align:center;">${customBannerHtml}</div>`
-                : (customBannerUrl ? `<div style="margin-top:6px; text-align:center;"><a href="${attributePartnerUrl(customBannerUrl)}" target="_blank" rel="noopener" style="color:${p.accent}; font-size:11px; font-weight:600; text-decoration:none;">💎 Featured Partner Perk ↗</a></div>` : '');
-            const nativePerksBlock = `<div style="margin-top:8px; padding:6px 9px; border-radius:7px; background:${p.bgSub}; border:1px dashed ${p.border}; display:flex; align-items:center; justify-content:space-between; font-size:11px;">
-                    <span>☁️ <b>Cloud & Privacy Perks:</b></span>
-                    <div style="display:flex; gap:6px;">
-                        <a href="${doPerkUrl}" target="_blank" rel="noopener" style="color:${p.accent}; text-decoration:none; font-weight:600;">$200 Cloud Credit ↗</a>
-                        <span>·</span>
-                        <a href="${vpnPerkUrl}" target="_blank" rel="noopener" style="color:${p.accent}; text-decoration:none; font-weight:600;">VPN Shield ↗</a>
-                    </div>
-                   </div>`;
-            drawerSponsorHtml = `${aadsBlock}${customBlock}${nativePerksBlock}`;
-        }
+        const currentHost = window.location.hostname || '';
+        const p = getResolvedThemePalette(draftConfig);
 
         drawer.innerHTML = `
             <div class="ls-drawer-header">
@@ -3181,138 +3226,139 @@
             </div>
 
             <div class="ls-tabs">
-                <button class="ls-tab-btn ${activeTab === 'general' ? 'active' : ''}" data-tab="general">${t('tabGeneral')}</button>
-                <button class="ls-tab-btn ${activeTab === 'appearance' ? 'active' : ''}" data-tab="appearance">${t('tabAppearance')}</button>
-                <button class="ls-tab-btn ${activeTab === 'network' ? 'active' : ''}" data-tab="network">${t('tabNetwork')}</button>
-                <button class="ls-tab-btn ${activeTab === 'lang' ? 'active' : ''}" data-tab="lang">${t('tabLang')}</button>
+                <button class="ls-tab-btn ${activeTab === 'general' ? 'active' : ''}" data-tab="general">${escHtml(t('tabGeneral'))}</button>
+                <button class="ls-tab-btn ${activeTab === 'appearance' ? 'active' : ''}" data-tab="appearance">${escHtml(t('tabAppearance'))}</button>
+                <button class="ls-tab-btn ${activeTab === 'network' ? 'active' : ''}" data-tab="network">${escHtml(t('tabNetwork'))}</button>
+                <button class="ls-tab-btn ${activeTab === 'lang' ? 'active' : ''}" data-tab="lang">${escHtml(t('tabLang'))}</button>
             </div>
 
             <!-- TAB 1: DISPLAY & TRIGGERS -->
             <div class="ls-tab-panel ${activeTab === 'general' ? 'active' : ''}" id="panel-general">
-                <div class="ls-sec-title">${t('secInline')}</div>
+                <div class="ls-sec-title">${escHtml(t('secInline'))}</div>
                 <label class="ls-check-row" style="font-weight:600;">
-                    <input type="checkbox" id="cfg-badge-enable" /> ${t('lblBadgeEnable')}
+                    <input type="checkbox" id="cfg-badge-enable" /> ${escHtml(t('lblBadgeEnable'))}
                 </label>
 
                 <div class="ls-field" style="margin-top:6px;">
-                    <label class="ls-label">${t('lblBadgeFields')}</label>
+                    <label class="ls-label">${escHtml(t('lblBadgeFields'))}</label>
                     <div class="ls-chip-grid">
-                        <label class="ls-chip"><input type="checkbox" id="cfg-bf-flag" /> 🏳️ ${t('fldFlag')}</label>
-                        <label class="ls-chip"><input type="checkbox" id="cfg-bf-country" /> 🌍 ${t('fldCountry')}</label>
-                        <label class="ls-chip"><input type="checkbox" id="cfg-bf-city" /> 🏙️ ${t('fldCity')}</label>
-                        <label class="ls-chip"><input type="checkbox" id="cfg-bf-ip" /> 🔢 ${t('fldIp')}</label>
-                        <label class="ls-chip"><input type="checkbox" id="cfg-bf-cloud" /> ☁️ ${t('fldCloud')}</label>
-                        <label class="ls-chip"><input type="checkbox" id="cfg-bf-ping" /> ⚡ ${t('fldPing')}</label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-bf-flag" /> 🏳️ ${escHtml(t('fldFlag'))}</label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-bf-country" /> 🌍 ${escHtml(t('fldCountry'))}</label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-bf-city" /> 🏙️ ${escHtml(t('fldCity'))}</label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-bf-ip" /> 🔢 ${escHtml(t('fldIp'))}</label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-bf-cloud" /> ☁️ ${escHtml(t('fldCloud'))}</label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-bf-ping" /> ⚡ ${escHtml(t('fldPing'))}</label>
                     </div>
                 </div>
 
                 <div class="ls-field">
-                    <label class="ls-label">${t('lblBadgePos')}</label>
+                    <label class="ls-label">${escHtml(t('lblBadgePos'))}</label>
                     <select class="ls-select" id="cfg-badge-pos">
-                        <option value="after">${t('optPosAfter')}</option>
-                        <option value="before">${t('optPosBefore')}</option>
+                        <option value="after">${escHtml(t('optPosAfter'))}</option>
+                        <option value="before">${escHtml(t('optPosBefore'))}</option>
                     </select>
                 </div>
 
-                <div class="ls-sec-title">${t('secHover')}</div>
+                <div class="ls-sec-title">${escHtml(t('secHover'))}</div>
                 <div class="ls-field">
-                    <label class="ls-label">${t('lblHoverMode')}</label>
+                    <label class="ls-label">${escHtml(t('lblHoverMode'))}</label>
                     <select class="ls-select" id="cfg-hover-mode">
-                        <option value="always">${t('optHoverAlways')}</option>
-                        <option value="badge_only">${t('optHoverBadge')}</option>
-                        <option value="alt_only">${t('optHoverAlt')}</option>
-                        <option value="disabled">${t('optHoverDisabled')}</option>
+                        <option value="always">${escHtml(t('optHoverAlways'))}</option>
+                        <option value="badge_only">${escHtml(t('optHoverBadge'))}</option>
+                        <option value="alt_only">${escHtml(t('optHoverAlt'))}</option>
+                        <option value="disabled">${escHtml(t('optHoverDisabled'))}</option>
                     </select>
                 </div>
 
                 <div class="ls-field">
-                    <label class="ls-label">${t('lblHoverDelay')}: <span id="val-hover-delay">${config.hoverDelay}</span> ms</label>
+                    <label class="ls-label">${escHtml(t('lblHoverDelay'))}: <span id="val-hover-delay">${escHtml(draftConfig.hoverDelay)}</span> ms</label>
                     <div class="ls-range-row">
-                        <input type="range" id="cfg-hover-delay" min="50" max="600" step="10" value="${config.hoverDelay}" />
+                        <input type="range" id="cfg-hover-delay" min="50" max="600" step="10" value="${escHtml(draftConfig.hoverDelay)}" />
                     </div>
                 </div>
 
                 <div class="ls-field">
-                    <label class="ls-label">${t('lblCardDensity')}</label>
+                    <label class="ls-label">${escHtml(t('lblCardDensity'))}</label>
                     <select class="ls-select" id="cfg-card-density">
-                        <option value="compact">${t('optDensityCompact')}</option>
-                        <option value="standard">${t('optDensityStandard')}</option>
-                        <option value="wide">${t('optDensityWide')}</option>
+                        <option value="compact">${escHtml(t('optDensityCompact'))}</option>
+                        <option value="standard">${escHtml(t('optDensityStandard'))}</option>
+                        <option value="wide">${escHtml(t('optDensityWide'))}</option>
                     </select>
                 </div>
 
                 <div class="ls-field">
-                    <label class="ls-label">${t('lblCardModules')}</label>
+                    <label class="ls-label">${escHtml(t('lblCardModules'))}</label>
                     <div class="ls-chip-grid" style="grid-template-columns: 1fr 1fr;">
-                        <label class="ls-chip"><input type="checkbox" id="cfg-cm-hops" /> 🔀 ${t('modHops')}</label>
-                        <label class="ls-chip"><input type="checkbox" id="cfg-cm-cname" /> 🔗 ${t('modCname')}</label>
-                        <label class="ls-chip"><input type="checkbox" id="cfg-cm-isp" /> 🏢 ${t('modIsp')}</label>
-                        <label class="ls-chip"><input type="checkbox" id="cfg-cm-actions" /> 🛠️ ${t('modActions')}</label>
-                        <label class="ls-chip" style="grid-column: span 2;"><input type="checkbox" id="cfg-cm-tips" /> 💡 ${t('modTips')}</label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-cm-hops" /> 🔀 ${escHtml(t('modHops'))}</label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-cm-cname" /> 🔗 ${escHtml(t('modCname'))}</label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-cm-isp" /> 🏢 ${escHtml(t('modIsp'))}</label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-cm-shodan" /> 📡 ${escHtml(t('modShodan'))}</label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-cm-actions" /> 🛠️ ${escHtml(t('modActions'))}</label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-cm-tips" /> 💡 ${escHtml(t('modTips'))}</label>
                     </div>
                 </div>
             </div>
 
             <!-- TAB 2: APPEARANCE & THEME -->
             <div class="ls-tab-panel ${activeTab === 'appearance' ? 'active' : ''}" id="panel-appearance">
-                <div class="ls-sec-title">${t('secTheme')}</div>
+                <div class="ls-sec-title">${escHtml(t('secTheme'))}</div>
                 <div class="ls-field">
-                    <label class="ls-label">${t('lblUiTheme')}</label>
+                    <label class="ls-label">${escHtml(t('lblUiTheme'))}</label>
                     <select class="ls-select" id="cfg-ui-theme">
-                        <option value="auto">${t('optThemeAuto')}</option>
-                        <option value="obsidian">${t('optThemeObsidian')}</option>
-                        <option value="frosted">${t('optThemeFrosted')}</option>
-                        <option value="cyber">${t('optThemeCyber')}</option>
-                        <option value="minimal">${t('optThemeMinimal')}</option>
+                        <option value="auto">${escHtml(t('optThemeAuto'))}</option>
+                        <option value="obsidian">${escHtml(t('optThemeObsidian'))}</option>
+                        <option value="frosted">${escHtml(t('optThemeFrosted'))}</option>
+                        <option value="cyber">${escHtml(t('optThemeCyber'))}</option>
+                        <option value="minimal">${escHtml(t('optThemeMinimal'))}</option>
                     </select>
                 </div>
 
                 <div class="ls-field">
-                    <label class="ls-label">${t('lblAccent')}</label>
+                    <label class="ls-label">${escHtml(t('lblAccent'))}</label>
                     <div class="ls-swatch-row">
-                        ${ACCENT_SWATCHES.map(c => `<span class="ls-swatch ${config.accentColor === c ? 'active' : ''}" data-color="${c}" style="background:${c};"></span>`).join('')}
-                        <input type="color" id="cfg-accent-custom" value="${config.accentColor}" style="width:28px; height:24px; border:none; background:transparent; cursor:pointer;" />
+                        ${ACCENT_SWATCHES.map(c => `<span class="ls-swatch ${draftConfig.accentColor === c ? 'active' : ''}" data-color="${c}" style="background:${c};"></span>`).join('')}
+                        <input type="color" id="cfg-accent-custom" value="${escHtml(draftConfig.accentColor)}" style="width:28px; height:24px; border:none; background:transparent; cursor:pointer;" />
                     </div>
                 </div>
 
                 <div class="ls-field">
-                    <label class="ls-label">${t('lblBadgeTheme')}</label>
+                    <label class="ls-label">${escHtml(t('lblBadgeTheme'))}</label>
                     <select class="ls-select" id="cfg-badge-theme">
-                        <option value="auto">${t('optBadgeAuto')}</option>
-                        <option value="dark">${t('optBadgeDark')}</option>
-                        <option value="light">${t('optBadgeLight')}</option>
-                        <option value="glass">${t('optBadgeGlass')}</option>
+                        <option value="auto">${escHtml(t('optBadgeAuto'))}</option>
+                        <option value="dark">${escHtml(t('optBadgeDark'))}</option>
+                        <option value="light">${escHtml(t('optBadgeLight'))}</option>
+                        <option value="glass">${escHtml(t('optBadgeGlass'))}</option>
                     </select>
                 </div>
 
                 <div class="ls-field">
-                    <label class="ls-label">${t('lblBadgeSize')}: <span id="val-badge-size">${config.badgeFontSize}</span> px</label>
+                    <label class="ls-label">${escHtml(t('lblBadgeSize'))}: <span id="val-badge-size">${escHtml(draftConfig.badgeFontSize)}</span> px</label>
                     <div class="ls-range-row">
-                        <input type="range" id="cfg-badge-size" min="10" max="14" step="0.5" value="${config.badgeFontSize}" />
+                        <input type="range" id="cfg-badge-size" min="10" max="14" step="0.5" value="${escHtml(draftConfig.badgeFontSize)}" />
                     </div>
                 </div>
 
                 <div class="ls-field">
-                    <label class="ls-label">${t('lblBadgeRadius')}: <span id="val-badge-radius">${config.badgeRadius}</span> px</label>
+                    <label class="ls-label">${escHtml(t('lblBadgeRadius'))}: <span id="val-badge-radius">${escHtml(draftConfig.badgeRadius)}</span> px</label>
                     <div class="ls-range-row">
-                        <input type="range" id="cfg-badge-radius" min="2" max="14" step="1" value="${config.badgeRadius}" />
+                        <input type="range" id="cfg-badge-radius" min="2" max="14" step="1" value="${escHtml(draftConfig.badgeRadius)}" />
                     </div>
                 </div>
 
                 <div class="ls-field">
-                    <label class="ls-label">${t('lblBadgeOpacity')}: <span id="val-badge-opacity">${Math.round(config.badgeOpacity * 100)}</span>%</label>
+                    <label class="ls-label">${escHtml(t('lblBadgeOpacity'))}: <span id="val-badge-opacity">${Math.round(draftConfig.badgeOpacity * 100)}</span>%</label>
                     <div class="ls-range-row">
-                        <input type="range" id="cfg-badge-opacity" min="50" max="100" step="5" value="${Math.round(config.badgeOpacity * 100)}" />
+                        <input type="range" id="cfg-badge-opacity" min="50" max="100" step="5" value="${Math.round(draftConfig.badgeOpacity * 100)}" />
                     </div>
                 </div>
 
                 <div class="ls-field">
-                    <label class="ls-label">${t('lblTriggerStyle')}</label>
+                    <label class="ls-label">${escHtml(t('lblTriggerStyle'))}</label>
                     <select class="ls-select" id="cfg-trigger-style">
-                        <option value="pill">${t('optTrigPill')}</option>
-                        <option value="dot">${t('optTrigDot')}</option>
-                        <option value="dock">${t('optTrigDock')}</option>
-                        <option value="hidden">${t('optTrigHidden')}</option>
+                        <option value="pill">${escHtml(t('optTrigPill'))}</option>
+                        <option value="dot">${escHtml(t('optTrigDot'))}</option>
+                        <option value="dock">${escHtml(t('optTrigDock'))}</option>
+                        <option value="hidden">${escHtml(t('optTrigHidden'))}</option>
                     </select>
                 </div>
 
@@ -3324,84 +3370,87 @@
 
             <!-- TAB 3: REDIRECTS, NETWORK & SECURITY -->
             <div class="ls-tab-panel ${activeTab === 'network' ? 'active' : ''}" id="panel-network">
-                <div class="ls-sec-title">${t('secRedirect')}</div>
-                <label class="ls-check-row"><input type="checkbox" id="cfg-unwrap" /> <span>${t('chkUnwrap')}</span></label>
-                <label class="ls-check-row"><input type="checkbox" id="cfg-rewrite" /> <span>${t('chkRewrite')}</span></label>
-                <label class="ls-check-row"><input type="checkbox" id="cfg-strip-trackers" /> <span>${t('chkStripTrackers')}</span></label>
-                <label class="ls-check-row"><input type="checkbox" id="cfg-filter-visual" /> <span>${t('chkFilterVisual')}</span></label>
-                <label class="ls-check-row"><input type="checkbox" id="cfg-external" /> <span>${t('chkExternal')}</span></label>
-                <label class="ls-check-row"><input type="checkbox" id="cfg-phish" /> <span>${t('chkPhish')}</span></label>
+                <div class="ls-sec-title">${escHtml(t('secRedirect'))}</div>
+                <label class="ls-check-row"><input type="checkbox" id="cfg-unwrap" /> <span>${escHtml(t('chkUnwrap'))}</span></label>
+                <label class="ls-check-row"><input type="checkbox" id="cfg-probe-shorteners" /> <span>${escHtml(t('chkProbeShorteners'))}</span></label>
+                <label class="ls-check-row"><input type="checkbox" id="cfg-rewrite" /> <span>${escHtml(t('chkRewrite'))}</span></label>
+                <label class="ls-check-row"><input type="checkbox" id="cfg-strip-trackers" /> <span>${escHtml(t('chkStripTrackers'))}</span></label>
+                <label class="ls-check-row"><input type="checkbox" id="cfg-filter-visual" /> <span>${escHtml(t('chkFilterVisual'))}</span></label>
+                <label class="ls-check-row"><input type="checkbox" id="cfg-external" /> <span>${escHtml(t('chkExternal'))}</span></label>
+                <label class="ls-check-row"><input type="checkbox" id="cfg-phish" /> <span>${escHtml(t('chkPhish'))}</span></label>
 
                 <div class="ls-field" style="margin-top:8px;">
-                    <label class="ls-label">${t('lblDoh')}</label>
+                    <label class="ls-label">${escHtml(t('lblDoh'))}</label>
                     <select class="ls-select" id="cfg-doh">
                         <option value="google">Google Public DoH (dns.google)</option>
                         <option value="cloudflare">Cloudflare 1.1.1.1 (cloudflare-dns.com)</option>
-                        <option value="quad9">Quad9 Security DoH (dns.quad9.net)</option>
+                        <option value="dohpub">DNSPod Public DoH (doh.pub)</option>
                     </select>
                 </div>
 
                 <div class="ls-field">
-                    <label class="ls-label">${t('lblSiteToggle')} (${currentHost})</label>
+                    <label class="ls-label">${escHtml(t('lblSiteToggle'))} (${escHtml(currentHost)})</label>
                     <button type="button" id="ls-toggle-site-btn" class="ls-btn" style="width:100%; padding:7px;">
-                        🛡️ ${t('btnToggleSite')}
+                        🛡️ ${escHtml(t('btnToggleSite'))}
                     </button>
                 </div>
 
                 <div class="ls-field">
-                    <label class="ls-label">${t('lblBlacklist')}</label>
+                    <label class="ls-label">${escHtml(t('lblBlacklist'))}</label>
                     <textarea class="ls-textarea" id="cfg-black" rows="3"></textarea>
                 </div>
             </div>
 
             <!-- TAB 4: LANGUAGE & DATA -->
             <div class="ls-tab-panel ${activeTab === 'lang' ? 'active' : ''}" id="panel-lang">
-                <div class="ls-sec-title">${t('secLang')}</div>
+                <div class="ls-sec-title">${escHtml(t('secLang'))}</div>
                 <div class="ls-quick-langs">
-                    ${QUICK_LANGS.map(q => `<button type="button" class="ls-ql-btn ${pendingSelectedLang === q.code ? 'active' : ''}" data-lang="${q.code}">${q.label}</button>`).join('')}
+                    ${QUICK_LANGS.map(q => `<button type="button" class="ls-ql-btn ${pendingSelectedLang === q.code ? 'active' : ''}" data-lang="${q.code}">${escHtml(q.label)}</button>`).join('')}
                 </div>
 
-                <input type="text" class="ls-input" id="cfg-lang-search" placeholder="${t('phLangSearch')}" style="margin-bottom:5px;" />
+                <input type="text" class="ls-input" id="cfg-lang-search" placeholder="${escHtml(t('phLangSearch'))}" style="margin-bottom:5px;" />
                 <select class="ls-select" id="cfg-lang" size="5" style="margin-bottom:8px;"></select>
 
                 <div class="ls-field">
-                    <label class="ls-label" style="font-size:11px; opacity:0.8;">${t('lblCustomLang')}</label>
+                    <label class="ls-label" style="font-size:11px; opacity:0.8;">${escHtml(t('lblCustomLang'))}</label>
                     <input type="text" class="ls-input" id="cfg-custom-lang" placeholder="e.g. zh-HK, pt-BR, sa, ti, qu, is..." />
                 </div>
 
                 <div id="ls-lang-preview" class="ls-preview-box"></div>
 
                 <div class="ls-field">
-                    <label class="ls-label">${t('lblFormat')}</label>
+                    <label class="ls-label">${escHtml(t('lblFormat'))}</label>
                     <select class="ls-select" id="cfg-format">
-                        <option value="local">${t('optFmtLocal')}</option>
-                        <option value="bilingual">${t('optFmtBi')}</option>
-                        <option value="en">${t('optFmtEn')}</option>
-                        <option value="code">${t('optFmtCode')}</option>
+                        <option value="local">${escHtml(t('optFmtLocal'))}</option>
+                        <option value="bilingual">${escHtml(t('optFmtBi'))}</option>
+                        <option value="en">${escHtml(t('optFmtEn'))}</option>
+                        <option value="code">${escHtml(t('optFmtCode'))}</option>
                     </select>
                 </div>
 
-                <div class="ls-sec-title">${t('secData')} (L1/L2: ${domainCache.size} domains)</div>
+                <div class="ls-sec-title">${escHtml(t('secData'))} (L1/L2: ${domainCache.size} domains)</div>
                 <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:6px;">
-                    <button type="button" id="ls-export-html-btn" class="ls-btn ls-btn-direct">📄 ${t('btnExportHtml')}</button>
-                    <button type="button" id="ls-export-csv-btn" class="ls-btn ls-btn-primary">📊 ${t('btnExportCsv')}</button>
+                    <button type="button" id="ls-export-html-btn" class="ls-btn ls-btn-direct">📄 ${escHtml(t('btnExportHtml'))}</button>
+                    <button type="button" id="ls-export-csv-btn" class="ls-btn ls-btn-primary">📊 ${escHtml(t('btnExportCsv'))}</button>
                 </div>
                 <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:6px;">
-                    <a href="${PARTNER_CONFIG.sponsorUrl}" target="_blank" rel="noopener" class="ls-btn" style="text-decoration:none;">⭐ ${t('supportAuthor')}</a>
-                    <button type="button" id="ls-partner-hub-btn" class="ls-btn">${t('partnerHubBtn')}</button>
+                    <a href="${safeHref(PRODUCT_LINKS.feedback)}" target="_blank" rel="noopener" class="ls-btn" style="text-decoration:none;">⭐ ${escHtml(t('supportAuthor'))}</a>
+                    <a href="${safeHref(PRODUCT_LINKS.extensionWaitlist)}" target="_blank" rel="noopener" class="ls-btn" style="text-decoration:none;">🧩 ${escHtml(t('nativeExtBtn'))}</a>
                 </div>
                 <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
-                    <button type="button" id="ls-clear-cache-btn" class="ls-btn">🧹 ${t('btnClearCache')}</button>
-                    <button type="button" id="ls-export-btn" class="ls-btn">📤 ${t('btnExport')}</button>
-                    <button type="button" id="ls-import-btn" class="ls-btn">📥 ${t('btnImport')}</button>
-                    <button type="button" id="ls-reset-btn" class="ls-btn">🔄 ${t('btnReset')}</button>
+                    <button type="button" id="ls-clear-cache-btn" class="ls-btn">🧹 ${escHtml(t('btnClearCache'))}</button>
+                    <button type="button" id="ls-export-btn" class="ls-btn">📤 ${escHtml(t('btnExport'))}</button>
+                    <button type="button" id="ls-import-btn" class="ls-btn">📥 ${escHtml(t('btnImport'))}</button>
+                    <button type="button" id="ls-reset-btn" class="ls-btn">🔄 ${escHtml(t('btnReset'))}</button>
                 </div>
-                ${drawerSponsorHtml}
+                <div style="margin-top:8px; padding:6px 9px; border-radius:7px; background:${p.bgSub}; border:1px dashed ${p.border}; text-align:center; font-size:11px; color:${p.fgMuted};">
+                    🛡️ ${escHtml(t('pureEditionNote'))}
+                </div>
             </div>
 
             <div class="ls-drawer-footer">
                 <button type="button" id="ls-save-btn" class="ls-btn ls-btn-primary" style="flex:1; padding:9px; font-size:12.5px; font-weight:700;">
-                    💾 ${t('saveBtn')}
+                    💾 ${escHtml(t('saveBtn'))}
                 </button>
             </div>
         `;
@@ -3411,84 +3460,87 @@
             btn.onclick = () => {
                 activeTab = btn.dataset.tab;
                 drawer.querySelectorAll('.ls-tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === activeTab));
-                drawer.querySelectorAll('.ls-tab-panel').forEach(p => p.classList.toggle('active', p.id === `panel-${activeTab}`));
+                drawer.querySelectorAll('.ls-tab-panel').forEach(pnl => pnl.classList.toggle('active', pnl.id === `panel-${activeTab}`));
             };
         });
 
-        // Populate current values
+        // Populate current values from staged draftConfig
         const badgeEnableChk = drawer.querySelector('#cfg-badge-enable');
         const hoverModeSel = drawer.querySelector('#cfg-hover-mode');
-        badgeEnableChk.checked = config.badgeEnabled;
-        drawer.querySelector('#cfg-bf-flag').checked = config.badgeFlag;
-        drawer.querySelector('#cfg-bf-country').checked = config.badgeCountry;
-        drawer.querySelector('#cfg-bf-city').checked = config.badgeCity;
-        drawer.querySelector('#cfg-bf-ip').checked = config.badgeIp;
-        drawer.querySelector('#cfg-bf-cloud').checked = config.badgeCloud;
-        drawer.querySelector('#cfg-bf-ping').checked = config.badgePing;
-        drawer.querySelector('#cfg-badge-pos').value = config.badgePosition;
+        badgeEnableChk.checked = draftConfig.badgeEnabled;
+        drawer.querySelector('#cfg-bf-flag').checked = draftConfig.badgeFlag;
+        drawer.querySelector('#cfg-bf-country').checked = draftConfig.badgeCountry;
+        drawer.querySelector('#cfg-bf-city').checked = draftConfig.badgeCity;
+        drawer.querySelector('#cfg-bf-ip').checked = draftConfig.badgeIp;
+        drawer.querySelector('#cfg-bf-cloud').checked = draftConfig.badgeCloud;
+        drawer.querySelector('#cfg-bf-ping').checked = draftConfig.badgePing;
+        drawer.querySelector('#cfg-badge-pos').value = draftConfig.badgePosition;
 
-        hoverModeSel.value = config.hoverMode;
-        drawer.querySelector('#cfg-card-density').value = config.cardDensity;
-        drawer.querySelector('#cfg-cm-hops').checked = config.cardShowHops;
-        drawer.querySelector('#cfg-cm-cname').checked = config.cardShowCname;
-        drawer.querySelector('#cfg-cm-isp').checked = config.cardShowIsp;
-        drawer.querySelector('#cfg-cm-actions').checked = config.cardShowActions;
-        drawer.querySelector('#cfg-cm-tips').checked = config.cardShowTips !== false;
+        hoverModeSel.value = draftConfig.hoverMode;
+        drawer.querySelector('#cfg-card-density').value = draftConfig.cardDensity;
+        drawer.querySelector('#cfg-cm-hops').checked = draftConfig.cardShowHops;
+        drawer.querySelector('#cfg-cm-cname').checked = draftConfig.cardShowCname;
+        drawer.querySelector('#cfg-cm-isp').checked = draftConfig.cardShowIsp;
+        drawer.querySelector('#cfg-cm-shodan').checked = draftConfig.cardShowShodan !== false;
+        drawer.querySelector('#cfg-cm-actions').checked = draftConfig.cardShowActions;
+        drawer.querySelector('#cfg-cm-tips').checked = draftConfig.cardShowTips !== false;
 
-        drawer.querySelector('#cfg-ui-theme').value = config.uiTheme;
-        drawer.querySelector('#cfg-badge-theme').value = config.badgeTheme;
-        drawer.querySelector('#cfg-trigger-style').value = config.triggerStyle;
+        drawer.querySelector('#cfg-ui-theme').value = draftConfig.uiTheme;
+        drawer.querySelector('#cfg-badge-theme').value = draftConfig.badgeTheme;
+        drawer.querySelector('#cfg-trigger-style').value = draftConfig.triggerStyle;
 
-        drawer.querySelector('#cfg-unwrap').checked = config.unwrapRedirects;
-        drawer.querySelector('#cfg-rewrite').checked = config.rewriteLinks;
-        drawer.querySelector('#cfg-strip-trackers').checked = config.stripTrackers;
-        drawer.querySelector('#cfg-filter-visual').checked = config.filterVisual;
-        drawer.querySelector('#cfg-external').checked = config.externalOnly;
-        drawer.querySelector('#cfg-phish').checked = config.detectPhishing;
-        drawer.querySelector('#cfg-doh').value = config.dohProvider;
-        drawer.querySelector('#cfg-black').value = config.blacklist;
+        drawer.querySelector('#cfg-unwrap').checked = draftConfig.unwrapRedirects;
+        drawer.querySelector('#cfg-probe-shorteners').checked = draftConfig.probeShorteners !== false;
+        drawer.querySelector('#cfg-rewrite').checked = draftConfig.rewriteLinks;
+        drawer.querySelector('#cfg-strip-trackers').checked = draftConfig.stripTrackers;
+        drawer.querySelector('#cfg-filter-visual').checked = draftConfig.filterVisual;
+        drawer.querySelector('#cfg-external').checked = draftConfig.externalOnly;
+        drawer.querySelector('#cfg-phish').checked = draftConfig.detectPhishing;
+        drawer.querySelector('#cfg-doh').value = draftConfig.dohProvider === 'quad9' ? 'dohpub' : draftConfig.dohProvider;
+        drawer.querySelector('#cfg-black').value = draftConfig.blacklist;
 
         const langSelect = drawer.querySelector('#cfg-lang');
         const customLangInput = drawer.querySelector('#cfg-custom-lang');
         const previewEl = drawer.querySelector('#ls-lang-preview');
-        customLangInput.value = config.customLangInput || '';
-        drawer.querySelector('#cfg-format').value = config.nameFormat;
+        customLangInput.value = draftConfig.customLangInput || '';
+        drawer.querySelector('#cfg-format').value = draftConfig.nameFormat;
 
         // Prevent deadlock between badgeEnabled = false and hoverMode = 'badge_only'
         function syncDeadlockGuard() {
             const badgeOnlyOpt = hoverModeSel.querySelector('option[value="badge_only"]');
             if (!badgeEnableChk.checked) {
-                badgeOnlyOpt.disabled = true;
+                if (badgeOnlyOpt) badgeOnlyOpt.disabled = true;
                 if (hoverModeSel.value === 'badge_only') hoverModeSel.value = 'always';
             } else {
-                badgeOnlyOpt.disabled = false;
+                if (badgeOnlyOpt) badgeOnlyOpt.disabled = false;
             }
         }
         badgeEnableChk.addEventListener('change', syncDeadlockGuard);
         syncDeadlockGuard();
 
-        // Range slider live labels & real-time visual preview
+        // Range slider live labels & staged visual preview (NEVER mutates saved `config` until Save)
         const customColorInput = drawer.querySelector('#cfg-accent-custom');
         const sandboxBadge = drawer.querySelector('#ls-sandbox-badge');
 
         function updateLiveVisualPreview() {
-            config.uiTheme = drawer.querySelector('#cfg-ui-theme').value;
-            config.accentColor = customColorInput.value || '#3b82f6';
-            config.badgeTheme = drawer.querySelector('#cfg-badge-theme').value;
-            config.badgeFontSize = parseFloat(drawer.querySelector('#cfg-badge-size').value) || 11;
-            config.badgeRadius = parseInt(drawer.querySelector('#cfg-badge-radius').value, 10) || 5;
-            config.badgeOpacity = (parseInt(drawer.querySelector('#cfg-badge-opacity').value, 10) || 95) / 100;
-            syncShadowStyles();
-            syncBadgeCssVariables();
+            if (!draftConfig) draftConfig = Object.assign({}, config);
+            draftConfig.uiTheme = drawer.querySelector('#cfg-ui-theme').value;
+            draftConfig.accentColor = safeAccentColor(customColorInput.value);
+            draftConfig.badgeTheme = drawer.querySelector('#cfg-badge-theme').value;
+            draftConfig.badgeFontSize = parseFloat(drawer.querySelector('#cfg-badge-size').value) || 11;
+            draftConfig.badgeRadius = parseInt(drawer.querySelector('#cfg-badge-radius').value, 10) || 5;
+            draftConfig.badgeOpacity = (parseInt(drawer.querySelector('#cfg-badge-opacity').value, 10) || 95) / 100;
+            syncShadowStyles(draftConfig);
+            syncBadgeCssVariables(draftConfig);
 
             const darkPage = isHostPageDark();
-            const mode = config.badgeTheme === 'auto' ? (darkPage ? 'dark' : 'light') : config.badgeTheme;
+            const mode = draftConfig.badgeTheme === 'auto' ? (darkPage ? 'dark' : 'light') : draftConfig.badgeTheme;
             const bg = mode === 'dark' ? '#1e293b' : (mode === 'glass' ? 'rgba(30,41,59,0.65)' : '#f8fafc');
             const fg = (mode === 'dark' || mode === 'glass') ? '#f1f5f9' : '#1e293b';
             const border = (mode === 'dark' || mode === 'glass') ? '#334155' : '#cbd5e1';
 
-            sandboxBadge.style.cssText = `display:inline-flex; align-items:center; gap:4px; font-size:${config.badgeFontSize}px; font-weight:500; padding:1px 6px; background:${bg}; color:${fg}; border-radius:${config.badgeRadius}px; border:1px solid ${border}; border-left:2.5px solid ${config.accentColor}; opacity:${config.badgeOpacity};`;
-            sandboxBadge.innerHTML = `<img src="https://flagcdn.com/16x12/tw.png" style="width:15px;height:11px;border-radius:1.5px;" /><span>${formatCountryName('tw', 'Taiwan')} · 12ms</span>`;
+            sandboxBadge.style.cssText = `display:inline-flex; align-items:center; gap:4px; font-size:${draftConfig.badgeFontSize}px; font-weight:500; padding:1px 6px; background:${bg}; color:${fg}; border-radius:${draftConfig.badgeRadius}px; border:1px solid ${border}; border-left:2.5px solid ${draftConfig.accentColor}; opacity:${draftConfig.badgeOpacity};`;
+            sandboxBadge.innerHTML = `<span class="ls-flag-emoji">${countryCodeToFlagEmoji('tw')}</span><span>${escHtml(formatCountryName('tw', 'Taiwan'))} · 12ms</span>`;
         }
 
         const bindRange = (id, valId) => {
@@ -3528,18 +3580,18 @@
             ta.value = lines.join('\n');
         };
 
-        // Language preview & filter
+        // Language preview & filter (100% XSS-escaped)
         function updateLangPreview() {
             const code = customLangInput.value.trim() || pendingSelectedLang || 'auto';
             const effCode = code === 'auto' ? detectSmartAutoLang() : code;
-            let sampleTw = '台灣', sampleUs = '美國', sampleJp = '日本';
+            let sampleTw = 'Taiwan', sampleUs = 'United States', sampleJp = 'Japan';
             try {
                 const dn = new Intl.DisplayNames([effCode], { type: 'region' });
-                sampleTw = dn.of('TW');
-                sampleUs = dn.of('US');
-                sampleJp = dn.of('JP');
+                sampleTw = dn.of('TW') || sampleTw;
+                sampleUs = dn.of('US') || sampleUs;
+                sampleJp = dn.of('JP') || sampleJp;
             } catch (e) {}
-            previewEl.innerHTML = `<b>Preview (${effCode}):</b> 🇹🇼 ${sampleTw} · 🇺🇸 ${sampleUs} · 🇯🇵 ${sampleJp}`;
+            previewEl.innerHTML = `<b>Preview (${escHtml(effCode)}):</b> 🇹🇼 ${escHtml(sampleTw)} · 🇺🇸 ${escHtml(sampleUs)} · 🇯🇵 ${escHtml(sampleJp)}`;
             drawer.querySelectorAll('.ls-ql-btn').forEach(b => b.classList.toggle('active', b.dataset.lang === pendingSelectedLang && !customLangInput.value.trim()));
         }
 
@@ -3575,15 +3627,15 @@
             };
         });
 
-        drawer.querySelector('#ls-close-drawer').onclick = () => { drawer.style.display = 'none'; };
+        // Closing without Save cleanly reverts staged live visual preview
+        drawer.querySelector('#ls-close-drawer').onclick = () => closeSettingsDrawer(true);
 
-        // Cache, War-Room HTML, CSV & Partner Hub Actions
+        // Cache, War-Room HTML & CSV Actions
         drawer.querySelector('#ls-export-html-btn').onclick = exportHtmlWarRoomReport;
-        drawer.querySelector('#ls-partner-hub-btn').onclick = openPartnerHubModal;
 
         drawer.querySelector('#ls-export-csv-btn').onclick = () => {
             const items = collectPageLinkIntelRows();
-            const rows = [['Original URL', 'Final URL', 'Final Domain', 'Root Domain', 'IP Address', 'Country Code', 'Country', 'City', 'ISP / ASN', 'Cloud Provider', 'HTTPS', 'Contextual Action URL']];
+            const rows = [['Original URL', 'Final URL', 'Final Domain', 'Root Domain', 'IP Address', 'Country Code', 'Country', 'City', 'ISP / ASN', 'Cloud Provider', 'Shodan Open Ports', 'Shodan CVEs', 'HTTPS', 'Utility Audit URL']];
             items.forEach(it => {
                 rows.push([
                     it.rawUrl,
@@ -3596,6 +3648,8 @@
                     it.city,
                     it.isp,
                     it.provider,
+                    it.ports.join(' '),
+                    it.vulns.join(' '),
                     it.isHttps ? 'HTTPS' : 'HTTP',
                     it.actionUrl
                 ]);
@@ -3615,6 +3669,7 @@
             domainCache.clear();
             redirectCache.clear();
             rdapCache.clear();
+            shodanCache.clear();
             persistentGeoStore = {};
             GM_setValue(STORAGE_KEY_GEO, {});
             resetAndRescanBadges();
@@ -3622,7 +3677,7 @@
         };
 
         drawer.querySelector('#ls-export-btn').onclick = () => {
-            GM_setClipboard(JSON.stringify(config, null, 2));
+            copyToClipboard(JSON.stringify(config, null, 2));
             showToast(`📤 ${t('configExported')}`);
         };
 
@@ -3632,6 +3687,8 @@
             try {
                 const parsed = JSON.parse(raw);
                 config = Object.assign({}, DEFAULT_CONFIG, parsed);
+                if (config.dohProvider === 'quad9') config.dohProvider = 'dohpub';
+                config.accentColor = safeAccentColor(config.accentColor);
                 GM_setValue(STORAGE_KEY_CFG, config);
                 pendingSelectedLang = config.lang || 'auto';
                 renderSettingsDrawer();
@@ -3651,7 +3708,7 @@
             showToast(`🔄 ${t('configReset')}`);
         };
 
-        // Save & Apply
+        // Save & Apply (Commits draft changes into `config` and persists)
         drawer.querySelector('#ls-save-btn').onclick = async () => {
             const saveBtn = drawer.querySelector('#ls-save-btn');
             saveBtn.textContent = `⏳ ${t('compilingLang')}`;
@@ -3674,11 +3731,12 @@
             config.cardShowHops = drawer.querySelector('#cfg-cm-hops').checked;
             config.cardShowCname = drawer.querySelector('#cfg-cm-cname').checked;
             config.cardShowIsp = drawer.querySelector('#cfg-cm-isp').checked;
+            config.cardShowShodan = drawer.querySelector('#cfg-cm-shodan').checked;
             config.cardShowActions = drawer.querySelector('#cfg-cm-actions').checked;
             config.cardShowTips = drawer.querySelector('#cfg-cm-tips').checked;
 
             config.uiTheme = drawer.querySelector('#cfg-ui-theme').value;
-            config.accentColor = customColorInput.value || '#3b82f6';
+            config.accentColor = safeAccentColor(customColorInput.value);
             config.badgeTheme = drawer.querySelector('#cfg-badge-theme').value;
             config.badgeFontSize = parseFloat(drawer.querySelector('#cfg-badge-size').value) || 11;
             config.badgeRadius = parseInt(drawer.querySelector('#cfg-badge-radius').value, 10) || 5;
@@ -3686,6 +3744,7 @@
             config.triggerStyle = drawer.querySelector('#cfg-trigger-style').value;
 
             config.unwrapRedirects = drawer.querySelector('#cfg-unwrap').checked;
+            config.probeShorteners = drawer.querySelector('#cfg-probe-shorteners').checked;
             config.rewriteLinks = drawer.querySelector('#cfg-rewrite').checked;
             config.stripTrackers = drawer.querySelector('#cfg-strip-trackers').checked;
             config.filterVisual = drawer.querySelector('#cfg-filter-visual').checked;
@@ -3698,13 +3757,15 @@
             config.customLangInput = customLangInput.value.trim();
             config.nameFormat = drawer.querySelector('#cfg-format').value;
 
+            draftConfig = null;
             GM_setValue(STORAGE_KEY_CFG, config);
 
             const finalLang = getActiveLang();
             currentUI = await getTranslatedUI(finalLang);
-            syncShadowStyles();
+            syncShadowStyles(config);
+            syncBadgeCssVariables(config);
             updateTriggerElement();
-            drawer.style.display = 'none';
+            closeSettingsDrawer(false);
 
             const nextStructural = `${config.badgeEnabled}|${config.badgePosition}|${config.externalOnly}|${config.filterVisual}|${config.unwrapRedirects}|${config.rewriteLinks}|${config.stripTrackers}|${config.blacklist}`;
             if (prevStructural !== nextStructural) {
@@ -3737,7 +3798,7 @@
         } else if (config.triggerStyle === 'dock') {
             triggerEl.innerHTML = '<span>🌐</span><span>⚙️</span>';
         } else {
-            triggerEl.innerHTML = `<span>🌐 ${t('pillLabel')}</span><span style="opacity:0.35;">|</span><span>⚙️</span>`;
+            triggerEl.innerHTML = `<span>🌐 ${escHtml(t('pillLabel'))}</span><span style="opacity:0.35;">|</span><span>⚙️</span>`;
         }
     }
     updateTriggerElement();
@@ -3790,22 +3851,12 @@
 
     window.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
-            isCardPinned = false;
-            card.classList.remove('ls-pinned');
-            card.style.display = 'none';
-            drawer.style.display = 'none';
-            const pmModal = shadow && shadow.getElementById ? shadow.getElementById('ls-partner-modal') : null;
-            if (pmModal) pmModal.style.display = 'none';
-            currentActiveLink = null;
-        }
-        if (e.altKey && e.shiftKey && (e.key === 'm' || e.key === 'M')) {
-            e.preventDefault();
-            openPartnerHubModal();
-            return;
+            hideHoverCard();
+            if (drawer.style.display === 'flex') closeSettingsDrawer(true);
         }
         if (e.altKey && (e.key === 's' || e.key === 'S')) {
             e.preventDefault();
-            if (drawer.style.display === 'flex') drawer.style.display = 'none';
+            if (drawer.style.display === 'flex') closeSettingsDrawer(true);
             else openSettingsDrawer();
         }
     });
@@ -3813,11 +3864,11 @@
     if (typeof GM_registerMenuCommand !== 'undefined') {
         GM_registerMenuCommand('⚙️ LinkScope Settings (Alt+S)', openSettingsDrawer);
         GM_registerMenuCommand('📄 Export Page HTML War-Room', exportHtmlWarRoomReport);
-        GM_registerMenuCommand('💎 Partner & Ad Revenue Hub (Alt+Shift+M)', openPartnerHubModal);
         GM_registerMenuCommand('🧹 Clear LinkScope Cache', () => {
             domainCache.clear();
             redirectCache.clear();
             rdapCache.clear();
+            shodanCache.clear();
             persistentGeoStore = {};
             GM_setValue(STORAGE_KEY_GEO, {});
             resetAndRescanBadges();

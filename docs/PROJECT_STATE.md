@@ -32,10 +32,10 @@
 
 | Asset / Channel | Current Live / Local State | Notes |
 | :--- | :--- | :--- |
-| **GreasyFork `#604584`** | Live at `v2.0.0` (`2026-11-10T09:10:12Z`), `locale: "en"`, **Rank #1** for English query `LinkScope`, all 3 preview screenshots uploaded. Total installs as of 2026-11-29: `6`. | Live `@namespace` is locked to `https://greasyfork.org/scripts/604584`. English main page still shows Traditional Chinese README (needs bilingual split in Phase 1). |
-| **Local Baseline Code** | `apps/userscript/src/linkscope.user.js` (`v2.0.0`, 3,847 lines) | Currently still has the 14 audited P0/P1/P2 defects and `@namespace .../linkscope` mismatch — scheduled to be resolved cleanly in **Phase 1 (`v2.1.0`)**. |
-| **GitHub `b921603/linkscope-config`** | Live (`partner.json` with `aadsUnitId: ""`) | Legacy remote partner config from pre-pivot experiment. In Phase 1 Option A, UserScript will drop remote ad/affiliate hot-updating entirely. |
-| **A-Ads Unit `2461578`** | Created (`ad.a-ads.com/2461578` returns HTTP 200) | Do **NOT** inject into arbitrary third-party webpage DOM (high IVT ban risk & GreasyFork violation). Keep recorded in `docs/archive/partner.json` only for reference or owned landing pages if ever needed. |
+| **GreasyFork `#604584`** | Live still at `v2.0.0` (`2026-11-10T09:10:12Z`), `locale: "en"`, **Rank #1** for English query `LinkScope`, all 3 preview screenshots uploaded. Total installs as of 2026-11-29: `6`. | Live `@namespace` is locked to `https://greasyfork.org/scripts/604584`. Local `v2.1.0` + bilingual READMEs (`apps/userscript/GREASYFORK_README.en.md` & `GREASYFORK_README.zh-TW.md`) are ready to publish to GreasyFork `#604584`. |
+| **Local Flagship Code** | `apps/userscript/src/linkscope.user.js` (`v2.1.0`, Pure Zero-`@antifeature` Edition) | All 14 P0/P1/P2 fixes shipped: `@namespace .../604584`, Shodan InternetDB open ports & CVEs, Markdown Security Review Card PLG, OAuth/Auth/Share-safe unwrapping, 100% XSS escaping, CSP-immune emoji flags, `doh.pub`, direct `free.freeipapi.com`, `who.is` / `bgp.he.net`, batched translate, `draftConfig` revert, `document.body === null` guard. |
+| **GitHub `b921603/linkscope-config`** | Live (`partner.json` with `aadsUnitId: ""`) | Retired legacy remote config. Dropped entirely from `v2.1.0` UserScript (zero remote config/ad fetching). |
+| **A-Ads Unit `2461578`** | Retired from UserScript | Do **NOT** inject into arbitrary third-party webpage DOM (high IVT ban risk & GreasyFork violation). Archived in `docs/archive/partner.json` only. |
 | **Legacy Disk Cleanup** | Completed in Phase 0 | Reclaimed ~2.65 GB (`edge_automation_profile/`) and removed scattered root scratch duplicates. |
 
 ---
@@ -43,6 +43,6 @@
 ## 3. Milestone Tracker
 
 - [x] **Phase 0**: SSOT Monorepo scaffolded at `scratch/linkscope`, Git initialized, baseline tests passing, legacy 2.65 GB clutter cleaned.
-- [ ] **Phase 1 (Next — Open New Conversation A)**: Execute `docs/PHASE1_V2_1_SPEC.md` → refactor & ship **LinkScope `v2.1.0`** (fix all 14 P0/P1/P2 bugs, embed Shodan InternetDB ports/CVEs, pure zero-`@antifeature` compliance, Markdown Security Review Card PLG, English + `zh-TW` GreasyFork README, real endpoint smoke tests).
+- [x] **Phase 1 (Completed Locally — Ready for GreasyFork `#604584` Publish)**: Executed `docs/PHASE1_V2_1_SPEC.md` → upgraded `apps/userscript/src/linkscope.user.js` to pure zero-`@antifeature` **`v2.1.0`** (all 14 P0/P1/P2 bugs fixed, Shodan InternetDB ports/CVEs embedded, Markdown Security Review Card PLG, English + `zh-TW` GreasyFork READMEs produced, live `tests/endpoints.smoke.js` + expanded unit/regression + Headless Chromium E2E 100% passing).
 - [ ] **Phase 2 (New Conversation B)**: Extract shared `packages/core` and build **Native MV3 Browser Extension** (`apps/extension`) with `<2 MB` 0ms offline GeoIP/ASN/Cloud database, Background Service Worker (zero CSP issues), and Side Panel War-Room. Submit to Chrome Web Store, Edge Add-ons, and Firefox AMO.
 - [ ] **Phase 3 (New Conversation C)**: Build **Cloudflare Workers Hosted War-Room (`apps/cloud`)** + **LemonSqueezy/ExtensionPay Pro Billing** + transparent high-CPA partner hub + global launch (`Show HN`, Product Hunt, Reddit `r/cybersecurity`/`r/OSINT`/`r/webdev`, V2EX, ScriptCat).

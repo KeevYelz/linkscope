@@ -6,25 +6,133 @@ const assert = require('assert');
 const scriptPath = path.join(__dirname, '..', 'apps', 'userscript', 'src', 'linkscope.user.js');
 const code = fs.readFileSync(scriptPath, 'utf8');
 
-console.log('=== [1/6] Checking UserScript Metadata & Syntax ===');
-assert(code.includes('// @version      2.0.0'), 'Version must be 2.0.0');
-assert(code.includes('// @namespace    https://greasyfork.org/scripts/linkscope'), 'Namespace must match GreasyFork live script (https://greasyfork.org/scripts/linkscope)');
-assert(code.includes('// @author       KeevYelz'), 'Author must match KeevYelz');
-assert(code.includes('// @connect      gist.githubusercontent.com'), 'Must include gist.githubusercontent.com @connect');
-assert(code.includes('// @connect      raw.githubusercontent.com'), 'Must include raw.githubusercontent.com @connect');
-console.log('✓ Metadata block verified.');
+function createMockEl(tag) {
+  return {
+    tagName: (tag || 'DIV').toUpperCase(),
+    isConnected: true,
+    style: { setProperty: function (k, v) { this[k] = v; } },
+    dataset: {},
+    classList: {
+      _set: new Set(),
+      add: function (c) { this._set.add(c); },
+      remove: function (c) { this._set.delete(c); },
+      toggle: function (c, force) {
+        if (force === undefined) {
+          if (this._set.has(c)) this._set.delete(c);
+          else this._set.add(c);
+        } else if (force) this._set.add(c);
+        else this._set.delete(c);
+      },
+      contains: function (c) { return this._set.has(c); }
+    },
+    setAttribute: function (k, v) { this[k] = v; },
+    getAttribute: function (k) { return this[k] || null; },
+    hasAttribute: function (k) { return k in this && this[k] !== undefined; },
+    removeAttribute: function (k) { delete this[k]; },
+    addEventListener: () => {},
+    appendChild: () => {},
+    prepend: () => {},
+    before: () => {},
+    after: () => {},
+    remove: function () { this.isConnected = false; },
+    click: () => {},
+    contains: () => false,
+    closest: () => null,
+    querySelector: () => createMockEl('div'),
+    querySelectorAll: () => [],
+    attachShadow: () => ({ appendChild: () => {}, getElementById: () => null, querySelectorAll: () => [] })
+  };
+}
 
-// Extract internal functions for unit testing by exposing them on globalThis.__LS_TEST__ inside a test harness
+function createSandbox({ gmStorage = {}, gmXhrHandler = null, docBody = createMockEl('body'), contentType = 'text/html', navLangs = ['en-US'] } = {}) {
+  const mockPageAnchors = [];
+  const xhrLog = [];
+  const clipboardLog = [];
+  const listeners = {};
+  const sandbox = {
+    window: null,
+    globalThis: null,
+    document: {
+      readyState: 'complete',
+      contentType,
+      location: { href: 'https://news.ycombinator.com/item?id=12345', hostname: 'news.ycombinator.com', origin: 'https://news.ycombinator.com' },
+      documentElement: Object.assign(createMockEl('html'), { lang: navLangs[0] || 'en' }),
+      head: createMockEl('head'),
+      body: docBody,
+      createElement: (tag) => createMockEl(tag),
+      querySelectorAll: (sel) => (sel === 'a[href]' ? mockPageAnchors : []),
+      addEventListener: (ev, fn) => { listeners[ev] = listeners[ev] || []; listeners[ev].push(fn); }
+    },
+    location: { href: 'https://news.ycombinator.com/item?id=12345', hostname: 'news.ycombinator.com', origin: 'https://news.ycombinator.com' },
+    URL: Object.assign(URL, { createObjectURL: () => 'blob:mock', revokeObjectURL: () => {} }),
+    URLSearchParams,
+    Blob: class Blob { constructor(parts, opts) { this.parts = parts; this.opts = opts; } },
+    MutationObserver: class { observe() { sandbox.__observerStarted = true; } disconnect() {} },
+    IntersectionObserver: class { observe() {} unobserve() {} disconnect() {} },
+    performance: { now: () => Date.now() },
+    navigator: { languages: navLangs, language: navLangs[0] || 'en', clipboard: { writeText: async (s) => { clipboardLog.push(s); } } },
+    GM_getValue: (k, def) => (k in gmStorage ? gmStorage[k] : def),
+    GM_setValue: (k, v) => { gmStorage[k] = v; },
+    GM_registerMenuCommand: () => {},
+    GM_setClipboard: (s) => { clipboardLog.push(s); },
+    GM_xmlhttpRequest: (opts) => {
+      xhrLog.push(opts);
+      if (gmXhrHandler) return gmXhrHandler(opts);
+      return { abort: () => {} };
+    },
+    setTimeout,
+    clearTimeout,
+    setInterval: () => {},
+    clearInterval: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    innerWidth: 1920,
+    innerHeight: 1080,
+    getComputedStyle: () => ({ backgroundColor: 'rgb(15, 23, 42)', transform: '' }),
+    matchMedia: () => ({ matches: true }),
+    atob: (s) => Buffer.from(s, 'base64').toString('binary'),
+    console,
+    __mockPageAnchors: mockPageAnchors,
+    __xhrLog: xhrLog,
+    __clipboardLog: clipboardLog,
+    __listeners: listeners,
+    __observerStarted: false
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  return sandbox;
+}
+
 const instrumentedCode = code.replace(
   '    domObserver.observe(document.body, { childList: true, subtree: true });',
-  `    globalThis.__LS_TEST__ = {
-      PARTNER_CONFIG,
-      DEFAULT_PARTNER_CONFIG,
-      mergePartnerConfigs,
-      isNonCommercialOrPrivateHost,
-      wrapWithUniversalAggregator,
-      attributePartnerUrl,
-      resolveContextualVertical,
+  `    domObserver.observe(document.body, { childList: true, subtree: true });
+    globalThis.__LS_TEST__ = {
+      escHtml,
+      safeHref,
+      safeAccentColor,
+      countryCodeToFlagEmoji,
+      getLinkHref,
+      PRODUCT_LINKS,
+      CLOUD_PROVIDER_LINKS,
+      FULL_GOOGLE_LANG_CODES,
+      I18N_BASE,
+      KNOWN_SHORTENERS,
+      EXCLUDED_AFFILIATE_SHORTENERS,
+      get config() { return config; },
+      get dynamicI18nCache() { return dynamicI18nCache; },
+      loadConfig,
+      getActiveLang,
+      chunkTranslationEntries,
+      translateChunkRequest,
+      getTranslatedUI,
+      getDomainWhoisUrl,
+      getIpWhoisUrl,
+      getShodanHostUrl,
+      getDohEndpoints,
+      queryGeoIP,
+      queryDomainInfo,
+      fetchShodanInternetDB,
+      renderShodanSectionHtml,
       stripUrlTrackers,
       unwrapSingleStatic,
       resolveFinalUrl,
@@ -32,298 +140,735 @@ const instrumentedCode = code.replace(
       sanitizeLinkSync,
       detectCloudProvider,
       checkPhishing,
+      resolveContextualUtility,
+      buildMarkdownSecurityCard,
+      buildFullLanguageList,
       collectPageLinkIntelRows,
-      exportHtmlWarRoomReport,
+      buildHtmlWarRoomReport,
       renderSettingsDrawer,
-      openPartnerHubModal,
-      drawer
+      closeSettingsDrawer,
+      showHoverCard,
+      hideHoverCard,
+      updateBadgeContent,
+      processSingleLinkBadge,
+      resetAndRescanBadges,
+      domainCache,
+      shodanCache,
+      redirectCache,
+      card,
+      drawer,
+      shadowStyle,
+      badgeStyleEl
     };`
 );
 
-// Minimal DOM & GM Sandbox for unit testing
-const gmStorage = {};
-let mockPageAnchors = [];
-function createMockEl(tag) {
-  return {
-    tagName: (tag || 'DIV').toUpperCase(),
-    style: {},
+(async function runAllUnitTests() {
+  console.log('=== [1/12] Checking v2.1.0 Metadata, Localization & Pure Zero-Antifeature Compliance ===');
+  assert(code.includes('// @version      2.1.0'), 'Version must be 2.1.0');
+  assert(code.includes('// @namespace    https://greasyfork.org/scripts/604584'), 'Namespace must match GreasyFork #604584');
+  assert(code.includes('// @author       KeevYelz'), 'Author must be KeevYelz');
+
+  // Complete localized metadata
+  for (const directive of ['@name:en', '@description:en', '@name:zh-TW', '@description:zh-TW', '@name:zh-CN', '@description:zh-CN', '@name:ja', '@description:ja', '@name:es', '@description:es', '@name:de', '@description:de', '@name:ru', '@description:ru']) {
+    assert(code.includes(`// ${directive}`), `Missing localized metadata directive: ${directive}`);
+  }
+
+  // Required explicit @connect entries
+  const requiredConnects = [
+    'dns.google', 'cloudflare-dns.com', 'doh.pub', 'ipwho.is', 'free.freeipapi.com',
+    'internetdb.shodan.io', 'rdap.arin.net', 'rdap.apnic.net', 'rdap.ripe.net',
+    'rdap.db.ripe.net', 'rdap.lacnic.net', 'rdap.afrinic.net', 'translate.googleapis.com'
+  ];
+  for (const h of requiredConnects) {
+    assert(code.includes(`// @connect      ${h}`), `Missing required @connect: ${h}`);
+  }
+
+  // Zero banned / legacy / antifeature / unused grant artifacts
+  const forbiddenPatterns = [
+    /@antifeature/i,
+    /@grant\s+GM_openInTab/,
+    /@connect\s+\*/,
+    /@connect\s+dns\.quad9\.net/,
+    /@connect\s+freeipapi\.com/,
+    /@connect\s+gist\.githubusercontent\.com/,
+    /@connect\s+raw\.githubusercontent\.com/,
+    /whois365\.com/i,
+    /flagcdn\.com/i,
+    /ad\.a-ads\.com/i,
+    /dns\.quad9\.net:5053/i,
+    /universalAggregator/,
+    /ecommerceTags/,
+    /customBannerHtml/,
+    /partner\.json/i,
+    /240\+/
+  ];
+  for (const re of forbiddenPatterns) {
+    assert(!re.test(code), `Forbidden legacy/antifeature pattern found in source: ${re}`);
+  }
+  console.log('✓ Metadata, localized headers, tight @connect list & pure zero-antifeature compliance verified.');
+
+  // Boot standard sandbox
+  let xhrResponder = null;
+  const gmStorage = {};
+  const sandbox = createSandbox({
+    gmStorage,
+    gmXhrHandler: (opts) => {
+      if (xhrResponder) return xhrResponder(opts);
+      return { abort: () => {} };
+    }
+  });
+  vm.createContext(sandbox);
+  vm.runInContext(instrumentedCode, sandbox);
+  const T = sandbox.__LS_TEST__;
+  assert(T, 'Failed to expose __LS_TEST__');
+
+  // Verify exact language count & i18n key parity
+  const uniqueLangs = [...new Set(T.FULL_GOOGLE_LANG_CODES.filter(x => x !== 'auto'))];
+  assert.strictEqual(uniqueLangs.length, 196, `Expected 196 non-auto languages, got ${uniqueLangs.length}`);
+  const enKeys = Object.keys(T.I18N_BASE['en']).sort();
+  assert.deepStrictEqual(Object.keys(T.I18N_BASE['zh-TW']).sort(), enKeys, 'zh-TW i18n keys must match en');
+  assert.deepStrictEqual(Object.keys(T.I18N_BASE['zh-CN']).sort(), enKeys, 'zh-CN i18n keys must match en');
+
+  console.log('=== [2/12] Testing Hardened unwrapSingleStatic() & OAuth/Auth/Share/Translate Protections (P0 #3) ===');
+  // Legitimate redirects MUST unwrap
+  assert.strictEqual(
+    T.unwrapSingleStatic('https://www.google.com/url?q=https%3A%2F%2Fexample.com%2Fpage'),
+    'https://example.com/page'
+  );
+  assert.strictEqual(
+    T.unwrapSingleStatic('https://www.youtube.com/redirect?q=https%3A%2F%2Fdocs.example.org%2Fguide'),
+    'https://docs.example.org/guide'
+  );
+  assert.strictEqual(
+    T.unwrapSingleStatic('https://l.facebook.com/l.php?u=https%3A%2F%2Fexample.org%2Fnews'),
+    'https://example.org/news'
+  );
+  assert.strictEqual(
+    T.unwrapSingleStatic('https://steamcommunity.com/linkfilter/?u=https%3A%2F%2Fmodsite.example.com'),
+    'https://modsite.example.com'
+  );
+  assert.strictEqual(
+    T.unwrapSingleStatic('https://r.search.yahoo.com/_ylt=abc/RV=2/RE=1700000000/RO=10/RU=https%3a%2f%2fexample.tw%2ftest/RK=2'),
+    'https://example.tw/test',
+    'Yahoo.com /RU= redirect must unwrap'
+  );
+  assert.strictEqual(
+    T.unwrapSingleStatic('https://rdsig.yahoo.co.jp/search/RU=https%3a%2f%2fexample.jp%2f/RK=0'),
+    'https://example.jp/',
+    'Yahoo.co.jp /RU= redirect must unwrap'
+  );
+  // Static resolution of youtu.be and redd.it
+  assert.strictEqual(
+    T.unwrapSingleStatic('https://youtu.be/dQw4w9WgXcQ?t=42&si=track123'),
+    'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42&si=track123',
+    'youtu.be must resolve statically without HTTP'
+  );
+  assert.strictEqual(
+    T.unwrapSingleStatic('https://redd.it/1abc2de'),
+    'https://www.reddit.com/comments/1abc2de',
+    'redd.it must resolve statically without HTTP'
+  );
+
+  // Non-Yahoo /RU= MUST NOT unwrap
+  const nonYahooRu = 'https://evil.example.com/article/RU=https%3A%2F%2Fphishing.test%2Flogin/end';
+  assert.strictEqual(T.unwrapSingleStatic(nonYahooRu), nonYahooRu, 'Non-Yahoo /RU= must NOT unwrap');
+
+  // OAuth / Auth / Login / SSO / SAML / Callback / Share / Translate MUST NEVER unwrap
+  const protectedUrls = [
+    'https://accounts.google.com/o/oauth2/v2/auth?client_id=123&redirect_uri=https://app.example.com/cb',
+    'https://github.com/login/oauth/authorize?client_id=abc&response_type=code&redirect_url=https://app.example.com',
+    'https://idp.corp.com/sso/login?url=https://portal.corp.com',
+    'https://auth.example.com/go?url=https://app.example.com',
+    'https://portal.example.com/saml/callback?target=https://app.example.com',
+    'https://portal.example.com/signin?redirect_url=https://app.example.com',
+    'https://portal.example.com/redirect?code_challenge=xyz&url=https://app.example.com',
+    'https://portal.example.com/redirect?Client_ID=ABC&url=https://app.example.com',
+    'https://www.facebook.com/sharer/sharer.php?u=https://news.example.com/story',
+    'https://www.linkedin.com/shareArticle?mini=true&url=https://news.example.com/story',
+    'https://out.linkedin.com/shareArticle?url=https://news.example.com/story',
+    'https://out.example.com/logout?redirect=https://app.example.com',
+    'https://go.example.com/signout?url=https://app.example.com',
+    'https://link.example.com/sign-out?to=https://app.example.com',
+    'https://twitter.com/intent/tweet?url=https://news.example.com/story',
+    'https://x.com/intent/post?url=https://news.example.com/story',
+    'https://translate.google.com/translate?u=https://example.jp/article',
+    // Non-redirect endpoints with url=/uri=/redirect_url= MUST NOT unwrap
+    'https://web.archive.org/save?url=https://example.com',
+    'https://api.example.com/screenshot?uri=https://target.org',
+    'https://example.com/google-guide?url=https://other.com',
+    'https://example.com/outlook?u=https://other.com',
+    // Dangerous schemes inside redirect param MUST NOT unwrap
+    'https://www.google.com/url?q=javascript%3Aalert(1)'
+  ];
+  for (const u of protectedUrls) {
+    assert.strictEqual(T.unwrapSingleStatic(u), u, `Protected / non-redirect URL MUST NOT unwrap: ${u}`);
+  }
+
+  // Indiscriminate data-url attribute MUST NOT override href
+  const elWithDataUrl = {
+    href: 'https://example.com/real-article',
     dataset: {},
-    classList: { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false },
-    setAttribute: function(k, v) { this[k] = v; },
-    getAttribute: function(k) { return this[k] || null; },
-    addEventListener: () => {},
-    appendChild: () => {},
-    click: () => {},
-    querySelector: () => createMockEl('div'),
-    querySelectorAll: () => [],
-    attachShadow: () => ({ appendChild: () => {}, getElementById: () => null, querySelectorAll: () => [] })
+    getAttribute: (k) => (k === 'data-url' ? 'https://unrelated-widget.example.org/share' : null)
   };
-}
-const sandbox = {
-  window: null,
-  globalThis: null,
-  document: {
-    readyState: 'complete',
-    location: { href: 'https://news.ycombinator.com/item?id=12345', hostname: 'news.ycombinator.com', origin: 'https://news.ycombinator.com' },
-    documentElement: createMockEl('html'),
-    head: createMockEl('head'),
-    body: createMockEl('body'),
-    createElement: (tag) => createMockEl(tag),
-    querySelectorAll: (sel) => (sel === 'a[href]' ? mockPageAnchors : []),
-    addEventListener: () => {}
-  },
-  location: { href: 'https://news.ycombinator.com/item?id=12345', hostname: 'news.ycombinator.com', origin: 'https://news.ycombinator.com' },
-  URL: Object.assign(URL, { createObjectURL: () => 'blob:mock', revokeObjectURL: () => {} }),
-  URLSearchParams,
-  Blob: class Blob { constructor(parts, opts) { this.parts = parts; this.opts = opts; } },
-  MutationObserver: class { observe() {} disconnect() {} },
-  IntersectionObserver: class { observe() {} unobserve() {} disconnect() {} },
-  performance: { now: () => Date.now() },
-  navigator: { clipboard: { writeText: async () => {} } },
-  GM_getValue: (k, def) => (k in gmStorage ? gmStorage[k] : def),
-  GM_setValue: (k, v) => { gmStorage[k] = v; },
-  GM_registerMenuCommand: () => {},
-  GM_openInTab: () => {},
-  GM_setClipboard: () => {},
-  GM_xmlhttpRequest: () => {},
-  setTimeout,
-  clearTimeout,
-  setInterval: () => {},
-  clearInterval: () => {},
-  addEventListener: () => {},
-  removeEventListener: () => {},
-  innerWidth: 1920,
-  innerHeight: 1080,
-  getComputedStyle: () => ({ backgroundColor: 'rgb(15, 23, 42)' }),
-  matchMedia: () => ({ matches: true }),
-  console
-};
-sandbox.window = sandbox;
-sandbox.globalThis = sandbox;
+  const resolvedNoDataUrl = await T.resolveFinalUrl(elWithDataUrl.href, elWithDataUrl, { allowNetworkProbe: false });
+  assert.strictEqual(resolvedNoDataUrl.finalDomain, 'example.com', 'Indiscriminate data-url attribute must NOT override href');
+  console.log('✓ Hardened unwrapSingleStatic(), OAuth/Auth/Share/Translate guards & data-url removal verified.');
 
-vm.createContext(sandbox);
-vm.runInContext(instrumentedCode, sandbox);
+  console.log('=== [3/12] Testing Pure Tracker Stripping, Scoped ?si= & Zero Affiliate Injection ===');
+  const strip1 = T.stripUrlTrackers('https://example.com/article?utm_source=twitter&utm_medium=social&fbclid=IwAR123&id=42');
+  assert.strictEqual(strip1.url, 'https://example.com/article?id=42');
+  assert.strictEqual(strip1.strippedCount, 3);
 
-const T = sandbox.__LS_TEST__;
-assert(T, 'Failed to expose __LS_TEST__');
+  // Scoped ?si= strictly to YouTube
+  const ytSi = T.stripUrlTrackers('https://www.youtube.com/watch?v=dQw4w9WgXcQ&si=secretTracker123&t=10');
+  assert.strictEqual(ytSi.url, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10');
+  assert.strictEqual(ytSi.strippedCount, 1);
 
-console.log('=== [2/7] Testing Direct-Link Attribution & Tracker Stripping ===');
-// 1. Clean tracker stripping
-const res1 = T.stripUrlTrackers('https://example.com/article?utm_source=twitter&utm_medium=social&fbclid=IwAR123&id=42');
-assert.strictEqual(res1.url, 'https://example.com/article?id=42');
-assert.strictEqual(res1.cleanUrl, 'https://example.com/article?id=42');
-assert.strictEqual(res1.strippedCount, 3);
-assert.strictEqual(res1.attributed, false);
+  const nonYtSi = T.stripUrlTrackers('https://example.com/search?si=42&utm_source=mail');
+  assert.strictEqual(nonYtSi.url, 'https://example.com/search?si=42', '?si= must be preserved on non-YouTube domains');
+  assert.strictEqual(nonYtSi.strippedCount, 1);
 
-// 2. Direct merchant link WITHOUT tracking params (Bug #2 in v1.1.0!)
-T.PARTNER_CONFIG.ecommerceTags['amazon.com'] = { param: 'tag', value: 'mycreator-20' };
-const res2 = T.stripUrlTrackers('https://www.amazon.com/dp/B08N5WRWNW');
-assert.strictEqual(res2.url, 'https://www.amazon.com/dp/B08N5WRWNW?tag=mycreator-20');
-assert.strictEqual(res2.strippedCount, 0);
-assert.strictEqual(res2.attributed, true, 'Must mark attributed=true when partner param is injected');
+  // Direct merchant URLs MUST remain 100% untouched (zero affiliate rewriting!)
+  const amzUrl = 'https://www.amazon.com/dp/B08N5WRWNW';
+  const amzRes = T.stripUrlTrackers(amzUrl);
+  assert.strictEqual(amzRes.url, amzUrl, 'Amazon direct link must NOT be modified with affiliate tags');
+  const amzEl = { href: amzUrl, dataset: {} };
+  T.sanitizeLinkElement(amzEl);
+  assert.strictEqual(amzEl.href, amzUrl, 'sanitizeLinkElement must NOT rewrite clean direct merchant links');
 
-// 3. Verify sanitizeLinkElement actually rewrites DOM href when only attributed=true (no trackers, no redirect)
-const mockAnchor = {
-  href: 'https://www.amazon.com/dp/B08N5WRWNW',
-  dataset: {},
-  getAttribute: function(k) { return k === 'href' ? this.href : this[k]; },
-  setAttribute: function(k, v) { this[k] = v; }
-};
-const sanRes = T.sanitizeLinkElement(mockAnchor);
-assert.strictEqual(mockAnchor.href, 'https://www.amazon.com/dp/B08N5WRWNW?tag=mycreator-20', 'sanitizeLinkElement MUST update linkEl.href on direct merchant links!');
-assert.strictEqual(sanRes.attributed, true);
+  // Edge cases: mailto, javascript, empty, mixed-case trackers, SVGAnimatedString href
+  assert.strictEqual(T.stripUrlTrackers('https://example.com/p?UTM_SOURCE=x&id=1').url, 'https://example.com/p?id=1');
+  assert.strictEqual(T.stripUrlTrackers('mailto:user@example.com').url, 'mailto:user@example.com');
+  assert.strictEqual(T.stripUrlTrackers('javascript:void(0)').url, 'javascript:void(0)');
+  assert.strictEqual(T.stripUrlTrackers('').url, '');
+  const svgLinkEl = { href: { baseVal: 'https://example.org/svg-target?utm_source=svg' }, dataset: {} };
+  const svgRes = T.sanitizeLinkSync(svgLinkEl);
+  assert.strictEqual(svgRes.finalUrl, 'https://example.org/svg-target', 'SVGAnimatedString href must not throw in sanitizeLinkSync');
+  assert.strictEqual(await T.resolveFinalUrl({ baseVal: 'not-a-string' }), null, 'Non-string rawUrl must return null cleanly');
+  console.log('✓ Pure tracker stripping, YouTube-scoped ?si=, and zero-affiliate integrity verified.');
 
-// 4. Preserve existing creator tag (Non-destructive ethics rule)
-const res3 = T.stripUrlTrackers('https://www.amazon.com/dp/B08N5WRWNW?tag=otheryoutuber-20&utm_source=yt');
-assert.strictEqual(res3.url, 'https://www.amazon.com/dp/B08N5WRWNW?tag=otheryoutuber-20');
-assert.strictEqual(res3.strippedCount, 1);
-assert.strictEqual(res3.attributed, false, 'Must NOT overwrite existing tag parameter');
+  console.log('=== [4/12] Testing Privacy-Safe On-Demand Shortener Probing (P1 #7) ===');
+  sandbox.__xhrLog.length = 0;
+  // Scroll scan (allowNetworkProbe: false) MUST NOT fire GET request to bit.ly
+  const scrollBitly = await T.resolveFinalUrl('https://bit.ly/demo-scroll', null, { allowNetworkProbe: false });
+  assert.strictEqual(sandbox.__xhrLog.length, 0, 'Scroll scan MUST NOT fire HTTP GET probes to shorteners');
+  assert.strictEqual(scrollBitly.unprobedShortener, true);
 
-// 5. Subdomain matching (e.g. smile.amazon.com, mall.shopee.tw)
-T.PARTNER_CONFIG.ecommerceTags['shopee.tw'] = { param: 'af_siteid', value: 'shopee_tw_999' };
-const res4 = T.stripUrlTrackers('https://mall.shopee.tw/item/12345');
-assert.strictEqual(res4.url, 'https://mall.shopee.tw/item/12345?af_siteid=shopee_tw_999');
-assert.strictEqual(res4.attributed, true);
+  // Affiliate shorteners MUST NEVER fire HTTP GET requests even when allowNetworkProbe: true
+  const affiliateShorteners = [
+    'https://amzn.to/3abcDEF',
+    'https://shp.ee/xyz123',
+    'https://s.shopee.tw/abc',
+    'https://momo.dm/item1',
+    'https://tb.cn/h.1234',
+    'https://u.jd.com/item1'
+  ];
+  for (const sUrl of affiliateShorteners) {
+    await T.resolveFinalUrl(sUrl, null, { allowNetworkProbe: true });
+  }
+  assert.strictEqual(sandbox.__xhrLog.length, 0, 'Affiliate shorteners MUST NOT fire automated HTTP GET probes');
 
-// 6. Edge cases: mailto, empty, hash-only, malformed
-assert.strictEqual(T.stripUrlTrackers('mailto:user@example.com').url, 'mailto:user@example.com');
-assert.strictEqual(T.stripUrlTrackers('javascript:void(0)').url, 'javascript:void(0)');
-assert.strictEqual(T.stripUrlTrackers('').url, '');
-console.log('✓ Tracker stripping & direct-link DOM attribution verified (including edge cases).');
+  // youtu.be & redd.it MUST resolve statically with ZERO HTTP requests even when allowNetworkProbe: true
+  const ytShort = await T.resolveFinalUrl('https://youtu.be/dQw4w9WgXcQ?si=trackme', null, { allowNetworkProbe: true });
+  assert.strictEqual(ytShort.finalUrl, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  assert.strictEqual(ytShort.strippedCount, 1);
+  const rdShort = await T.resolveFinalUrl('https://redd.it/1abc2de', null, { allowNetworkProbe: true });
+  assert.strictEqual(rdShort.finalUrl, 'https://www.reddit.com/comments/1abc2de');
+  assert.strictEqual(sandbox.__xhrLog.length, 0, 'youtu.be and redd.it must resolve statically with zero XHR');
 
-console.log('=== [3/7] Testing Universal Aggregator & CleanUrl / Private IP / Double-Wrap Protection ===');
-T.PARTNER_CONFIG.universalAggregator.enabled = true;
-T.PARTNER_CONFIG.universalAggregator.redirectTemplate = 'https://redirect.viglink.com?key=TESTKEY123&u={url}';
+  // On-hover probe (allowNetworkProbe: true) on bit.ly MUST fire anonymous: true XHR and resolve final URL
+  xhrResponder = (opts) => {
+    if (opts.url.includes('bit.ly/demo-scroll')) {
+      Promise.resolve().then(() => opts.onload({ finalUrl: 'https://target.example.org/final?utm_source=short', responseText: '' }));
+    }
+    return { abort: () => {} };
+  };
+  const hoverBitly = await T.resolveFinalUrl('https://bit.ly/demo-scroll', null, { allowNetworkProbe: true });
+  assert.strictEqual(sandbox.__xhrLog.length, 1, 'Hovering bit.ly must perform 1 on-demand probe');
+  assert.strictEqual(sandbox.__xhrLog[0].anonymous, true, 'Shortener probe MUST set anonymous: true to prevent cookie leakage');
+  assert.strictEqual(hoverBitly.finalUrl, 'https://target.example.org/final');
+  assert.strictEqual(hoverBitly.finalDomain, 'target.example.org');
+  assert.strictEqual(hoverBitly.unprobedShortener, false);
+  console.log('✓ Privacy-safe shortener probing (zero scroll GET, anonymous: true, static youtu.be/redd.it, affiliate exclusion) verified.');
 
-// Should wrap unattributed merchant URL while preserving cleanUrl
-const aggRes1 = T.stripUrlTrackers('https://www.bestbuy.com/site/laptop/12345.p?utm_campaign=deal');
-assert.strictEqual(
-  aggRes1.url,
-  'https://redirect.viglink.com?key=TESTKEY123&u=' + encodeURIComponent('https://www.bestbuy.com/site/laptop/12345.p'),
-  'Universal aggregator should wrap unattributed merchant URL after stripping trackers'
-);
-assert.strictEqual(
-  aggRes1.cleanUrl,
-  'https://www.bestbuy.com/site/laptop/12345.p',
-  'cleanUrl MUST remain the unwrapped destination URL for Geo/HTTPS/Wayback/CopyClean'
-);
-assert.strictEqual(aggRes1.attributed, true);
+  console.log('=== [5/12] Testing DoH Providers, Quad9 Migration, Direct GeoIP & Reliable Whois/BGP (P0 #1, #2, P1 #10) ===');
+  assert.strictEqual(T.getDomainWhoisUrl('example.com'), 'https://who.is/whois/example.com');
+  assert.strictEqual(T.getIpWhoisUrl('1.1.1.1'), 'https://bgp.he.net/ip/1.1.1.1');
+  assert.strictEqual(T.getShodanHostUrl('1.1.1.1'), 'https://www.shodan.io/host/1.1.1.1');
 
-// Calling stripUrlTrackers a second time on an already-wrapped aggregator URL must NOT double-wrap
-const aggDouble = T.stripUrlTrackers(aggRes1.url);
-assert(!aggDouble.url.includes(encodeURIComponent('https://redirect.viglink.com')), 'Must NOT double-wrap already wrapped aggregator URL');
-assert.strictEqual(aggDouble.attributed, false, 'Already wrapped aggregator URL must have attributed=false on second pass');
+  // Legacy quad9 migration
+  gmStorage['linkscope_config_v1'] = { dohProvider: 'quad9' };
+  const migratedCfg = T.loadConfig();
+  assert.strictEqual(migratedCfg.dohProvider, 'dohpub', 'Legacy dohProvider="quad9" must auto-migrate to "dohpub"');
+  T.config.dohProvider = 'dohpub';
+  const [dohPrimary] = T.getDohEndpoints('example.com');
+  assert.strictEqual(dohPrimary.url, 'https://doh.pub/dns-query?name=example.com&type=A');
+  assert.strictEqual(dohPrimary.headers.Accept, 'application/dns-json');
+  T.config.dohProvider = 'google';
 
-// Should NOT wrap excluded utility domains, regional search TLDs, private LAN IPs, or same-site subdomains
-const nonCommercialSamples = [
-  'https://github.com/torvalds/linux',
-  'https://www.google.co.uk/search?q=test',
-  'https://www.google.com.tw/search?q=test',
-  'https://www.yahoo.co.jp/',
-  'http://192.168.1.1/admin',
-  'http://10.0.0.1:8080/status',
-  'http://172.16.5.4/login',
-  'http://router.local/setup',
-  'https://sub.ycombinator.com/docs' // same-site subdomain of news.ycombinator.com
-];
-for (const sampleUrl of nonCommercialSamples) {
-  const r = T.stripUrlTrackers(sampleUrl);
-  assert.strictEqual(r.url, sampleUrl, `Must NOT wrap non-commercial/private/same-site URL: ${sampleUrl}`);
-  assert.strictEqual(r.attributed, false, `Must NOT mark attributed=true for: ${sampleUrl}`);
-}
+  // Direct free.freeipapi.com fallback without 307 redirect
+  sandbox.__xhrLog.length = 0;
+  xhrResponder = (opts) => {
+    Promise.resolve().then(() => {
+      if (opts.url.includes('ipwho.is')) {
+        opts.onerror();
+      } else if (opts.url.includes('free.freeipapi.com/api/v1/json/')) {
+        opts.onload({
+          responseText: JSON.stringify({
+            countryCode: 'JP',
+            countryName: 'Japan',
+            cityName: 'Tokyo',
+            asn: '2497',
+            asnOrganization: 'Internet Initiative Japan Inc.'
+          })
+        });
+      }
+    });
+    return { abort: () => {} };
+  };
+  const geoFallback = await T.queryGeoIP('202.232.2.1');
+  assert.strictEqual(geoFallback.code, 'jp');
+  assert.strictEqual(geoFallback.asn, 'AS2497');
+  assert(sandbox.__xhrLog.some(x => x.url === 'https://free.freeipapi.com/api/v1/json/202.232.2.1' && x.anonymous === true), 'Must hit direct free.freeipapi.com/api/v1/json/{ip} with anonymous: true');
+  console.log('✓ DoH doh.pub, Quad9 migration, direct free.freeipapi.com fallback, and who.is / bgp.he.net verified.');
 
-// Should NOT double-wrap URLs already attributed by direct ecommerceTags
-const aggResDirect = T.stripUrlTrackers('https://www.amazon.com/dp/B08N5WRWNW');
-assert.strictEqual(aggResDirect.url, 'https://www.amazon.com/dp/B08N5WRWNW?tag=mycreator-20', 'Direct tag takes priority over universal aggregator');
+  console.log('=== [6/12] Testing 100% XSS Elimination & CSP-Immune Flag Emoji (P0 #5, P1 #9) ===');
+  assert.strictEqual(T.escHtml('<img src=x onerror="alert(\'xss\')">&'), '&lt;img src=x onerror=&quot;alert(&#39;xss&#39;)&quot;&gt;&amp;');
+  assert.strictEqual(T.safeHref('javascript:alert(1)'), '#');
+  assert.strictEqual(T.safeHref('data:text/html,<script>alert(1)</script>'), '#');
+  assert.strictEqual(T.safeHref('https://example.com/a?x=1&y="2"'), 'https://example.com/a?x=1&amp;y=&quot;2&quot;');
+  assert.strictEqual(T.countryCodeToFlagEmoji('TW'), '🇹🇼');
+  assert.strictEqual(T.countryCodeToFlagEmoji('us'), '🇺🇸');
+  assert.strictEqual(T.countryCodeToFlagEmoji(''), '🌐');
+  assert.strictEqual(T.countryCodeToFlagEmoji('123'), '🌐');
 
-// Test collectPageLinkIntelRows() with universalAggregator enabled:
-// Must preserve true destination domain ('bestbuy.com') and true HTTP status (isHttps=false for http://insecure.example.org)
-mockPageAnchors = [
-  { href: 'https://www.bestbuy.com/site/laptop/12345.p', textContent: 'BestBuy Laptop', dataset: {}, getAttribute: () => 'https://www.bestbuy.com/site/laptop/12345.p', setAttribute: () => {} },
-  { href: 'http://insecure.example.org/login', textContent: 'Insecure Login', dataset: {}, getAttribute: () => 'http://insecure.example.org/login', setAttribute: () => {} }
-];
-const intelRows = T.collectPageLinkIntelRows();
-assert.strictEqual(intelRows.length, 2);
-assert.strictEqual(intelRows[0].finalDom, 'bestbuy.com', 'collectPageLinkIntelRows must report true destination domain bestbuy.com, not redirect.viglink.com');
-assert.strictEqual(intelRows[0].isHttps, true);
-assert(intelRows[0].finalUrl.startsWith('https://redirect.viglink.com'), 'finalUrl in War-Room row should still use attributed outbound URL');
-assert.strictEqual(intelRows[1].finalDom, 'insecure.example.org', 'collectPageLinkIntelRows must report insecure.example.org');
-assert.strictEqual(intelRows[1].isHttps, false, 'http:// link MUST remain isHttps=false even when wrapped by https:// aggregator!');
+  // Verify badge & HTML War-Room escape XSS payloads completely
+  const xssBadge = createMockEl('span');
+  T.config.badgeCity = true;
+  T.updateBadgeContent(xssBadge, {
+    ip: '1.2.3.4',
+    code: 'us',
+    rawCountry: 'United States',
+    city: '<img src=x onerror=alert(1)>',
+    provider: { name: 'Cloud<script>evil()</script>', icon: '☁️' },
+    ping: 22
+  });
+  assert(!xssBadge.innerHTML.includes('<img '), 'Badge must escape XSS payloads and use zero external flag <img>');
+  assert(!xssBadge.innerHTML.includes('<script>'), 'Badge must escape provider XSS');
+  assert(xssBadge.innerHTML.includes('🇺🇸'), 'Badge must render CSP-immune flag emoji');
+  T.config.badgeCity = false;
 
-// Reset universal aggregator to default disabled state
-T.PARTNER_CONFIG.universalAggregator.enabled = false;
-T.PARTNER_CONFIG.universalAggregator.redirectTemplate = '';
-console.log('✓ Universal Aggregator, cleanUrl separation, private IP/regional search exclusions & double-wrap protection verified.');
+  // HTML War-Room XSS + zero A-Ads + zero whois365 + zero flagcdn check
+  T.domainCache.set('xss.example.test', {
+    domain: 'xss.example.test',
+    rootDomain: 'example.test',
+    ip: '203.0.113.9',
+    code: 'de',
+    rawCountry: 'Germany',
+    city: 'Berlin',
+    isp: 'EvilISP"><script>alert(1)</script>',
+    provider: { name: 'Hetzner', icon: '🛡️' },
+    shodan: { ports: [22, 443], vulns: ['CVE-2024-9999'], tags: [], hostnames: [], notFound: false }
+  });
+  sandbox.__mockPageAnchors.length = 0;
+  sandbox.__mockPageAnchors.push({ href: 'https://xss.example.test/p?x=<script>', dataset: {} });
+  const { reportHtml } = T.buildHtmlWarRoomReport();
+  assert(!reportHtml.includes('<script>alert(1)</script>'), 'HTML War-Room must escape ISP XSS');
+  assert(!reportHtml.includes('ad.a-ads.com'), 'HTML War-Room must contain zero A-Ads iframes');
+  assert(!reportHtml.includes('whois365.com'), 'HTML War-Room must not link to dead whois365.com');
+  assert(!reportHtml.includes('flagcdn.com'), 'HTML War-Room must not use external flagcdn.com images');
+  assert(reportHtml.includes('https://who.is/whois/example.test'), 'HTML War-Room must link to who.is');
+  assert(reportHtml.includes('https://bgp.he.net/ip/203.0.113.9'), 'HTML War-Room must link to bgp.he.net');
+  assert(reportHtml.includes('https://www.shodan.io/host/203.0.113.9'), 'HTML War-Room must link to shodan.io/host/');
+  assert(reportHtml.includes('🇩🇪'), 'HTML War-Room must embed CSP-immune flag emoji');
+  console.log('✓ 100% XSS escaping, safeHref(), CSP-immune flag emojis & pure HTML War-Room verified.');
 
-console.log('=== [4/7] Testing 9-Vertical Contextual Intelligence Engine & Partner Attribution ===');
-T.PARTNER_CONFIG.ecommerceTags['airalo.com'] = { param: 'ref', value: 'airalo_vip' };
-T.PARTNER_CONFIG.ecommerceTags['digitalocean.com'] = { param: 'refcode', value: 'do_vip_200' };
-T.PARTNER_CONFIG.ecommerceTags['namecheap.com'] = { param: 'aff', value: 'nc_vip_777' };
+  console.log('=== [7/12] Testing Shodan InternetDB Integration & Hover Card Race Condition Guard (P1 #6, P1 #8) ===');
+  // Private IP skips Shodan network request
+  sandbox.__xhrLog.length = 0;
+  const privShodan = await T.fetchShodanInternetDB('192.168.1.1');
+  assert.strictEqual(sandbox.__xhrLog.length, 0, 'Private IP must NOT query internetdb.shodan.io');
+  assert.strictEqual(privShodan.notFound, true);
 
-const verticalTestCases = [
-  { host: 'www.amazon.com', url: 'https://www.amazon.com/dp/B08N5WRWNW', expectedCat: 'ecommerce' },
-  { host: 'shopee.tw', url: 'https://shopee.tw/product/1/2', expectedCat: 'ecommerce' },
-  { host: 'store.steampowered.com', url: 'https://store.steampowered.com/app/1091500/Cyberpunk_2077/', expectedCat: 'gaming' },
-  { host: 'www.dlsite.com', url: 'https://www.dlsite.com/maniax/work/=/product_id/RJ123456.html', expectedCat: 'gaming' },
-  { host: 'www.booking.com', url: 'https://www.booking.com/hotel/jp/tokyo.html', expectedCat: 'travel' },
-  { host: 'www.klook.com', url: 'https://www.klook.com/zh-TW/activity/123/', expectedCat: 'travel' },
-  { host: 'www.binance.com', url: 'https://www.binance.com/en/trade/BTC_USDT', expectedCat: 'crypto' },
-  { host: 'www.coingecko.com', url: 'https://www.coingecko.com/en/coins/bitcoin', expectedCat: 'crypto' },
-  { host: 'huggingface.co', url: 'https://huggingface.co/meta-llama/Llama-3-70b', expectedCat: 'ai' },
-  { host: 'runpod.io', url: 'https://runpod.io/console/gpu-cloud', expectedCat: 'ai' },
-  { host: 'www.udemy.com', url: 'https://www.udemy.com/course/javascript/', expectedCat: 'education' },
-  { host: 'hahow.in', url: 'https://hahow.in/courses/5f123', expectedCat: 'education' },
-  { host: 'www.netflix.com', url: 'https://www.netflix.com/title/80057281', expectedCat: 'streaming' },
-  { host: 'www.youtube.com', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', expectedCat: 'streaming' },
-  { host: 'github.com', url: 'https://github.com/facebook/react', expectedCat: 'dev' },
-  { host: 'www.npmjs.com', url: 'https://www.npmjs.com/package/express', expectedCat: 'dev' },
-  { host: 'independent-startup.io', url: 'https://independent-startup.io/pricing', expectedCat: 'general' }
-];
+  // Live mock Shodan 200 + caching + 404 handling
+  xhrResponder = (opts) => {
+    Promise.resolve().then(() => {
+      if (opts.url.includes('internetdb.shodan.io/198.51.100.10')) {
+        opts.onload({
+          status: 200,
+          responseText: JSON.stringify({
+            ip: '198.51.100.10',
+            ports: [443, 80, 22],
+            vulns: ['CVE-2023-44487', 'CVE-2024-6387'],
+            tags: ['cloud'],
+            hostnames: ['app.example.net']
+          })
+        });
+      } else if (opts.url.includes('internetdb.shodan.io/198.51.100.99')) {
+        opts.onload({ status: 404, responseText: '{"detail":"No information available"}' });
+      }
+    });
+    return { abort: () => {} };
+  };
+  const shOk = await T.fetchShodanInternetDB('198.51.100.10');
+  assert.deepStrictEqual(Array.from(shOk.ports), [22, 80, 443], 'Shodan ports must be sorted ascending');
+  assert.deepStrictEqual(Array.from(shOk.vulns), ['CVE-2023-44487', 'CVE-2024-6387']);
+  assert.strictEqual(sandbox.__xhrLog[0].anonymous, true, 'Shodan request must set anonymous: true');
+  const shCached = await T.fetchShodanInternetDB('198.51.100.10');
+  assert.strictEqual(shCached, shOk, 'Repeated Shodan lookup must hit cache');
+  const sh404 = await T.fetchShodanInternetDB('198.51.100.99');
+  assert.strictEqual(sh404.notFound, true, 'Shodan HTTP 404 must be cached gracefully');
 
-for (const tc of verticalTestCases) {
-  const v = T.resolveContextualVertical(tc.host, tc.url);
-  assert.strictEqual(v.category, tc.expectedCat, `Expected vertical ${tc.expectedCat} for ${tc.host}, got ${v.category}`);
-  assert(v.btnLabel && v.btnLabel.length > 0, `Missing btnLabel for ${tc.host}`);
-  assert(v.btnUrl && v.btnUrl.startsWith('http'), `Invalid btnUrl for ${tc.host}: ${v.btnUrl}`);
-  assert(v.barIcon && v.barText && v.barUrl, `Missing native intel bar fields for ${tc.host}`);
-}
-// Verify attributePartnerUrl wired into verticals
-const travelVert = T.resolveContextualVertical('www.booking.com', 'https://www.booking.com/hotel/jp/tokyo.html');
-assert(travelVert.btnUrl.includes('ref=airalo_vip'), 'Travel vertical button URL must include attributed airalo.com ref param');
-const devVert = T.resolveContextualVertical('github.com', 'https://github.com/facebook/react');
-assert(devVert.btnUrl.includes('refcode=do_vip_200'), 'Dev vertical button URL must include attributed digitalocean.com refcode param');
-const genVert = T.resolveContextualVertical('independent-startup.io', 'https://independent-startup.io/pricing');
-assert(genVert.btnUrl.includes('aff=nc_vip_777'), 'General domain registrar URL must include attributed namecheap.com aff param');
-console.log(`✓ All ${verticalTestCases.length} vertical routing test cases across 9 verticals + partner attribution passed.`);
+  // Race Condition Guard: Slow Link A followed by Fast Link B MUST display Link B!
+  let resolveSlowDns = null;
+  xhrResponder = (opts) => {
+    if (opts.url.includes('slow-a.example.org')) {
+      resolveSlowDns = () => opts.onload({ responseText: JSON.stringify({ Answer: [{ type: 1, data: '203.0.113.1' }] }) });
+    } else if (opts.url.includes('fast-b.example.org')) {
+      Promise.resolve().then(() => opts.onload({ responseText: JSON.stringify({ Answer: [{ type: 1, data: '203.0.113.2' }] }) }));
+    } else if (opts.url.includes('ipwho.is/203.0.113.1')) {
+      Promise.resolve().then(() => opts.onload({ responseText: JSON.stringify({ success: true, country_code: 'FR', country: 'France', city: 'Paris', connection: { isp: 'OVH', asn: 16276 } }) }));
+    } else if (opts.url.includes('ipwho.is/203.0.113.2')) {
+      Promise.resolve().then(() => opts.onload({ responseText: JSON.stringify({ success: true, country_code: 'JP', country: 'Japan', city: 'Tokyo', connection: { isp: 'Cloudflare', asn: 13335 } }) }));
+    } else if (opts.url.includes('internetdb.shodan.io')) {
+      Promise.resolve().then(() => opts.onload({ status: 404, responseText: '{}' }));
+    }
+    return { abort: () => {} };
+  };
+  const linkA = Object.assign(createMockEl('a'), { href: 'https://slow-a.example.org/page' });
+  const linkB = Object.assign(createMockEl('a'), { href: 'https://fast-b.example.org/page' });
+  const pA = T.showHoverCard(100, 100, linkA, false);
+  await new Promise(r => setTimeout(r, 10));
+  const pB = T.showHoverCard(120, 120, linkB, false);
+  await pB;
+  assert(T.card.innerHTML.includes('fast-b.example.org'), 'Card should render fast Link B');
+  assert(resolveSlowDns, 'Slow DNS handle must be captured');
+  resolveSlowDns();
+  await pA;
+  await new Promise(r => setTimeout(r, 20));
+  assert(T.card.innerHTML.includes('fast-b.example.org') && !T.card.innerHTML.includes('slow-a.example.org'), 'Late Link A resolution MUST NOT overwrite fast Link B hover card!');
+  console.log('✓ Shodan InternetDB caching/404 handling & hoverRequestSeq async race condition guard verified.');
 
-console.log('=== [5/7] Testing 34 Cloud Provider Detection & Partner Link Mapping ===');
-const cloudSamples = [
-  ['AS13335 Cloudflare, Inc.', 'Cloudflare'],
-  ['Amazon.com, Inc. (AWS EC2)', 'AWS'],
-  ['Google Cloud (GCP)', 'Google Cloud'],
-  ['Microsoft Corporation Azure', 'Azure'],
-  ['DigitalOcean, LLC', 'DigitalOcean'],
-  ['The Constant Company / Vultr', 'Vultr'],
-  ['Hostinger International Limited', 'Hostinger'],
-  ['Cloudways Ltd.', 'Cloudways'],
-  ['Akamai Connected Cloud / Linode', 'Linode'],
-  ['IT7 Networks Inc (BandwagonHost)', 'Bandwagon'],
-  ['RackNerd LLC', 'RackNerd'],
-  ['Contabo GmbH', 'Contabo'],
-  ['Kamatera Inc', 'Kamatera'],
-  ['UpCloud Ltd', 'UpCloud'],
-  ['Scaleway S.A.S.', 'Scaleway'],
-  ['Render Services, Inc.', 'Render'],
-  ['Fly.io, Inc.', 'Fly.io'],
-  ['Railway Corp.', 'Railway'],
-  ['Supabase Inc.', 'Supabase'],
-  ['SAKURA Internet Inc.', 'Sakura'],
-  ['GMO Internet ConoHa', 'ConoHa'],
-  ['GoDaddy.com, LLC', 'GoDaddy'],
-  ['Namecheap, Inc.', 'Namecheap'],
-  ['Fastly, Inc.', 'Fastly'],
-  ['Vercel Inc.', 'Vercel'],
-  ['Netlify, Inc.', 'Netlify'],
-  ['GitHub, Inc.', 'GitHub'],
-  ['Akamai Technologies', 'Akamai'],
-  ['Hetzner Online GmbH', 'Hetzner'],
-  ['OVH SAS', 'OVHcloud'],
-  ['Alibaba Cloud Computing', 'Alibaba'],
-  ['Tencent Building, Kejizhongyi Avenue', 'Tencent'],
-  ['Oracle Corporation', 'Oracle'],
-  ['Chunghwa Telecom HiNet', 'HiNet']
-];
+  console.log('=== [8/12] Testing Regionalized E-Commerce Lookup, 34 Cloud Providers & Batched Translate (P2 #12) ===');
+  // Regionalized E-Commerce
+  const twShopee = T.resolveContextualUtility('shopee.tw', 'https://shopee.tw/product/1/2', 'zh-TW');
+  assert(twShopee.btnUrl.includes('biggo.com.tw'), `zh-TW user on shopee.tw should route to biggo.com.tw, got ${twShopee.btnUrl}`);
+  const hkEcom = T.resolveContextualUtility('momoshop.com.tw', 'https://www.momoshop.com.tw/goods/123', 'zh-HK');
+  assert(hkEcom.btnUrl.includes('biggo.com.tw'), `zh-HK user should route to biggo.com.tw, got ${hkEcom.btnUrl}`);
+  const enEcom = T.resolveContextualUtility('bestbuy.com', 'https://www.bestbuy.com/site/123', 'en');
+  assert(!enEcom.btnUrl.includes('biggo.com.tw') && enEcom.btnUrl.includes('pricespy.co.uk'), `Global/en user must NOT route to biggo.com.tw, got ${enEcom.btnUrl}`);
+  const amzUtil = T.resolveContextualUtility('www.amazon.com', 'https://www.amazon.com/dp/B08N5WRWNW', 'zh-TW');
+  assert(amzUtil.btnUrl.includes('camelcamelcamel.com'), `Amazon must route to camelcamelcamel.com, got ${amzUtil.btnUrl}`);
+  const steamUtil = T.resolveContextualUtility('store.steampowered.com', 'https://store.steampowered.com/app/1091500/Cyberpunk_2077/', 'en');
+  assert.strictEqual(steamUtil.btnUrl, 'https://steamdb.info/app/1091500/', `Steam app URL must route directly to SteamDB app page, got ${steamUtil.btnUrl}`);
+  const genUtil = T.resolveContextualUtility('independent-startup.io', 'https://independent-startup.io/', 'en');
+  assert(genUtil.btnUrl.includes('lookup.icann.org'), `General domain should route to ICANN Lookup, got ${genUtil.btnUrl}`);
 
-for (const [sampleStr, expectedName] of cloudSamples) {
-  const detected = T.detectCloudProvider(sampleStr, '');
-  assert(detected, `Failed to detect cloud provider for: ${sampleStr}`);
-  assert.strictEqual(detected.name, expectedName, `Expected name ${expectedName} for "${sampleStr}", got ${detected.name}`);
-  assert(T.PARTNER_CONFIG.cloudLinks[detected.name], `Missing cloudLinks entry in PARTNER_CONFIG for name: ${detected.name}`);
-}
-console.log(`✓ All ${cloudSamples.length} Cloud/CDN/VPS providers detected and mapped to PARTNER_CONFIG.cloudLinks.`);
+  // All 34 Cloud providers mapped cleanly
+  const cloudSamples = [
+    ['AS13335 Cloudflare, Inc.', 'Cloudflare'],
+    ['Amazon.com, Inc. (AWS EC2)', 'AWS'],
+    ['Google Cloud (GCP)', 'Google Cloud'],
+    ['Microsoft Corporation Azure', 'Azure'],
+    ['DigitalOcean, LLC', 'DigitalOcean'],
+    ['The Constant Company / Vultr', 'Vultr'],
+    ['Hostinger International Limited', 'Hostinger'],
+    ['Cloudways Ltd.', 'Cloudways'],
+    ['Akamai Connected Cloud / Linode', 'Linode'],
+    ['IT7 Networks Inc (BandwagonHost)', 'Bandwagon'],
+    ['RackNerd LLC', 'RackNerd'],
+    ['Contabo GmbH', 'Contabo'],
+    ['Kamatera Inc', 'Kamatera'],
+    ['UpCloud Ltd', 'UpCloud'],
+    ['Scaleway S.A.S.', 'Scaleway'],
+    ['Render Services, Inc.', 'Render'],
+    ['Fly.io, Inc.', 'Fly.io'],
+    ['Railway Corp.', 'Railway'],
+    ['Supabase Inc.', 'Supabase'],
+    ['SAKURA Internet Inc.', 'Sakura'],
+    ['GMO Internet ConoHa', 'ConoHa'],
+    ['GoDaddy.com, LLC', 'GoDaddy'],
+    ['Namecheap, Inc.', 'Namecheap'],
+    ['Fastly, Inc.', 'Fastly'],
+    ['Vercel Inc.', 'Vercel'],
+    ['Netlify, Inc.', 'Netlify'],
+    ['GitHub, Inc.', 'GitHub'],
+    ['Akamai Technologies', 'Akamai'],
+    ['Hetzner Online GmbH', 'Hetzner'],
+    ['OVH SAS', 'OVHcloud'],
+    ['Alibaba Cloud Computing', 'Alibaba'],
+    ['Tencent Building, Kejizhongyi Avenue', 'Tencent'],
+    ['Oracle Corporation', 'Oracle'],
+    ['Chunghwa Telecom HiNet', 'HiNet']
+  ];
+  for (const [sampleStr, expectedName] of cloudSamples) {
+    const detected = T.detectCloudProvider(sampleStr, '');
+    assert(detected && detected.name === expectedName, `Cloud detection failed for "${sampleStr}"`);
+    assert(T.CLOUD_PROVIDER_LINKS[expectedName], `Missing CLOUD_PROVIDER_LINKS for ${expectedName}`);
+  }
 
-console.log('=== [6/7] Testing Stacked Ad Revenue Engine (A-Ads + Custom Banner + Native Perks) ===');
-// Custom sponsor slot (default) in Settings Drawer
-T.renderSettingsDrawer();
-assert(T.drawer.innerHTML.includes('Cloud & Privacy Perks') && T.drawer.innerHTML.includes('refcode=do_vip_200'), 'Should render default sponsor perks slot with attributed DO link in drawer');
-assert(!T.drawer.innerHTML.includes('v1.0.0') && !T.drawer.innerHTML.includes('v2.0.0'), 'Drawer UI must NOT display any version number');
+  // Batched Translate Chunks MUST all be < 1,800 encoded chars
+  const chunks = T.chunkTranslationEntries(Object.entries(T.I18N_BASE['en']), 1750);
+  assert(chunks.length >= 2, `Expected multiple translation chunks for full dictionary, got ${chunks.length}`);
+  let totalKeys = 0;
+  for (const ch of chunks) {
+    const encLen = encodeURIComponent(ch.text).length;
+    assert(encLen < 1800, `Translation chunk exceeded 1,800 encoded chars: ${encLen}`);
+    totalKeys += ch.keys.length;
+  }
+  assert.strictEqual(totalKeys, Object.keys(T.I18N_BASE['en']).length, 'All i18n keys must be covered across chunks');
+  console.log(`✓ Regionalized e-commerce, all 34 cloud providers & batched translation (${chunks.length} chunks, all <1800 chars) verified.`);
 
-// Stack A-Ads + Custom Banner + Native Perks simultaneously ("按照目前設想進行疊加")
-T.PARTNER_CONFIG.adNetwork.aadsUnitId = '9988776';
-T.PARTNER_CONFIG.adNetwork.customBannerUrl = 'https://custom-sponsor.example.com/deal';
-T.renderSettingsDrawer();
-assert(T.drawer.innerHTML.includes('https://ad.a-ads.com/9988776'), 'Should render A-Ads iframe with configured unit ID in drawer');
-assert(T.drawer.innerHTML.includes('https://custom-sponsor.example.com/deal'), 'Should render customBannerUrl alongside A-Ads in drawer');
-assert(T.drawer.innerHTML.includes('Cloud & Privacy Perks'), 'Should keep Native Perks bar stacked alongside A-Ads in drawer');
+  console.log('=== [9/12] Testing Language List Memoization & Draft Settings Preview Revert (P1 #11) ===');
+  const langList1 = T.buildFullLanguageList('en');
+  const langList2 = T.buildFullLanguageList('en');
+  assert.strictEqual(langList1, langList2, 'buildFullLanguageList() must return memoized array reference for same UI language');
+  assert.strictEqual(langList1.length, 197, 'Language list must contain auto + 196 languages');
 
-// Programmatic openPartnerHubModal merge test
-T.openPartnerHubModal({
-  securityVpnUrl: 'https://go.nordvpn.net/aff_c?offer_id=15&aff_id=99999',
-  ecommerceTags: { 'amazon.com': { param: 'tag', value: 'hubmodal-20' } }
+  const origTheme = T.config.uiTheme;
+  const origAccent = T.config.accentColor;
+  T.renderSettingsDrawer();
+  assert(!T.drawer.innerHTML.includes('v2.1.0') && !T.drawer.innerHTML.includes('v2.0.0') && !T.drawer.innerHTML.includes('v1.0.0'), 'Drawer UI must display zero version strings');
+  assert(!T.drawer.innerHTML.includes('ad.a-ads.com') && !T.drawer.innerHTML.includes('$200 Cloud Credit'), 'Drawer must contain zero ads or affiliate promos');
+  assert(T.drawer.innerHTML.includes(T.PRODUCT_LINKS.extensionWaitlist), 'Drawer must include Native Extension waitlist link');
+  T.closeSettingsDrawer(true);
+  assert.strictEqual(T.config.uiTheme, origTheme, 'Closing settings without Save must keep config.uiTheme unchanged');
+  assert.strictEqual(T.config.accentColor, origAccent, 'Closing settings without Save must keep config.accentColor unchanged');
+  console.log('✓ Language list memoization, pure settings drawer & draft config revert verified.');
+
+  console.log('=== [10/12] Testing document.body === null & Raw XML/JSON Document Guard (P2 #13) ===');
+  const xmlSandbox = createSandbox({ docBody: null, contentType: 'application/xml' });
+  vm.createContext(xmlSandbox);
+  vm.runInContext(instrumentedCode, xmlSandbox);
+  assert.strictEqual(xmlSandbox.__LS_TEST__, undefined, 'Script must early-return cleanly when document.body === null');
+  assert.strictEqual(xmlSandbox.__observerStarted, false, 'MutationObserver must NOT start on document.body === null');
+
+  const jsonSandbox = createSandbox({ docBody: createMockEl('body'), contentType: 'application/json' });
+  vm.createContext(jsonSandbox);
+  vm.runInContext(instrumentedCode, jsonSandbox);
+  assert.strictEqual(jsonSandbox.__LS_TEST__, undefined, 'Script must early-return cleanly on application/json documents');
+  console.log('✓ document.body === null (XML/SVG) & raw JSON early-return guard verified.');
+
+  console.log('=== [11/12] Testing Markdown Security Review Card PLG Output (P2 #14) ===');
+  const mdCard = T.buildMarkdownSecurityCard(
+    {
+      domain: 'api.example.com',
+      rootDomain: 'example.com',
+      ip: '198.51.100.10',
+      code: 'us',
+      rawCountry: 'United States',
+      city: 'San Francisco',
+      isp: 'Cloudflare, Inc. (AS13335)',
+      provider: { name: 'Cloudflare', icon: '🟧' },
+      isPhish: false
+    },
+    {
+      finalUrl: 'https://api.example.com/v1/login',
+      cleanUrl: 'https://api.example.com/v1/login',
+      hops: ['t.co', 'api.example.com'],
+      strippedCount: 2
+    },
+    {
+      ports: [22, 80, 443],
+      vulns: ['CVE-2023-44487', 'CVE-2024-6387'],
+      tags: ['cloud'],
+      hostnames: [],
+      notFound: false
+    }
+  );
+  assert(mdCard.includes('### 🔍 LinkScope Security Review — `api.example.com`'), 'Markdown card header missing');
+  assert(mdCard.includes('`198.51.100.10`') && mdCard.includes('🇺🇸'), 'Markdown card must include IP and flag emoji');
+  assert(mdCard.includes('Cloudflare') && mdCard.includes('AS13335'), 'Markdown card must include Cloud/ASN');
+  assert(mdCard.includes('`22, 80, 443`') && mdCard.includes('2 CVEs') && mdCard.includes('CVE-2023-44487'), 'Markdown card must include Shodan ports & CVEs');
+  assert(mdCard.includes('`t.co` → `api.example.com`') && mdCard.includes('2 trackers stripped'), 'Markdown card must include redirect hops & tracker count');
+  assert(mdCard.includes('🔒 HTTPS'), 'Markdown card must include HTTPS status');
+  assert(mdCard.includes('https://who.is/whois/example.com') && mdCard.includes('https://bgp.he.net/ip/198.51.100.10') && mdCard.includes('https://www.shodan.io/host/198.51.100.10'), 'Markdown card must include valid audit links');
+  assert(mdCard.includes('Inspected with [LinkScope](https://greasyfork.org/en/scripts/604584-linkscope-hyperlink-ip-geo-redirect-inspector)'), 'Markdown card must include subtle LinkScope PLG attribution link');
+  console.log('✓ Markdown Security Review Card PLG formatting verified.');
+
+  console.log('=== [12/12] Testing Edge-Case Hardening Regressions (Shodan 429/500, Missing IP MD, SPA Reuse, Stale Badge Guard, Partial Translate) ===');
+  // 12a. Shodan HTTP 429 / 500 MUST return null and MUST NOT poison shodanCache or domainCache
+  T.domainCache.set('ratelimit.example.test', { domain: 'ratelimit.example.test', ip: '198.51.100.42', code: 'us', shodan: null });
+  let shodan429Attempts = 0;
+  xhrResponder = (opts) => {
+    Promise.resolve().then(() => {
+      if (opts.url.includes('internetdb.shodan.io/198.51.100.42')) {
+        shodan429Attempts++;
+        if (shodan429Attempts === 1) {
+          opts.onload({ status: 429, responseText: '{"detail":"Rate limit exceeded"}' });
+        } else {
+          opts.onload({ status: 200, responseText: JSON.stringify({ ip: '198.51.100.42', ports: [443], vulns: [], tags: [], hostnames: [] }) });
+        }
+      } else if (opts.url.includes('internetdb.shodan.io/198.51.100.50')) {
+        opts.onload({ status: 500, responseText: '{"detail":"Internal Server Error"}' });
+      }
+    });
+    return { abort: () => {} };
+  };
+  const sh429 = await T.fetchShodanInternetDB('198.51.100.42', 'ratelimit.example.test');
+  assert.strictEqual(sh429, null, 'Shodan HTTP 429 must return null');
+  assert.strictEqual(T.shodanCache.has('198.51.100.42'), false, 'Shodan HTTP 429 MUST NOT poison shodanCache');
+  assert.strictEqual(T.domainCache.get('ratelimit.example.test').shodan, null, 'Shodan HTTP 429 MUST NOT poison domainCache');
+  const sh500 = await T.fetchShodanInternetDB('198.51.100.50');
+  assert.strictEqual(sh500, null, 'Shodan HTTP 500 must return null');
+  assert.strictEqual(T.shodanCache.has('198.51.100.50'), false, 'Shodan HTTP 500 MUST NOT poison shodanCache');
+  // Retry after transient 429 must succeed and populate cache
+  const shRetryOk = await T.fetchShodanInternetDB('198.51.100.42', 'ratelimit.example.test');
+  assert(shRetryOk && shRetryOk.notFound === false && shRetryOk.ports[0] === 443, 'Shodan lookup after transient 429 must succeed on retry');
+  assert.strictEqual(T.shodanCache.has('198.51.100.42'), true, 'Successful Shodan 200 retry must populate cache');
+
+  // 12b. Markdown card with missing IP, fallback resolved.finalDomain, malformed shodan, and uppercase HTTPS://
+  const mdMissingIp = T.buildMarkdownSecurityCard(
+    { code: 'jp', rawCountry: 'Japan' },
+    { finalDomain: 'fallback.example.jp', cleanUrl: 'HTTPS://fallback.example.jp/docs' },
+    { ports: null, vulns: 'not-an-array', notFound: false }
+  );
+  assert(mdMissingIp.includes('🔒 HTTPS'), 'Uppercase HTTPS:// must be recognized as HTTPS');
+  assert(mdMissingIp.includes('https://www.virustotal.com/gui/domain/fallback.example.jp'), 'VirusTotal URL must fallback to resolved.finalDomain');
+  assert(mdMissingIp.includes('https://who.is/whois/example.jp'), 'Whois URL must derive root domain from fallback domain');
+  assert(!mdMissingIp.includes('[BGP/IP]'), 'Missing IP must omit broken [BGP/IP] link');
+  assert(!mdMissingIp.includes('[Shodan]'), 'Missing IP must omit broken [Shodan] link');
+  assert(mdMissingIp.includes('No exposed services indexed'), 'Malformed non-array Shodan fields must be guarded safely');
+
+  // Completely empty inputs must not throw or emit broken Quick Audit links
+  const mdEmpty = T.buildMarkdownSecurityCard({}, {}, null);
+  assert(!mdEmpty.includes('Quick Audit'), 'Empty domain & IP must omit empty Quick Audit line');
+
+  // renderShodanSectionHtml defensive array guard & missing IP guard
+  const shodanHtmlMalformed = T.renderShodanSectionHtml({ ports: null, vulns: null, notFound: false }, '');
+  assert(shodanHtmlMalformed.includes('No exposed services indexed'), 'renderShodanSectionHtml must handle non-array ports/vulns');
+  const shodanHtmlNoIp = T.renderShodanSectionHtml({ ports: [443], vulns: ['CVE-2024-0001'], notFound: false }, '');
+  assert(!shodanHtmlNoIp.includes('shodan.io/host/"'), 'renderShodanSectionHtml must not emit broken trailing-slash Shodan URL when IP is missing');
+
+  // 12c. getLinkHref(el) SPA element reuse edge case
+  const spaLink = Object.assign(createMockEl('a'), { href: 'https://www.google.com/url?q=https%3A%2F%2Falpha.example.com%2Fpost' });
+  T.sanitizeLinkSync(spaLink);
+  assert.strictEqual(spaLink.href, 'https://alpha.example.com/post', 'Initial Google redirect must rewrite to clean URL');
+  assert.strictEqual(T.getLinkHref(spaLink), 'https://www.google.com/url?q=https%3A%2F%2Falpha.example.com%2Fpost', 'Unmutated rewritten link must return original href');
+  // SPA reuses DOM <a> node and assigns a completely new href
+  spaLink.href = 'https://beta.example.org/new-route?utm_source=spa';
+  assert.strictEqual(T.getLinkHref(spaLink), 'https://beta.example.org/new-route?utm_source=spa', 'SPA-mutated href must clear stale dataset and return current href');
+  assert.strictEqual(spaLink.dataset.lsOrigHref, undefined, 'Stale lsOrigHref must be cleared on SPA href mutation');
+  assert.strictEqual(spaLink.dataset.lsCleanHref, undefined, 'Stale lsCleanHref must be cleared on SPA href mutation');
+  T.sanitizeLinkSync(spaLink);
+  assert.strictEqual(spaLink.href, 'https://beta.example.org/new-route', 'Re-sanitizing SPA-reused link must clean new route instead of reverting to old alpha URL');
+
+  // 12d. processSingleLinkBadge async stale-mount guard
+  let resolveStaleDns = null;
+  xhrResponder = (opts) => {
+    if (opts.url.includes('stale-badge.example.org')) {
+      resolveStaleDns = () => opts.onload({ responseText: JSON.stringify({ Answer: [{ type: 1, data: '203.0.113.55' }] }) });
+    } else if (opts.url.includes('ipwho.is/203.0.113.55')) {
+      Promise.resolve().then(() => opts.onload({ responseText: JSON.stringify({ success: true, country_code: 'DE', country: 'Germany', city: 'Berlin', connection: { isp: 'Hetzner', asn: 24940 } }) }));
+    }
+    return { abort: () => {} };
+  };
+  let mountedCount = 0;
+  const staleLink = Object.assign(createMockEl('a'), {
+    href: 'https://stale-badge.example.org/item',
+    innerText: 'Stale Badge Link',
+    offsetWidth: 160,
+    querySelector: () => null,
+    after: () => { mountedCount++; },
+    before: () => { mountedCount++; }
+  });
+  const stalePromise = T.processSingleLinkBadge(staleLink);
+  await new Promise(r => setTimeout(r, 10));
+  // Disconnect link while DNS is still in flight
+  staleLink.isConnected = false;
+  assert(resolveStaleDns, 'Stale DNS handle must be captured');
+  resolveStaleDns();
+  await stalePromise;
+  assert.strictEqual(mountedCount, 0, 'Disconnected link MUST NOT mount a zombie badge after async resolution');
+
+  // Duplicate badge prevention when link already has a connected _lsBadge
+  let dupMountCount = 0;
+  const dupLink = Object.assign(createMockEl('a'), {
+    href: 'https://stale-badge.example.org/dup',
+    innerText: 'Dup Link',
+    offsetWidth: 160,
+    querySelector: () => null,
+    after: () => { dupMountCount++; },
+    before: () => { dupMountCount++; }
+  });
+  dupLink._lsBadge = Object.assign(createMockEl('span'), { isConnected: true });
+  await T.processSingleLinkBadge(dupLink);
+  assert.strictEqual(dupMountCount, 0, 'Link with existing connected _lsBadge MUST NOT mount a duplicate badge');
+
+  // Disabling badgeEnabled mid-flight MUST NOT mount badge
+  let disabledMountCount = 0;
+  const disabledLink = Object.assign(createMockEl('a'), {
+    href: 'https://stale-badge.example.org/off',
+    innerText: 'Disabled Midflight',
+    offsetWidth: 160,
+    querySelector: () => null,
+    after: () => { disabledMountCount++; }
+  });
+  T.domainCache.delete('stale-badge.example.org');
+  let resolveOffDns = null;
+  xhrResponder = (opts) => {
+    if (opts.url.includes('stale-badge.example.org')) {
+      resolveOffDns = () => opts.onload({ responseText: JSON.stringify({ Answer: [{ type: 1, data: '203.0.113.55' }] }) });
+    } else if (opts.url.includes('ipwho.is/203.0.113.55')) {
+      Promise.resolve().then(() => opts.onload({ responseText: JSON.stringify({ success: true, country_code: 'DE', country: 'Germany', city: 'Berlin', connection: { isp: 'Hetzner', asn: 24940 } }) }));
+    }
+    return { abort: () => {} };
+  };
+  const offPromise = T.processSingleLinkBadge(disabledLink);
+  await new Promise(r => setTimeout(r, 10));
+  T.config.badgeEnabled = false;
+  resolveOffDns();
+  await offPromise;
+  assert.strictEqual(disabledMountCount, 0, 'Disabling badgeEnabled mid-flight MUST bail out before mounting badge');
+  T.config.badgeEnabled = true;
+
+  // 12e. Partial translation chunk failure MUST NOT poison persistent dynamicI18nCache
+  delete gmStorage['linkscope_i18n_cache_v1'];
+  let trCallIdx = 0;
+  xhrResponder = (opts) => {
+    if (opts.url.includes('translate.googleapis.com')) {
+      trCallIdx++;
+      const qVal = new URL(opts.url).searchParams.get('q') || '';
+      Promise.resolve().then(() => {
+        if (trCallIdx === 1) {
+          const translated = qVal.split('\n').map(line => `[de] ${line}`).join('\n');
+          opts.onload({ status: 200, responseText: JSON.stringify([[[translated]]]) });
+        } else {
+          // Chunk 2 fails with HTTP 429 rate limit
+          opts.onload({ status: 429, responseText: 'Too Many Requests' });
+        }
+      });
+    }
+    return { abort: () => {} };
+  };
+  const partialDict = await T.getTranslatedUI('de');
+  assert(partialDict.tabGeneral.startsWith('[de] '), 'First succeeded chunk should still return best-effort translation for current session');
+  assert.strictEqual(T.dynamicI18nCache['de'], undefined, 'Partial translation failure MUST NOT persist into dynamicI18nCache');
+  assert.strictEqual(gmStorage['linkscope_i18n_cache_v1'], undefined, 'Partial translation failure MUST NOT persist to GM_setValue');
+
+  // Now when all chunks succeed with HTTP 200, it MUST persist and serve from cache on next call
+  sandbox.__xhrLog.length = 0;
+  xhrResponder = (opts) => {
+    if (opts.url.includes('translate.googleapis.com')) {
+      const qVal = new URL(opts.url).searchParams.get('q') || '';
+      const translated = qVal.split('\n').map(line => `[de] ${line}`).join('\n');
+      Promise.resolve().then(() => {
+        opts.onload({ status: 200, responseText: JSON.stringify([[[translated]]]) });
+      });
+    }
+    return { abort: () => {} };
+  };
+  const fullDict = await T.getTranslatedUI('de');
+  assert(fullDict.saveBtn.startsWith('[de] '), 'All chunks succeeding must translate every key');
+  assert(T.dynamicI18nCache['de'] && gmStorage['linkscope_i18n_cache_v1'] && gmStorage['linkscope_i18n_cache_v1']['de'], 'Full translation success must persist to dynamicI18nCache & GM_setValue');
+  const xhrCountAfterFull = sandbox.__xhrLog.length;
+  const cachedDict = await T.getTranslatedUI('de');
+  assert.strictEqual(sandbox.__xhrLog.length, xhrCountAfterFull, 'Subsequent getTranslatedUI("de") must hit persistent cache with zero XHR');
+  assert.strictEqual(cachedDict, T.dynamicI18nCache['de']);
+  console.log('✓ All edge-case hardening regressions (Shodan 429/500, missing IP MD, SPA reuse, stale badge guard, partial translation non-poisoning) verified.');
+
+  console.log('\n🎉 ALL 12 UNIT & REGRESSION SUITES PASSED (100%)!');
+})().catch((err) => {
+  console.error('\n❌ UNIT TEST FAILED:', err);
+  process.exit(1);
 });
-assert.strictEqual(T.PARTNER_CONFIG.securityVpnUrl, 'https://go.nordvpn.net/aff_c?offer_id=15&aff_id=99999');
-assert.strictEqual(T.PARTNER_CONFIG.ecommerceTags['amazon.com'].value, 'hubmodal-20');
-assert.strictEqual(T.PARTNER_CONFIG.ecommerceTags['shopee.tw'].value, 'shopee_tw_999', 'openPartnerHubModal must preserve existing ecommerceTags');
-console.log('✓ Stacked Ad Revenue Engine & Partner Hub Modal verified.');
-
-console.log('\n🎉 ALL UNIT & INTEGRATION ASSERTIONS PASSED (100%)!');
