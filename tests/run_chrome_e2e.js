@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { pathToFileURL } = require('url');
 const { execFileSync } = require('child_process');
 const assert = require('assert');
 
@@ -33,17 +34,23 @@ const htmlContent = `<!DOCTYPE html>
 <html lang="zh-TW">
 <head>
   <meta charset="utf-8" />
-  <title>LinkScope v2.1.0 E2E Chromium Harness</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'none';" />
+  <base href="https://base-test.example.org/nested/" />
+  <title>LinkScope v2.1.1 E2E Chromium Harness</title>
+  <style>
+    /* Aggressive host-page SVG reset to prove .ls-flag-svg !important isolation */
+    svg { width: 300px; height: 300px; max-width: none; overflow: visible; }
+  </style>
 </head>
 <body style="background:#0f172a; color:#f8fafc; padding:40px;">
-  <h1>LinkScope v2.1.0 Chromium E2E Verification</h1>
+  <h1>LinkScope v2.1.1 Chromium E2E Verification</h1>
   <div id="links-container">
     <p><a id="lnk-amazon" href="https://www.amazon.com/dp/B08N5WRWNW"><span id="lnk-amazon-inner">Amazon Echo Dot</span></a></p>
     <p><a id="lnk-google-redir" href="https://www.google.com/url?q=https%3A%2F%2Fshopee.tw%2Fitem%2F999%3Futm_source%3Dfb%26fbclid%3DIwAR999">Google Redirect to Shopee</a></p>
     <p><a id="lnk-oauth" href="https://github.com/login/oauth/authorize?client_id=abc123&redirect_url=https%3A%2F%2Fapp.example.com%2Fcb">GitHub OAuth Flow</a></p>
     <p><a id="lnk-yt-si" href="https://youtu.be/dQw4w9WgXcQ?t=12&si=ytTracker99">YouTube Short Link</a></p>
     <p><a id="lnk-non-yt-si" href="https://docs.example.org/search?si=page2&utm_campaign=test">Non-YT SI Param</a></p>
-    <p><a id="lnk-heading" href="https://cloudflare.com/"><h3 id="lnk-heading-h3" style="overflow:hidden; -webkit-line-clamp:2;">Cloudflare Heading Link</h3></a></p>
+    <div><a id="lnk-heading" href="https://cloudflare.com/"><h3 id="lnk-heading-h3" style="overflow:hidden; -webkit-line-clamp:2;">Cloudflare Heading Link</h3></a></div>
     <p><a id="lnk-phish" href="https://xn--pple-43d.com/id">Suspicious Punycode Domain</a></p>
     <p><a id="lnk-xss" href="https://xss-host.example.net/test">XSS Payload Host</a></p>
     <p><a id="lnk-slow" href="https://slow-race.example.net/a">Slow Race Link</a></p>
@@ -55,6 +62,10 @@ const htmlContent = `<!DOCTYPE html>
   <script>
     const __gmStore = { 'linkscope_config_v1': { lang: 'zh-TW' } };
     const __clipboard = [];
+    const __cspViolations = [];
+    document.addEventListener('securitypolicyviolation', (ev) => {
+      __cspViolations.push({ directive: ev.violatedDirective, uri: ev.blockedURI });
+    });
     window.__LS_XSS_FIRED = false;
     window.__LS_SLOW_RESOLVER = null;
     window.__LS_SHORT_RESOLVER = null;
@@ -175,6 +186,8 @@ const htmlContent = `<!DOCTYPE html>
 
         const shopeeCardHtml = E.card.innerHTML;
         const shodanRowText = (E.card.querySelector('#ls-shodan-row') || {}).textContent || '';
+        const cardFlagSvgEl = E.card.querySelector('svg.ls-flag-svg.ls-flag-lg');
+        const cardFlagRect = cardFlagSvgEl ? cardFlagSvgEl.getBoundingClientRect() : { width: 0, height: 0 };
 
         // Click Copy Markdown Security Review Card button
         const copyMdBtn = E.card.querySelector('#ls-copy-md');
@@ -205,10 +218,19 @@ const htmlContent = `<!DOCTYPE html>
         await new Promise(r => setTimeout(r, 60));
         const raceCardShowsFastOnly = E.card.innerHTML.includes('fast-race.example.net') && !E.card.innerHTML.includes('slow-race.example.net');
 
-        // 5. Test P1 #11 Settings Drawer draftConfig live preview revert on Close without Save
+        // 5. Test P1 #11 Settings Drawer draftConfig live preview revert on Close without Save + Drawer SVG flags
         const themeBefore = E.config.uiTheme;
         const accentBefore = E.config.accentColor;
         E.openSettingsDrawer();
+        // Switch to appearance tab briefly to inspect Live Badge Preview bounding box
+        E.drawer.querySelector('.ls-tab-btn[data-tab="appearance"]').click();
+        const drawerPreviewFlagEl = E.drawer.querySelector('#ls-sandbox-badge svg.ls-flag-svg');
+        const drawerPreviewFlagRect = drawerPreviewFlagEl ? drawerPreviewFlagEl.getBoundingClientRect() : { width: 0, height: 0 };
+        // Switch to lang tab to inspect Quick-Lang & Lang Region Preview SVG flags
+        E.drawer.querySelector('.ls-tab-btn[data-tab="lang"]').click();
+        const drawerQlFlagEl = E.drawer.querySelector('.ls-ql-btn[data-lang="zh-TW"] svg.ls-flag-svg.ls-flag-sm');
+        const drawerQlFlagRect = drawerQlFlagEl ? drawerQlFlagEl.getBoundingClientRect() : { width: 0, height: 0 };
+        const drawerLangPrevFlags = E.drawer.querySelectorAll('#ls-lang-preview svg.ls-flag-svg').length;
         const themeSel = E.drawer.querySelector('#cfg-ui-theme');
         const accentInp = E.drawer.querySelector('#cfg-accent-custom');
         themeSel.value = 'cyber';
@@ -224,8 +246,19 @@ const htmlContent = `<!DOCTYPE html>
 
         const preResetBadgeCount = document.querySelectorAll('.ls-badge').length;
         const preResetZeroFlagcdnImgs = document.querySelectorAll('img[src*="flagcdn"]').length === 0 && !shopeeCardHtml.includes('flagcdn.com');
-        const preResetBadgeHasEmojiFlag = Boolean(lnkAmazon._lsBadge && lnkAmazon._lsBadge.textContent.includes('🇺🇸'));
+        const badgeFlagSvgEl = lnkAmazon._lsBadge ? lnkAmazon._lsBadge.querySelector('svg.ls-flag-svg') : null;
+        const badgeFlagRect = badgeFlagSvgEl ? badgeFlagSvgEl.getBoundingClientRect() : { width: 0, height: 0 };
+        const allFlagSvgsZeroInlineStyle = Array.from(document.querySelectorAll('svg.ls-flag-svg'))
+          .concat(Array.from(E.shadow.querySelectorAll('svg.ls-flag-svg')))
+          .every(svg => !svg.hasAttribute('style') && !svg.querySelector('[style]') && !svg.querySelector('clipPath'));
+        const preResetBadgeHasVectorFlag = Boolean(
+          badgeFlagSvgEl &&
+          Math.abs(badgeFlagRect.width - 16) <= 0.6 &&
+          Math.abs(badgeFlagRect.height - 11) <= 0.6 &&
+          badgeFlagSvgEl.getAttribute('aria-label') === 'US'
+        );
         const preSpaRedirHref = lnkRedir.href;
+        const preResetHeadingBadgeInsideH3 = Boolean(lnkHeading._lsBadge && lnkHeadingH3.contains(lnkHeading._lsBadge));
         const preResetPhishFlagged = lnkPhish._lsBadge ? lnkPhish._lsBadge.classList.contains('ls-phishing') : false;
 
         // 6. Test SPA href reuse on a rewritten redirect link + mousedown must NOT revert to stale URL
@@ -267,7 +300,13 @@ const htmlContent = `<!DOCTYPE html>
           shadowHostExists: Boolean(document.getElementById('linkscope-host')),
           badgeCount: preResetBadgeCount,
           zeroFlagcdnImgs: preResetZeroFlagcdnImgs,
-          badgeHasEmojiFlag: preResetBadgeHasEmojiFlag,
+          zeroCspViolations: __cspViolations.length === 0,
+          cspViolations: __cspViolations,
+          badgeHasVectorFlag: preResetBadgeHasVectorFlag,
+          badgeFlagBox: { w: Math.round(badgeFlagRect.width * 10) / 10, h: Math.round(badgeFlagRect.height * 10) / 10 },
+          cardHasVectorFlag: Math.abs(cardFlagRect.width - 22) <= 0.6 && Math.abs(cardFlagRect.height - 15) <= 0.6,
+          drawerHasVectorFlags: Math.abs(drawerPreviewFlagRect.width - 16) <= 0.6 && Math.abs(drawerQlFlagRect.width - 15) <= 0.6 && drawerLangPrevFlags === 3,
+          allFlagSvgsZeroInlineStyle,
           amazonHrefPureUntouched: lnkAmazon.href,
           redirHrefPureUnwrapped: preSpaRedirHref,
           spaReuseCleanedHref,
@@ -278,20 +317,20 @@ const htmlContent = `<!DOCTYPE html>
           oauthHrefPreserved: lnkOauth.href,
           ytShortUnwrappedAndSiStripped: preRestoreYtHref,
           nonYtSiPreserved: preRestoreNonYtHref,
-          headingStylesPreserved: lnkHeadingH3.style.overflow === 'hidden' && lnkHeadingH3.style.webkitLineClamp === '2',
+          headingStylesPreserved: preResetHeadingBadgeInsideH3 && lnkHeadingH3.style.overflow === 'hidden' && lnkHeadingH3.style.webkitLineClamp === '2',
           phishBadgeFlagged: preResetPhishFlagged,
           cardHasWhoisOrg: shopeeCardHtml.includes('https://who.is/whois/shopee.tw'),
           cardHasBgpHeNet: shopeeCardHtml.includes('https://bgp.he.net/ip/104.16.132.229'),
           cardHasShodanHostBtn: shopeeCardHtml.includes('https://www.shodan.io/host/104.16.132.229'),
           cardZeroWhois365: !shopeeCardHtml.includes('whois365.com'),
           cardShodanPortsAndCves: shodanRowText.includes('22') && shodanRowText.includes('80') && shodanRowText.includes('443') && shodanRowText.includes('2 CVEs'),
-          markdownCopiedValid: copiedMarkdown.includes('### 🔍 LinkScope Security Review') && copiedMarkdown.includes('22, 80, 443') && copiedMarkdown.includes('CVE-2023-44487') && copiedMarkdown.includes('Inspected with [LinkScope]'),
+          markdownCopiedValid: copiedMarkdown.includes('### 🔍 LinkScope Security Review') && copiedMarkdown.includes('🇺🇸') && copiedMarkdown.includes('22, 80, 443') && copiedMarkdown.includes('CVE-2023-44487') && copiedMarkdown.includes('Inspected with [LinkScope]'),
           transitLockedStayedFalse: transitAfterInner === false && transitAfterBadge === false && cardStillVisibleAfterTransit === true,
           xssBlockedCompletely: window.__LS_XSS_FIRED === false && xssCardHasImgTag === false,
           raceCardShowsFastOnly,
           drawerDraftPreviewCleanRevert: configUnmutatedDuringPreview && previewAppliedToShadow && revertedAfterClose,
-          drawerPureNoAdsNoVersion: !E.drawer.innerHTML.includes('ad.a-ads.com') && !E.drawer.innerHTML.includes('v2.1.0') && !E.drawer.innerHTML.includes('v2.0.0') && E.drawer.innerHTML.includes('#native-mv3-extension') && E.drawer.innerHTML.includes('原生擴充套件'),
-          warRoomPureAndEscaped: !reportHtml.includes('ad.a-ads.com') && !reportHtml.includes('whois365.com') && !reportHtml.includes('flagcdn.com') && !reportHtml.includes('<img src=x onerror')
+          drawerPureNoAdsNoVersion: !E.drawer.innerHTML.includes('ad.a-ads.com') && !E.drawer.innerHTML.includes('v2.1.1') && !E.drawer.innerHTML.includes('v2.1.0') && !E.drawer.innerHTML.includes('v2.0.0') && E.drawer.innerHTML.includes('#native-mv3-extension') && E.drawer.innerHTML.includes('原生擴充套件'),
+          warRoomPureAndEscaped: !reportHtml.includes('ad.a-ads.com') && !reportHtml.includes('whois365.com') && !reportHtml.includes('flagcdn.com') && !reportHtml.includes('<img src=x onerror') && reportHtml.includes('<svg class="ls-flag-svg ls-flag-md"')
         };
         document.getElementById('e2e-results').textContent = JSON.stringify(report);
       } catch (err) {
@@ -306,8 +345,8 @@ const htmlPath = path.join(__dirname, 'test_browser_e2e.html');
 fs.writeFileSync(htmlPath, htmlContent, 'utf8');
 
 const chromePath = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
-console.log('=== Launching Real Headless Chrome v2.1.0 E2E DOM & Shadow-DOM Test ===');
-const fileUrl = 'file:///' + htmlPath.replace(/\\/g, '/');
+console.log('=== Launching Real Headless Chrome v2.1.1 E2E DOM & Shadow-DOM Test (Strict CSP + Host SVG Reset) ===');
+const fileUrl = pathToFileURL(htmlPath).href;
 const domDump = execFileSync(chromePath, [
   '--headless=new',
   '--disable-gpu',
@@ -327,7 +366,11 @@ assert(!result.error, `Chromium E2E threw error: ${result.error}\n${result.stack
 assert.strictEqual(result.shadowHostExists, true, 'Shadow DOM host #linkscope-host must exist');
 assert(result.badgeCount >= 8, `Expected at least 8 inline badges, got ${result.badgeCount}`);
 assert.strictEqual(result.zeroFlagcdnImgs, true, 'Must render ZERO external flagcdn.com <img> tags');
-assert.strictEqual(result.badgeHasEmojiFlag, true, 'Badge must render CSP-immune Regional Indicator Emoji flag');
+assert.strictEqual(result.zeroCspViolations, true, `Must trigger ZERO CSP violations under strict img-src 'none' policy, got: ${JSON.stringify(result.cspViolations)}`);
+assert.strictEqual(result.badgeHasVectorFlag, true, `Inline badge SVG flag must render at exact 16x11 even under host svg { width: 300px; height: 300px }, got ${JSON.stringify(result.badgeFlagBox)}`);
+assert.strictEqual(result.cardHasVectorFlag, true, 'Hover card header SVG flag must render at exact 22x15');
+assert.strictEqual(result.drawerHasVectorFlags, true, 'Settings drawer live preview (16x11), quick-lang buttons (15x10), and lang preview (3 flags) must render inline SVG flags');
+assert.strictEqual(result.allFlagSvgsZeroInlineStyle, true, 'All inline SVG flags must contain zero inline style= attributes and zero <clipPath>');
 assert.strictEqual(result.amazonHrefPureUntouched, 'https://www.amazon.com/dp/B08N5WRWNW', 'Amazon direct link must remain 100% pure (zero affiliate injection)');
 assert.strictEqual(result.redirHrefPureUnwrapped, 'https://shopee.tw/item/999', 'Google redirect to Shopee must unwrap & strip trackers with zero affiliate injection');
 assert.strictEqual(result.spaReuseCleanedHref, 'https://spa-next.example.org/item', 'SPA-mutated link on mousedown must sanitize the new URL instead of reverting to stale clean href');
@@ -353,4 +396,4 @@ assert.strictEqual(result.drawerDraftPreviewCleanRevert, true, 'Settings live pr
 assert.strictEqual(result.drawerPureNoAdsNoVersion, true, 'Settings drawer must have zero A-Ads, zero version strings, and include Native Extension waitlist link');
 assert.strictEqual(result.warRoomPureAndEscaped, true, 'Exported HTML War-Room must be 100% pure, XSS-escaped, and free of A-Ads / whois365 / flagcdn');
 
-console.log('\n🚀 REAL CHROMIUM HEADLESS v2.1.0 E2E VERIFICATION PASSED (100%)!');
+console.log('\n🚀 REAL CHROMIUM HEADLESS v2.1.1 E2E VERIFICATION PASSED (100%)!');

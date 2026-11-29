@@ -111,6 +111,10 @@ const instrumentedCode = code.replace(
       safeHref,
       safeAccentColor,
       countryCodeToFlagEmoji,
+      renderCountryFlagSvg,
+      SUPPORTED_FLAG_CODES,
+      FLAG_BUILDERS,
+      FLAG_ALIASES,
       getLinkHref,
       PRODUCT_LINKS,
       CLOUD_PROVIDER_LINKS,
@@ -168,8 +172,8 @@ const instrumentedCode = code.replace(
 );
 
 (async function runAllUnitTests() {
-  console.log('=== [1/12] Checking v2.1.0 Metadata, Localization & Pure Zero-Antifeature Compliance ===');
-  assert(code.includes('// @version      2.1.0'), 'Version must be 2.1.0');
+  console.log('=== [1/12] Checking v2.1.1 Metadata, Localization & Pure Zero-Antifeature Compliance ===');
+  assert(code.includes('// @version      2.1.1'), 'Version must be 2.1.1');
   assert(code.includes('// @namespace    https://greasyfork.org/scripts/604584'), 'Namespace must match GreasyFork #604584');
   assert(code.includes('// @author       KeevYelz'), 'Author must be KeevYelz');
 
@@ -437,7 +441,7 @@ const instrumentedCode = code.replace(
   assert(sandbox.__xhrLog.some(x => x.url === 'https://free.freeipapi.com/api/v1/json/202.232.2.1' && x.anonymous === true), 'Must hit direct free.freeipapi.com/api/v1/json/{ip} with anonymous: true');
   console.log('✓ DoH doh.pub, Quad9 migration, direct free.freeipapi.com fallback, and who.is / bgp.he.net verified.');
 
-  console.log('=== [6/12] Testing 100% XSS Elimination & CSP-Immune Flag Emoji (P0 #5, P1 #9) ===');
+  console.log('=== [6/12] Testing 100% XSS Elimination & Offline Inline SVG Vector Flag Engine (215+ ISO Codes) ===');
   assert.strictEqual(T.escHtml('<img src=x onerror="alert(\'xss\')">&'), '&lt;img src=x onerror=&quot;alert(&#39;xss&#39;)&quot;&gt;&amp;');
   assert.strictEqual(T.safeHref('javascript:alert(1)'), '#');
   assert.strictEqual(T.safeHref('data:text/html,<script>alert(1)</script>'), '#');
@@ -447,23 +451,77 @@ const instrumentedCode = code.replace(
   assert.strictEqual(T.countryCodeToFlagEmoji(''), '🌐');
   assert.strictEqual(T.countryCodeToFlagEmoji('123'), '🌐');
 
-  // Verify badge & HTML War-Room escape XSS payloads completely
+  // Verify Offline Inline SVG Vector Flag Engine coverage, CSP safety, <base href> safety & escaping
+  const builderKeys = Object.keys(T.FLAG_BUILDERS);
+  assert(builderKeys.length >= 160, `Expected 160+ custom flag builders, got ${builderKeys.length}`);
+  assert(T.SUPPORTED_FLAG_CODES.length >= 200, `Expected 200+ supported ISO codes, got ${T.SUPPORTED_FLAG_CODES.length}`);
+
+  for (const iso of T.SUPPORTED_FLAG_CODES) {
+    const svg = T.renderCountryFlagSvg(iso);
+    assert(svg.startsWith('<svg ') && svg.endsWith('</svg>'), `Invalid SVG envelope for ${iso}`);
+    assert(svg.includes('viewBox="0 0 24 16"'), `Missing viewBox="0 0 24 16" for ${iso}`);
+    assert(svg.includes(`aria-label="${iso}"`), `Missing aria-label for ${iso}`);
+    assert(!/flagcdn\.com/i.test(svg), `External flagcdn found in ${iso}`);
+    assert(!/<img\b/i.test(svg), `Forbidden <img> tag found in ${iso}`);
+    assert(!/\bstyle\s*=/i.test(svg), `Forbidden inline style= attribute found inside <svg> for ${iso}`);
+    assert(!/<clipPath\b|url\(#/i.test(svg), `Forbidden <clipPath>/url(#) found in ${iso} (unsafe under <base href>)`);
+  }
+
+  // Hero flags must each produce distinctive vector markup (not fallback text badges)
+  const heroCodes = ['US', 'TW', 'SG', 'JP', 'GB', 'KR', 'CN', 'HK', 'CA', 'AU', 'NZ', 'EU', 'DE', 'FR', 'NL', 'IT', 'ES', 'PT', 'CH', 'SE', 'NO', 'FI', 'DK', 'IS', 'PL', 'UA', 'RU', 'GR', 'TR', 'IL', 'AE', 'SA', 'QA', 'IN', 'BR', 'MX', 'AR', 'CL', 'ZA', 'MY', 'TH', 'VN', 'PH', 'ID', 'MO'];
+  const heroSvgs = new Set();
+  for (const hc of heroCodes) {
+    const svg = T.renderCountryFlagSvg(hc, { width: 22, height: 15, className: 'ls-flag-svg ls-flag-lg' });
+    assert(!svg.includes('<text '), `Hero flag ${hc} must render true vector art, not fallback text`);
+    assert(svg.includes('width="22" height="15"'), `Hero flag ${hc} must honor custom width/height`);
+    heroSvgs.add(svg.replace(`aria-label="${hc}"`, ''));
+  }
+  assert.strictEqual(heroSvgs.size, heroCodes.length, 'All 45 hero flags must have distinct vector geometry');
+
+  // UK alias must render Union Jack identically to GB (apart from aria-label)
+  assert.strictEqual(
+    T.renderCountryFlagSvg('uk').replace('aria-label="UK"', 'aria-label="GB"'),
+    T.renderCountryFlagSvg('GB'),
+    'UK alias must render Union Jack identically to GB'
+  );
+
+  // Unmapped valid 2-letter ISO code must render deterministic full-color SVG badge with zero style=
+  const fallbackXx1 = T.renderCountryFlagSvg('xx');
+  const fallbackXx2 = T.renderCountryFlagSvg('XX');
+  assert.strictEqual(fallbackXx1, fallbackXx2, 'Unmapped ISO fallback must be deterministic');
+  assert(fallbackXx1.includes('>XX</text>') && !/\bstyle\s*=/i.test(fallbackXx1), 'Unmapped ISO fallback must render clean XX SVG text badge without inline style=');
+
+  // Malicious / invalid inputs must safely render Globe SVG with zero XSS / unescaped characters
+  const badInputs = ['', null, undefined, '123', '<script>alert(1)</script>', 'US" onload="alert(1)'];
+  for (const bad of badInputs) {
+    const globeSvg = T.renderCountryFlagSvg(bad, { className: 'ls-flag-svg" onclick="alert(1)' });
+    assert(globeSvg.includes('aria-label="Global"'), `Invalid code ${String(bad)} must render Globe SVG`);
+    assert(!globeSvg.includes('<script') && !globeSvg.includes('onload=') && !globeSvg.includes('onclick='), `XSS leaked into SVG for input ${String(bad)}`);
+    assert(!/\bstyle\s*=/i.test(globeSvg), 'Globe SVG must contain zero inline style=');
+  }
+
+  // Verify badge & HTML War-Room escape XSS payloads completely and embed inline SVG flags (including ping === 0)
   const xssBadge = createMockEl('span');
   T.config.badgeCity = true;
+  T.config.badgePing = true;
   T.updateBadgeContent(xssBadge, {
     ip: '1.2.3.4',
     code: 'us',
     rawCountry: 'United States',
     city: '<img src=x onerror=alert(1)>',
     provider: { name: 'Cloud<script>evil()</script>', icon: '☁️' },
-    ping: 22
-  });
+    ping: 0
+  }, { isHttp: true });
   assert(!xssBadge.innerHTML.includes('<img '), 'Badge must escape XSS payloads and use zero external flag <img>');
   assert(!xssBadge.innerHTML.includes('<script>'), 'Badge must escape provider XSS');
-  assert(xssBadge.innerHTML.includes('🇺🇸'), 'Badge must render CSP-immune flag emoji');
+  assert(xssBadge.innerHTML.includes('<svg class="ls-flag-svg"') && xssBadge.innerHTML.includes('aria-label="US"'), 'Badge must render crisp inline SVG vector flag');
+  assert(xssBadge.innerHTML.includes('0ms'), 'Badge must render 0ms latency instead of omitting zero ping');
+  assert(xssBadge.innerHTML.includes('ls-http-warn'), 'Unencrypted HTTP badge must display subtle HTTP warning indicator');
+  assert(!xssBadge.innerHTML.includes('🇺🇸'), 'Badge must use inline SVG vector flag instead of Windows-broken emoji');
   T.config.badgeCity = false;
+  T.config.badgePing = false;
 
-  // HTML War-Room XSS + zero A-Ads + zero whois365 + zero flagcdn check
+  // HTML War-Room XSS + zero A-Ads + zero whois365 + zero flagcdn + inline SVG flags check
   T.domainCache.set('xss.example.test', {
     domain: 'xss.example.test',
     rootDomain: 'example.test',
@@ -485,8 +543,8 @@ const instrumentedCode = code.replace(
   assert(reportHtml.includes('https://who.is/whois/example.test'), 'HTML War-Room must link to who.is');
   assert(reportHtml.includes('https://bgp.he.net/ip/203.0.113.9'), 'HTML War-Room must link to bgp.he.net');
   assert(reportHtml.includes('https://www.shodan.io/host/203.0.113.9'), 'HTML War-Room must link to shodan.io/host/');
-  assert(reportHtml.includes('🇩🇪'), 'HTML War-Room must embed CSP-immune flag emoji');
-  console.log('✓ 100% XSS escaping, safeHref(), CSP-immune flag emojis & pure HTML War-Room verified.');
+  assert(reportHtml.includes('<svg class="ls-flag-svg ls-flag-md"') && reportHtml.includes('aria-label="DE"'), 'HTML War-Room must embed offline inline SVG vector flags');
+  console.log(`✓ 100% XSS escaping, ${builderKeys.length} custom SVG flags (${T.SUPPORTED_FLAG_CODES.length} total ISO codes), zero inline style=, and pure HTML War-Room verified.`);
 
   console.log('=== [7/12] Testing Shodan InternetDB Integration & Hover Card Race Condition Guard (P1 #6, P1 #8) ===');
   // Private IP skips Shodan network request
@@ -633,8 +691,9 @@ const instrumentedCode = code.replace(
   const origTheme = T.config.uiTheme;
   const origAccent = T.config.accentColor;
   T.renderSettingsDrawer();
-  assert(!T.drawer.innerHTML.includes('v2.1.0') && !T.drawer.innerHTML.includes('v2.0.0') && !T.drawer.innerHTML.includes('v1.0.0'), 'Drawer UI must display zero version strings');
+  assert(!T.drawer.innerHTML.includes('v2.1.1') && !T.drawer.innerHTML.includes('v2.1.0') && !T.drawer.innerHTML.includes('v2.0.0') && !T.drawer.innerHTML.includes('v1.0.0'), 'Drawer UI must display zero version strings');
   assert(!T.drawer.innerHTML.includes('ad.a-ads.com') && !T.drawer.innerHTML.includes('$200 Cloud Credit'), 'Drawer must contain zero ads or affiliate promos');
+  assert(T.drawer.innerHTML.includes('<svg class="ls-flag-svg ls-flag-sm"') && !T.drawer.innerHTML.includes('🇹🇼'), 'Drawer quick-language buttons must use inline SVG vector flags');
   assert(T.drawer.innerHTML.includes(T.PRODUCT_LINKS.extensionWaitlist), 'Drawer must include Native Extension waitlist link');
   T.closeSettingsDrawer(true);
   assert.strictEqual(T.config.uiTheme, origTheme, 'Closing settings without Save must keep config.uiTheme unchanged');

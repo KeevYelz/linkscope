@@ -1,6 +1,6 @@
 # 🌐 LinkScope — Hyperlink IP, Geo, Redirect & Threat Inspector
 
-> **See where every link really goes before you click.** Real-time destination IP, CSP-immune country flags, 34+ Cloud/CDN fingerprints, **live Shodan open ports & CVE badges**, OAuth-safe multi-hop redirect unwrapping, and one-click **Markdown Security Review Cards** — all inside a 100% isolated, zero-ad Shadow DOM UI.
+> **See where every link really goes before you click.** Real-time destination IP, **216+ offline full-color inline SVG vector country flags** (crisp on Windows/macOS/Linux & 100% CSP-immune), 34+ Cloud/CDN fingerprints, **live Shodan open ports & CVE badges**, OAuth-safe multi-hop redirect unwrapping, and one-click **Markdown Security Review Cards** — all inside a 100% isolated, zero-ad Shadow DOM UI.
 
 ---
 
@@ -34,10 +34,11 @@ Need to share link intel in a **GitHub Issue, Pull Request, Discord, Slack, or i
 - Strips tracking parameters (`utm_*`, `fbclid`, `gclid`, `msclkid`, `ttclid`, `spm`, etc.) and scopes `?si=` removal strictly to `youtube.com` / `youtu.be`.
 - Detects suspected **Punycode homograph phishing domains** (`xn--*`) and unencrypted **HTTP** endpoints.
 
-#### 4. 🌍 CSP-Immune Inline Badges & 34+ Cloud/CDN Fingerprints
-- Built-in offline Regional Indicator Emoji flags (`🇹🇼`, `🇺🇸`, `🇯🇵`, `🇩🇪`) — **zero external `flagcdn` requests**, so flags render cleanly even on strict CSP sites (GitHub, X, Proton, banking portals).
+#### 4. 🌍 Offline Full-Color Inline SVG Vector Flags & 34+ Cloud/CDN Fingerprints *(Upgraded in v2.1.1)*
+- Built-in **216+ custom vector flags (251 ISO 3166-1 alpha-2 regions)** rendered as pure inline `<svg>` DOM elements with zero external `flagcdn` requests, zero `<img>` tags, zero inline `style=` attributes, and zero `<clipPath>`/`url(#...)` references — crisp full-color flags on **Windows, macOS, and Linux** even on the strictest CSP websites (GitHub, X, Proton, banking portals) and under aggressive host-page CSS resets.
+- Dual-contrast hairline framing makes white-edged flags (Japan, Singapore, South Korea, Poland, Israel) and dark-edged flags (Germany, UK, Australia, US) pop cleanly on both **Obsidian Dark** and **Frosted Light** themes.
 - Identifies **34+ Cloud, CDN & VPS providers** (Cloudflare, AWS, Google Cloud, Azure, Fastly, Akamai, Vercel, Netlify, GitHub, DigitalOcean, Vultr, Hetzner, OVHcloud, Linode, Render, Fly.io, Railway, Supabase, and more).
-- Combines configurable badge segments (Flag · Country · City · IP · Cloud · Ping) without mutating host headings or causing layout thrashing.
+- Combines configurable badge segments (Flag · Country · City · IP · Cloud · Ping) with tabular-numeral alignment and subtle inline HTTP warnings without mutating host headings or causing layout thrashing.
 
 #### 5. 📊 Full-Page Interactive HTML War-Room & CSV Export
 - Export every link on the current page into a standalone, searchable dark-mode **HTML Intelligence War-Room Report** (with KPI cards, Shodan ports/CVEs, HTTP risk counts, and quick OSINT audit buttons) or a UTF-8 **CSV spreadsheet**.
@@ -72,6 +73,11 @@ Want **0ms offline GeoIP/ASN resolution** (zero rate limits), a **Chrome/Edge/Fi
 👉 **[github.com/KeevYelz/linkscope](https://github.com/KeevYelz/linkscope#native-mv3-extension)**
 
 ---
+
+### 📋 Changelog — `v2.1.1` (Offline Inline SVG Vector Flag Engine & Visual Craft Polish)
+- **NEW**: Built a **zero-network, 100% CSP-immune full-color inline `<svg>` Vector Flag Engine** covering **216+ custom flag geometries (251 ISO regions)** plus deterministic ISO fallback badges and a vector Globe fallback — permanently fixing Windows monochrome `SG`/`US`/`TW` emoji fallback without external `flagcdn` requests or `<img>` tags.
+- **POLISH**: Deployed crisp vector flags across all visual DOM surfaces: inline badges (`16×11`), hover intelligence card header (`22×15`), Settings Studio Live Badge Preview (`16×11`), Quick-Language buttons (`15×10`), Language Region Preview (`16×11`), and exported standalone HTML War-Room reports (`18×12`), while keeping native Unicode flag emoji strictly for plain-text Markdown Security Review Cards.
+- **POLISH**: Added dual-contrast inner hairline framing on SVG flags, strict `!important` SVG dimension guards against aggressive host-page `svg { width: 100% }` resets, `tabular-nums` typography, smooth `120ms` hover card entrance animation, single-line OSINT button layout, subtle inline HTTP warning indicators, theme-adaptive Shodan/CVE contrast, and fixed `0ms` latency display edge cases.
 
 ### 📋 Changelog — `v2.1.0` (Pure Flagship UX Overhaul)
 - **NEW**: Embedded live **Shodan InternetDB Open Ports & CVE Badges** directly on the hover card (cached, zero API key).

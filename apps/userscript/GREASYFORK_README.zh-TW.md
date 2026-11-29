@@ -1,6 +1,6 @@
 # 🌐 LinkScope — 超連結 IP 國別、跳轉穿透與資安情報檢測器
 
-> **點擊前先看清每個連結的真實終點。** 即時顯示連結目標伺服器 IP、CSP 免疫國旗、34+ 雲端/CDN 機房指紋、**Shodan 開放埠口與已知 CVE 漏洞徽章**、不破壞 OAuth/登入的安全跳轉穿透，以及一鍵複製 **Markdown 資安審查卡**——全程運行於 100% 隔離的純淨零廣告 Shadow DOM 介面。
+> **點擊前先看清每個連結的真實終點。** 即時顯示連結目標伺服器 IP、**216+ 離線全彩內嵌 SVG 向量國旗**（Windows/macOS/Linux 跨平台清晰呈現且 100% 免疫嚴格 CSP）、34+ 雲端/CDN 機房指紋、**Shodan 開放埠口與已知 CVE 漏洞徽章**、不破壞 OAuth/登入的安全跳轉穿透，以及一鍵複製 **Markdown 資安審查卡**——全程運行於 100% 隔離的純淨零廣告 Shadow DOM 介面。
 
 ---
 
@@ -34,10 +34,11 @@
 - 自動剝除 `utm_*`、`fbclid`、`gclid`、`msclkid`、`ttclid`、`spm` 等追蹤參數，並將 `?si=` 精準限定於 `youtube.com` / `youtu.be`（避免誤刪其他網站功能參數）。
 - 內建 **Punycode 同形異義字釣魚網域**（`xn--*`）紅色警示與 **未加密 HTTP** 風險標示。
 
-#### 4. 🌍 CSP 免疫內建國旗與 34+ 雲端/CDN 機房識別
-- 採用零網路請求的內建國旗 Emoji（🇹🇼、🇺🇸、🇯🇵、🇩🇪），徹底移除外部 `flagcdn` 圖片依賴——即使在 GitHub、X、Proton、網銀等超嚴格 CSP 網站也能穩定顯示。
+#### 4. 🌍 216+ 離線全彩 SVG 向量國旗與 34+ 雲端/CDN 機房識別 *(v2.1.1 全面升級)*
+- 內建 **216+ 精細向量國旗（完整覆蓋 251 個 ISO 3166-1 alpha-2 國家與地區）**，以純內嵌 `<svg>` DOM 渲染，零外部 `flagcdn` 請求、零 `<img>` 標籤、零行內 `style=` 屬性、零 `<clipPath>`/`url(#...)`——徹底根治 Windows 系統國旗 Emoji 退化為黑白雙字母（如 `SG`、`US`）的問題，並在 GitHub、X、Proton、網銀等超嚴格 CSP 網站與激進網頁 CSS 重置下依然保持完美比例。
+- 雙層微對比細邊框設計，讓白邊國旗（日本、新加坡、南韓、波蘭、以色列）與深色國旗（德國、英國、澳洲、美國）在**極夜黑曜**與**純淨晨霧**主題下皆清晰立體。
 - 精準識別 **34+ 全球雲端、CDN 與 VPS 機房**（Cloudflare、AWS、Google Cloud、Azure、Fastly、Akamai、Vercel、Netlify、GitHub、DigitalOcean、Vultr、Hetzner、OVHcloud、Linode、Render、Fly.io、Railway、Supabase、中華電信 HiNet 等）。
-- 可自由組合行內徽章欄位（國旗 · 國名 · 城市 · IP · 雲端 · 延遲 ms），且絕不竄改網頁標題 `overflow` / `webkitLineClamp`，消除排版抖動。
+- 可自由組合行內徽章欄位（國旗 · 國名 · 城市 · IP · 雲端 · 延遲 ms），採用等寬數字 (`tabular-nums`) 與行內未加密 HTTP 風險提醒，且絕不竄改網頁標題 `overflow` / `webkitLineClamp`。
 
 #### 5. 📊 互動式「HTML 情報戰情室」與 CSV 報表匯出
 - 一鍵將整頁所有外部連結打包為獨立可離線開啟的深色科技風 **HTML 戰情室儀表板**（內含 KPI 統計、即時關鍵字篩選、Shodan 埠口/CVE 欄位與 HTTP 風險標記），或匯出 UTF-8 **CSV 試算表**。
@@ -72,6 +73,11 @@
 👉 **[github.com/KeevYelz/linkscope](https://github.com/KeevYelz/linkscope#native-mv3-extension)**
 
 ---
+
+### 📋 更新日誌 — `v2.1.1`（離線全彩 SVG 向量國旗引擎與微互動視覺升級）
+- **新增**：自研**零網路請求、100% 嚴格 CSP 免疫的內嵌 `<svg>` 全彩向量國旗引擎**，內建 **216+ 國旗幾何向量（覆蓋 251 個 ISO 地區）**、未收錄代碼的確定性全彩徽章以及向量地球圖示——徹底解決 Windows 系統將國旗 Emoji 顯示為黑白字母 `SG`/`US`/`TW` 的痛點，且完全不依賴外部 `flagcdn` 或 `<img>`。
+- **升級**：全介面全面換裝全彩向量國旗：常駐行內徽章 (`16×11`)、懸停情報卡標題 (`22×15`)、設定工作台即時徽章預覽 (`16×11`)、快速語系切換鈕 (`15×10`)、語系地區預覽 (`16×11`) 與匯出之獨立 HTML 戰情室報表 (`18×12`)；純文字 Markdown 資安審查卡則保留原生 Unicode 國旗 Emoji。
+- **優化**：為所有向量國旗加上深淺雙模式微對比細邊框、強制 `!important` 尺寸防禦（免疫網頁 `svg { width: 100% }` 重置）、`tabular-nums` 等寬數字排版、`120ms` 懸停卡順滑入場動畫、四欄 OSINT 快捷列單行防斷字、行內未加密 HTTP 標示、亮色主題 Shodan/CVE 對比強化，並修復 `0ms` 延遲被誤判為 `-` 的邊界問題。
 
 ### 📋 更新日誌 — `v2.1.0`（純淨旗艦版體驗大改版）
 - **新增**：懸停情報卡內嵌即時 **Shodan InternetDB 開放埠口與 CVE 漏洞徽章**（支援快取，免 API Key）。

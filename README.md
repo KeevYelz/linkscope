@@ -9,7 +9,7 @@ linkscope/
 ├── packages/
 │   └── core/               # Shared pure-JS engine (Redirect Guard, DoH/GeoIP/RDAP/Shodan, Cloud Fingerprints, i18n, XSS Escaper)
 ├── apps/
-│   ├── userscript/         # Pure zero-@antifeature GreasyFork / ScriptCat UserScript (v2.1.0 Flagship Reputation Funnel)
+│   ├── userscript/         # Pure zero-@antifeature GreasyFork / ScriptCat UserScript (v2.1.1 Flagship Reputation Funnel — 216+ Offline SVG Vector Flags)
 │   │   ├── src/linkscope.user.js
 │   │   ├── GREASYFORK_README.en.md
 │   │   └── GREASYFORK_README.zh-TW.md

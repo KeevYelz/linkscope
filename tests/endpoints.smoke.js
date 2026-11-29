@@ -43,7 +43,7 @@ function assertConnectAllowed(urlStr, label) {
 }
 
 (async function runSmokeTests() {
-  console.log('=== LinkScope v2.1.0 Real Live-Network Endpoint Smoke Suite ===');
+  console.log('=== LinkScope v2.1.1 Real Live-Network Endpoint Smoke Suite ===');
   console.log('Declared @connect hosts:', [...connectHosts].join(', '));
   assert(!connectHosts.has('*'), 'Pure Flagship Edition must NOT declare wildcard @connect *');
 

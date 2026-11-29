@@ -1,6 +1,6 @@
 {
   "name": "linkscope",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "private": true,
   "description": "LinkScope — Hyperlink IP, Geo, Redirect & Threat Intelligence Suite (UserScript, MV3 Browser Extension, and Cloud War-Room)",
   "scripts": {
