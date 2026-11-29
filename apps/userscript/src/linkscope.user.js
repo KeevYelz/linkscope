@@ -47,7 +47,7 @@
     'use strict';
     if (window.top !== window.self) return;
     if (!document.body) return;
-    if (document.contentType && /^(?:image\/svg\+xml|application\/xml|text\/xml|application\/json)$/i.test(document.contentType)) return;
+    if (document.contentType && /^(?:image\/svg\+xml|(?:application|text)\/(?:(?:rss|atom)\+)?xml|(?:application|text)\/(?:[a-z0-9.+-]+\+)?json)$/i.test(document.contentType)) return;
 
     // ---------------------------------------------------------------------------
     // Security Escaping & Safe URL Helpers (100% XSS Elimination)
@@ -219,9 +219,9 @@
         nameFormat: 'local'           // 'local' | 'bilingual' | 'en' | 'code'
     };
 
-    function loadConfig() {
-        const saved = GM_getValue(STORAGE_KEY_CFG, {});
-        const merged = Object.assign({}, DEFAULT_CONFIG, saved);
+    function normalizeConfig(raw) {
+        const safeRaw = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
+        const merged = Object.assign({}, DEFAULT_CONFIG, safeRaw);
         // Migrate deprecated Quad9 DoH setting to working DNSPod JSON DoH
         if (merged.dohProvider === 'quad9') {
             merged.dohProvider = 'dohpub';
@@ -230,12 +230,20 @@
         if (!merged.badgeEnabled && merged.hoverMode === 'badge_only') {
             merged.hoverMode = 'always';
         }
+        if (typeof merged.blacklist !== 'string') {
+            merged.blacklist = DEFAULT_CONFIG.blacklist;
+        }
         merged.accentColor = safeAccentColor(merged.accentColor);
         return merged;
     }
 
+    function loadConfig() {
+        return normalizeConfig(GM_getValue(STORAGE_KEY_CFG, {}));
+    }
+
     let config = loadConfig();
-    let dynamicI18nCache = GM_getValue(STORAGE_KEY_I18N, {});
+    const rawI18nCache = GM_getValue(STORAGE_KEY_I18N, {});
+    let dynamicI18nCache = (rawI18nCache && typeof rawI18nCache === 'object' && !Array.isArray(rawI18nCache)) ? rawI18nCache : {};
 
     // ---------------------------------------------------------------------------
     // Reference Data: Shorteners, Tracking Params & Language Codes
@@ -764,7 +772,7 @@
                 timeout: 4500,
                 onload: (res) => {
                     try {
-                        if (res.status && res.status !== 200) return resolve(null);
+                        if (typeof res.status === 'number' && res.status !== 200) return resolve(null);
                         const json = JSON.parse(res.responseText);
                         if (!Array.isArray(json) || !Array.isArray(json[0])) return resolve(null);
                         const fullText = json[0].map(item => (Array.isArray(item) ? item[0] : '')).join('');
@@ -800,7 +808,7 @@
 
         for (const chunk of chunks) {
             const lines = await translateChunkRequest(lang, chunk.text);
-            if (lines && lines.length > 0) {
+            if (lines && lines.length === chunk.keys.length) {
                 chunk.keys.forEach((k, idx) => {
                     if (lines[idx]) dict[k] = lines[idx];
                 });
@@ -819,18 +827,27 @@
     let currentUI = I18N_BASE['en'];
     function t(key) { return currentUI[key] || I18N_BASE['en'][key] || key; }
 
+    const regionDisplayNamesMemo = new Map();
+    function getRegionDisplayName(lang, upperCode) {
+        let resolver = regionDisplayNamesMemo.get(lang);
+        if (resolver === undefined) {
+            try { resolver = new Intl.DisplayNames([lang], { type: 'region' }); } catch (e) { resolver = null; }
+            regionDisplayNamesMemo.set(lang, resolver);
+        }
+        if (!resolver) return '';
+        try { return resolver.of(upperCode) || ''; } catch (e) { return ''; }
+    }
+
     function formatCountryName(code, rawCountryEn) {
         if (!code) return rawCountryEn || t('unknown');
         const upper = code.toUpperCase();
         if (config.nameFormat === 'code') return upper;
 
-        let enName = rawCountryEn || upper;
-        try { enName = new Intl.DisplayNames(['en'], { type: 'region' }).of(upper) || enName; } catch (e) {}
+        const enName = getRegionDisplayName('en', upper) || rawCountryEn || upper;
         if (config.nameFormat === 'en') return enName;
 
         const lang = getActiveLang();
-        let localName = enName;
-        try { localName = new Intl.DisplayNames([lang], { type: 'region' }).of(upper) || enName; } catch (e) {}
+        const localName = getRegionDisplayName(lang, upper) || enName;
 
         if (config.nameFormat === 'bilingual' && enName && enName.toLowerCase() !== localName.toLowerCase()) {
             return `${localName} (${enName})`;
@@ -880,8 +897,13 @@
 
     function isPrivateOrLocalIp(ip) {
         if (!ip || typeof ip !== 'string') return true;
-        const s = ip.trim().toLowerCase();
-        if (s.includes(':')) return s === '::1' || s.startsWith('fc') || s.startsWith('fd') || s.startsWith('fe80');
+        const s = ip.trim().toLowerCase().replace(/^\[|\]$/g, '');
+        if (!s) return true;
+        if (s.includes(':')) {
+            if (s === '::' || s === '::1' || s.startsWith('fc') || s.startsWith('fd') || s.startsWith('fe80')) return true;
+            if (s.startsWith('::ffff:')) return isPrivateOrLocalIp(s.slice(7));
+            return false;
+        }
         return /^(?:127\.|10\.|192\.168\.|169\.254\.|0\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(s);
     }
 
@@ -1021,7 +1043,7 @@
     const redirectCache = new Map();
     const inflightRedirects = new Map();
 
-    const AUTH_OR_SHARE_PATH_RE = /(?:^|\/)(?:oauth2?|authorize|auth|login|wp-login\.php|logout|signin|sign-in|signout|sign-out|sso|saml|callback|share|shareArticle|sharer(?:\.php)?|intent\/(?:tweet|post|share)|translate)(?:\/|$|\.)/i;
+    const AUTH_OR_SHARE_PATH_RE = /(?:^|\/)(?:oauth2?|oidc|authorize|auth|login|log-in|wp-login\.php|logout|log-out|signin|sign-in|signout|sign-out|sso|saml|callback|share|shareArticle|sharer(?:\.php)?|intent\/(?:tweet|post|share)|translate)(?:\/|$|\.)/i;
     const AUTH_OR_SHARE_HOST_RE = /^(?:auth|oauth|oauth2|login|signin|sso|saml|accounts|idp|translate)\./i;
     const REDIRECT_ENDPOINT_PATH_RE = /(?:^|\/)(?:url|redirect|redir|l\.php|linkfilter|redir\.php|go|goto|jump|out|leave|link|sinaurl|ck\/a)(?:\/|$)/i;
     const REDIRECT_ENDPOINT_HOST_RE = /^(?:l|lm|link|links|ref|out|go|goto|jump|click|r|redir|away)\./i;
@@ -1082,7 +1104,7 @@
 
             // Yahoo redirect format (/RU=https%3a%2f%2f...) — strictly scoped to yahoo.com / yahoo.co.jp
             if (/(^|\.)yahoo\.(com|co\.jp)$/i.test(host)) {
-                const yahooMatch = rawUrl.match(/\/RU=([^/]+)/i);
+                const yahooMatch = rawUrl.match(/\/RU=([^/?#]+)/i);
                 if (yahooMatch) {
                     try {
                         const target = decodeURIComponent(yahooMatch[1]);
@@ -1118,7 +1140,7 @@
                     } catch (e) { break; }
                 }
                 if (/^https?:\/\//i.test(val)) return val;
-                if (val.startsWith('//') && val.length > 5) return u.protocol + val;
+                if (/^\/\/[^/\s]+/.test(val) && val.length > 5) return u.protocol + val;
             }
             return rawUrl;
         } catch (e) { return rawUrl; }
@@ -1129,7 +1151,10 @@
         const head = html.slice(0, 4096);
         const metaMatch = head.match(/<meta[^>]+http-equiv=['"]?refresh['"]?[^>]+content=['"]?\d+\s*;\s*url=([^'">\s]+)/i) ||
                           head.match(/<meta[^>]+content=['"]?\d+\s*;\s*url=([^'">\s]+)['"]?[^>]+http-equiv=['"]?refresh/i);
-        if (metaMatch && /^https?:\/\//i.test(metaMatch[1])) return metaMatch[1];
+        if (metaMatch) {
+            const candidate = metaMatch[1].replace(/&amp;/gi, '&');
+            if (/^https?:\/\//i.test(candidate)) return candidate;
+        }
         const jsMatch = head.match(/(?:window\.|self\.|top\.)?location(?:\.href|\.replace)?\s*(?:=|\()\s*['"](https?:\/\/[^'"]+)['"]/i);
         if (jsMatch && /^https?:\/\//i.test(jsMatch[1])) return jsMatch[1];
         return null;
@@ -1180,7 +1205,8 @@
             return Promise.resolve({ finalUrl: cleaned, cleanUrl: cleanDest || cleaned, isRedirect: false, hops: [host], originalDomain: host, finalDomain: host, strippedCount, unprobedShortener: false });
         }
 
-        const cacheKey = (linkEl && linkEl.dataset && linkEl.dataset.expandedUrl) ? `${absUrl}|${linkEl.dataset.expandedUrl}` : absUrl;
+        const baseKey = (linkEl && linkEl.dataset && linkEl.dataset.expandedUrl) ? `${absUrl}|${linkEl.dataset.expandedUrl}` : absUrl;
+        const cacheKey = `${baseKey}|st=${config.stripTrackers ? 1 : 0}`;
         if (redirectCache.has(cacheKey)) {
             const cached = redirectCache.get(cacheKey);
             if (!(allowNetworkProbe && cached.unprobedShortener)) {
@@ -1265,10 +1291,22 @@
             }
 
             let settled = false;
-            const finishProbe = (resolvedUrl) => {
+            const finishProbe = (resolvedUrl, cacheResult = true) => {
                 if (settled) return;
                 settled = true;
-                const unwrapped = unwrapSingleStatic(resolvedUrl || current);
+                let unwrapped = resolvedUrl || current;
+                for (let i = 0; i < 4; i++) {
+                    const next = unwrapSingleStatic(unwrapped);
+                    if (next && next !== unwrapped) {
+                        try {
+                            const nh = new URL(next).hostname;
+                            if (hops[hops.length - 1] !== nh) hops.push(nh);
+                        } catch (e) {}
+                        unwrapped = next;
+                    } else {
+                        break;
+                    }
+                }
                 let fHost = currentHost;
                 try {
                     fHost = new URL(unwrapped).hostname;
@@ -1283,14 +1321,17 @@
                     originalDomain: hops[0] || origHost,
                     finalDomain: fHost,
                     strippedCount,
-                    unprobedShortener: false
+                    unprobedShortener: !cacheResult
                 };
-                redirectCache.set(cacheKey, result);
+                if (cacheResult) {
+                    redirectCache.set(cacheKey, result);
+                }
                 inflightRedirects.delete(inflightKey);
                 resolve(result);
             };
 
-            const req = GM_xmlhttpRequest({
+            let req = null;
+            req = GM_xmlhttpRequest({
                 method: 'GET',
                 anonymous: true,
                 url: current,
@@ -1298,22 +1339,30 @@
                 timeout: 3500,
                 onreadystatechange: (res) => {
                     if (res.readyState >= 2 && res.finalUrl && res.finalUrl !== current) {
-                        try { req.abort(); } catch (e) {}
-                        finishProbe(res.finalUrl);
+                        try { if (req && typeof req.abort === 'function') req.abort(); } catch (e) {}
+                        finishProbe(res.finalUrl, true);
                     }
                 },
                 onload: (res) => {
-                    if (res.finalUrl && res.finalUrl !== current) return finishProbe(res.finalUrl);
+                    if (res.finalUrl && res.finalUrl !== current) return finishProbe(res.finalUrl, true);
                     const htmlTarget = extractHtmlRedirect(res.responseText);
-                    finishProbe(htmlTarget || current);
+                    finishProbe(htmlTarget || current, true);
                 },
-                onerror: () => finishProbe(current),
-                ontimeout: () => finishProbe(current)
+                onerror: () => finishProbe(current, false),
+                ontimeout: () => finishProbe(current, false)
             });
         });
 
         inflightRedirects.set(inflightKey, promise);
         return promise;
+    }
+
+    function restoreOriginalLinkHref(linkEl) {
+        if (!linkEl || !linkEl.dataset) return;
+        if (linkEl.dataset.lsOrigHref && typeof linkEl.href === 'string' && linkEl.href !== linkEl.dataset.lsOrigHref) {
+            linkEl.href = linkEl.dataset.lsOrigHref;
+        }
+        delete linkEl.dataset.lsCleanHref;
     }
 
     function sanitizeLinkElement(linkEl, resolvedInfo) {
@@ -1328,16 +1377,18 @@
         }
         if (!resolvedInfo) return null;
 
-        if (!config.unwrapRedirects || !config.rewriteLinks) {
-            if (linkEl.dataset.lsOrigHref && typeof linkEl.href === 'string') linkEl.href = linkEl.dataset.lsOrigHref;
+        if (!config.rewriteLinks) {
+            restoreOriginalLinkHref(linkEl);
             return resolvedInfo;
         }
 
         const cleanTarget = resolvedInfo.finalUrl;
-        const shouldRewrite = Boolean(resolvedInfo.isRedirect || resolvedInfo.strippedCount > 0);
-        if (cleanTarget && cleanTarget.startsWith('http') && shouldRewrite && typeof linkEl.href === 'string') {
+        const shouldRewrite = Boolean((config.unwrapRedirects && resolvedInfo.isRedirect) || resolvedInfo.strippedCount > 0);
+        if (cleanTarget && /^https?:\/\//i.test(cleanTarget) && shouldRewrite && typeof linkEl.href === 'string') {
             linkEl.dataset.lsCleanHref = cleanTarget;
             linkEl.href = cleanTarget;
+        } else if (!shouldRewrite) {
+            restoreOriginalLinkHref(linkEl);
         }
         if (typeof linkEl.hasAttribute === 'function') {
             if (linkEl.hasAttribute('ping')) linkEl.removeAttribute('ping');
@@ -1350,7 +1401,7 @@
             linkEl.dataset.lsDirectGuard = 'true';
             linkEl.addEventListener('mousedown', () => {
                 getLinkHref(linkEl);
-                if (config.unwrapRedirects && config.rewriteLinks && linkEl.dataset.lsCleanHref) {
+                if (config.rewriteLinks && linkEl.dataset.lsCleanHref) {
                     linkEl.href = linkEl.dataset.lsCleanHref;
                 }
             }, true);
@@ -1371,7 +1422,10 @@
         }
         let fHost = '';
         try { fHost = new URL(cur).hostname.toLowerCase(); } catch (e) { return null; }
-        if (!shouldProcessTarget(fHost)) return null;
+        if (!shouldProcessTarget(fHost)) {
+            restoreOriginalLinkHref(linkEl);
+            return null;
+        }
         const st = stripUrlTrackers(cur);
         return sanitizeLinkElement(linkEl, {
             finalUrl: st.url,
@@ -1401,10 +1455,14 @@
     // Hydrate L1 cache from L2 persistent storage on startup
     let persistentGeoStore = {};
     try {
-        persistentGeoStore = GM_getValue(STORAGE_KEY_GEO, {}) || {};
+        const rawGeo = GM_getValue(STORAGE_KEY_GEO, {});
+        persistentGeoStore = (rawGeo && typeof rawGeo === 'object' && !Array.isArray(rawGeo)) ? rawGeo : {};
         const now = Date.now();
         for (const [dom, entry] of Object.entries(persistentGeoStore)) {
             if (entry && entry.ts && (now - entry.ts < GEO_CACHE_TTL) && entry.ip && entry.code) {
+                if (entry.shodan && (typeof entry.shodan !== 'object' || (entry.shodan.notFound !== true && !Array.isArray(entry.shodan.ports)))) {
+                    entry.shodan = null;
+                }
                 domainCache.set(dom, entry);
                 if (entry.shodan && entry.ip) {
                     shodanCache.set(entry.ip, entry.shodan);
@@ -1510,16 +1568,18 @@
     }
 
     function resolveDNS(domain) {
-        if (/^(\d{1,3}\.){3}\d{1,3}$/.test(domain)) {
-            return Promise.resolve({ ip: domain, ping: 1, cname: null });
+        const cleanedHost = String(domain || '').trim().replace(/^\[|\]$/g, '');
+        if (/^(\d{1,3}\.){3}\d{1,3}$/.test(cleanedHost) || cleanedHost.includes(':')) {
+            return Promise.resolve({ ip: cleanedHost, ping: 1, cname: null });
         }
         const [primary, backup] = getDohEndpoints(domain);
 
         function parseDnsResponse(responseText, tStart) {
             const dns = JSON.parse(responseText);
+            if (!dns || !Array.isArray(dns.Answer)) return null;
             // Type 5 is CNAME; filter for Type 1 (IPv4 A) or Type 28 (IPv6 AAAA) so GeoIP receives a valid IP
-            const cnameRec = dns.Answer ? dns.Answer.find(x => x.type === 5) : null;
-            const aRec = dns.Answer ? dns.Answer.find(x => x.type === 1 || x.type === 28) : null;
+            const cnameRec = dns.Answer.find(x => x.type === 5);
+            const aRec = dns.Answer.find(x => x.type === 1 || x.type === 28);
             if (aRec && aRec.data) {
                 return {
                     ip: aRec.data,
@@ -1540,6 +1600,7 @@
                 timeout: 3000,
                 onload: (res) => {
                     try {
+                        if (typeof res.status === 'number' && res.status !== 200) return tryBackup();
                         const parsed = parseDnsResponse(res.responseText, tStart);
                         if (parsed) return resolve(parsed);
                     } catch (e) {}
@@ -1558,6 +1619,7 @@
                     timeout: 3000,
                     onload: (res) => {
                         try {
+                            if (typeof res.status === 'number' && res.status !== 200) return resolve({ ip: null, ping: null, cname: null });
                             const parsed = parseDnsResponse(res.responseText, tStart);
                             if (parsed) return resolve(parsed);
                         } catch (e) {}
@@ -1758,7 +1820,7 @@
                 timeout: 4000,
                 onload: (res) => {
                     try {
-                        if (res.status && res.status !== 200) return resolve(null);
+                        if (typeof res.status === 'number' && res.status !== 200) return resolve(null);
                         const d = JSON.parse(res.responseText);
                         if (!d || typeof d !== 'object' || (!d.name && !d.handle && !d.startAddress)) return resolve(null);
                         const netRange = (d.startAddress && d.endAddress) ? `${d.startAddress} - ${d.endAddress}` : (d.handle || '-');
@@ -1792,6 +1854,7 @@
         const rawIp = typeof info.ip === 'string' ? info.ip.trim() : '';
         const ip = escMdInline(rawIp || 'Unresolved');
         const targetCleanUrl = escMdInline(resolved.cleanUrl || resolved.finalUrl || '');
+        const hasHttpScheme = /^https?:\/\//i.test(targetCleanUrl);
         const isHttps = /^https:\/\//i.test(targetCleanUrl);
         const flag = countryCodeToFlagEmoji(info.code);
         const country = escMdInline(formatCountryName(info.code, info.rawCountry));
@@ -1822,21 +1885,23 @@
 
         const risks = [];
         if (info.isPhish) risks.push('⚠️ Suspected Punycode homograph domain');
-        if (targetCleanUrl && !isHttps) risks.push('🔓 Unencrypted HTTP');
+        if (hasHttpScheme && !isHttps) risks.push('🔓 Unencrypted HTTP');
         if (shVulns.length > 0) risks.push(`🚨 ${shVulns.length} known CVE(s)`);
         const riskLine = risks.length ? risks.join(' · ') : '✅ None detected';
 
+        const mdUrl = (u) => String(u || '').replace(/\(/g, '%28').replace(/\)/g, '%29');
         const auditLinks = [];
-        if (rawRootDom) auditLinks.push(`[Whois](${getDomainWhoisUrl(rawRootDom)})`);
+        if (rawRootDom) auditLinks.push(`[Whois](${mdUrl(getDomainWhoisUrl(rawRootDom))})`);
         if (rawIp) {
-            auditLinks.push(`[BGP/IP](${getIpWhoisUrl(rawIp)})`);
-            auditLinks.push(`[Shodan](${getShodanHostUrl(rawIp)})`);
+            auditLinks.push(`[BGP/IP](${mdUrl(getIpWhoisUrl(rawIp))})`);
+            auditLinks.push(`[Shodan](${mdUrl(getShodanHostUrl(rawIp))})`);
         }
-        if (rawDomain) auditLinks.push(`[VirusTotal](https://www.virustotal.com/gui/domain/${encodeURIComponent(rawDomain)})`);
+        if (rawDomain) auditLinks.push(`[VirusTotal](${mdUrl('https://www.virustotal.com/gui/domain/' + encodeURIComponent(rawDomain))})`);
 
+        const schemeSuffix = hasHttpScheme ? ` (${isHttps ? '🔒 HTTPS' : '🔓 HTTP'})` : '';
         const lines = [
             `### 🔍 LinkScope Security Review — \`${domain}\``,
-            `- **Destination**: \`${targetCleanUrl || domain}\` (${isHttps ? '🔒 HTTPS' : '🔓 HTTP'})`,
+            `- **Destination**: \`${targetCleanUrl || domain}\`${schemeSuffix}`,
             `- **Server IP**: \`${ip}\` · ${flag} ${country}${city}`,
             `- **Cloud / ASN**: ${cloudStr}${ispStr}`,
             `- **Shodan Ports & CVEs**: ${shodanLine}`,
@@ -2273,8 +2338,8 @@
         }
     });
 
-    function positionCardSmart(clientX, clientY) {
-        if (isCardPinned && card.style.display === 'block') return;
+    function positionCardSmart(clientX, clientY, forceReposition = false) {
+        if (isCardPinned && card.style.display === 'block' && !forceReposition) return;
         const pad = 14;
         const cardW = card.offsetWidth || 355;
         const cardH = card.offsetHeight || 280;
@@ -2434,6 +2499,7 @@
         if (!resolved || !shouldProcessTarget(resolved.finalDomain)) return;
 
         sanitizeLinkElement(targetLink, resolved);
+        const switchingLink = currentActiveLink !== targetLink || card.style.display !== 'block';
         currentActiveLink = targetLink;
 
         if (forcePin) {
@@ -2450,7 +2516,7 @@
 
         card.style.display = 'block';
         card.innerHTML = `<div style="opacity:0.75; font-size:12px;">⏳ ${escHtml(t('loading'))}</div>`;
-        positionCardSmart(clientX, clientY);
+        positionCardSmart(clientX, clientY, switchingLink);
 
         const domain = resolved.finalDomain;
         const info = await queryDomainInfo(domain);
@@ -2461,10 +2527,10 @@
             return;
         }
 
-        // If an on-demand shortener probe resolved a new domain, refresh existing badge if present
+        // If an on-demand shortener probe or SPA mutation resolved a new domain, refresh existing badge if present
         if (targetLink._lsBadge && targetLink._lsBadge._lsDomain !== domain) {
             targetLink._lsBadge._lsDomain = domain;
-            if (resolved.isRedirect) targetLink._lsBadge.classList.add('ls-redirected');
+            targetLink._lsBadge.classList.toggle('ls-redirected', Boolean(resolved.isRedirect));
             updateBadgeContent(targetLink._lsBadge, info);
         }
 
@@ -2596,7 +2662,7 @@
             });
         }
 
-        positionCardSmart(clientX, clientY);
+        positionCardSmart(clientX, clientY, switchingLink);
 
         const pinBtn = card.querySelector('#ls-pin-btn');
         if (pinBtn) {
@@ -2668,7 +2734,7 @@
                 const shodanEl = card.querySelector('#ls-shodan-row');
                 if (shodanEl) {
                     shodanEl.innerHTML = renderShodanSectionHtml(sh, info.ip);
-                    positionCardSmart(clientX, clientY);
+                    positionCardSmart(clientX, clientY, false);
                 }
             });
         }
@@ -2680,7 +2746,7 @@
         getLinkHref(link);
         if (!link.dataset || !link.dataset.lsCleanHref) {
             sanitizeLinkSync(link);
-        } else if (config.unwrapRedirects && config.rewriteLinks) {
+        } else if (config.rewriteLinks) {
             link.href = link.dataset.lsCleanHref;
         }
     }
@@ -2720,9 +2786,9 @@
 
         const sourceLink = badge ? (badge._lsLink || badge.closest('a[href]')) : link;
         const rel = e.relatedTarget;
-        // Guard against self-dismissal when cursor moves across child nodes of the same link, between link and its .ls-badge, or onto the Shadow DOM host card
+        // Guard against self-dismissal when cursor moves across child nodes of the same link, between link and its .ls-badge, or onto an open Shadow DOM host card
         if (rel) {
-            if (rel === hostEl) return;
+            if (rel === hostEl && card.style.display === 'block') return;
             if (sourceLink && typeof sourceLink.contains === 'function' && sourceLink.contains(rel)) return;
             if (sourceLink && sourceLink._lsBadge && typeof sourceLink._lsBadge.contains === 'function' && sourceLink._lsBadge.contains(rel)) return;
             if (badge && typeof badge.contains === 'function' && badge.contains(rel)) return;
@@ -2733,12 +2799,15 @@
             isTransitLocked = true;
             clearTimeout(transitTimer);
             transitTimer = setTimeout(() => { isTransitLocked = false; }, 420);
+            cardHideTimer = setTimeout(() => {
+                if (!isMouseOverCard && !isCardPinned) {
+                    hideHoverCard();
+                }
+            }, 380);
+        } else {
+            // Abort any in-flight pre-display showHoverCard (e.g., awaiting a slow shortener probe) so it cannot pop up after leaving the link
+            hoverRequestSeq++;
         }
-        cardHideTimer = setTimeout(() => {
-            if (!isMouseOverCard && !isCardPinned) {
-                hideHoverCard();
-            }
-        }, 380);
     });
 
     // ---------------------------------------------------------------------------
@@ -2942,6 +3011,8 @@
 
     function resetAndRescanBadges() {
         badgeScanGen++;
+        pendingObserveLinks.clear();
+        try { linkObserver.disconnect(); } catch (e) {}
         syncBadgeCssVariables();
         document.querySelectorAll('.ls-badge').forEach(b => {
             if (b._lsLink && b._lsLink._lsBadge === b) delete b._lsLink._lsBadge;
@@ -3012,17 +3083,22 @@
             if (!raw || !/^https?:\/\//i.test(raw) || seen.has(raw)) return;
             seen.add(raw);
 
-            let res = redirectCache.get(raw);
+            const expUrl = a.dataset && a.dataset.expandedUrl ? a.dataset.expandedUrl : '';
+            const stSuffix = `|st=${config.stripTrackers ? 1 : 0}`;
+            const lookupKey = expUrl ? `${raw}|${expUrl}${stSuffix}` : `${raw}${stSuffix}`;
+            let res = config.unwrapRedirects ? (redirectCache.get(lookupKey) || redirectCache.get(raw)) : null;
             let finalUrl = res ? res.finalUrl : raw;
             let cleanTargetUrl = res ? (res.cleanUrl || res.finalUrl) : raw;
             let strippedCount = res ? (res.strippedCount || 0) : 0;
             let isRedirect = res ? Boolean(res.isRedirect) : false;
 
             if (!res) {
-                let cur = raw;
-                for (let i = 0; i < 4; i++) {
-                    const next = unwrapSingleStatic(cur);
-                    if (next && next !== cur) { cur = next; isRedirect = true; } else break;
+                let cur = expUrl && /^https?:\/\//i.test(expUrl) && config.unwrapRedirects ? expUrl : raw;
+                if (config.unwrapRedirects) {
+                    for (let i = 0; i < 4; i++) {
+                        const next = unwrapSingleStatic(cur);
+                        if (next && next !== cur) { cur = next; isRedirect = true; } else break;
+                    }
                 }
                 const stripped = stripUrlTrackers(cur);
                 finalUrl = stripped.url;
@@ -3092,7 +3168,7 @@
                 ? `<span style="color:#10b981; font-weight:600; font-size:11px;">🔒 HTTPS</span>`
                 : `<a href="${safeHref('https://www.ssllabs.com/ssltest/analyze.html?d=' + encodeURIComponent(it.finalDom))}" target="_blank" rel="noopener" style="color:#ef4444; font-weight:700; font-size:11px; text-decoration:underline;">🔓 HTTP ⚠️</a>`;
             const shodanCell = (it.ports.length || it.vulns.length)
-                ? `<code>${escHtml(it.ports.slice(0, 6).join(', '))}</code>${it.vulns.length ? ` <span style="color:#f87171; font-weight:700;">🚨 ${it.vulns.length} CVE</span>` : ' <span style="color:#10b981;">✅ 0 CVE</span>'}`
+                ? `${it.ports.length ? `<code>${escHtml(it.ports.slice(0, 6).join(', '))}</code> ` : ''}${it.vulns.length ? `<span style="color:#f87171; font-weight:700;">🚨 ${it.vulns.length} CVE</span>` : '<span style="color:#10b981;">✅ 0 CVE</span>'}`
                 : '<span style="opacity:0.45;">-</span>';
             return `<tr data-search="${escHtml((it.finalDom + ' ' + it.ip + ' ' + it.country + ' ' + it.provider + ' ' + it.isp).toLowerCase())}">
                 <td><a href="${safeHref(it.finalUrl)}" target="_blank" rel="noopener" style="color:#60a5fa; font-weight:600; text-decoration:none;">${escHtml(it.finalDom)}</a><div style="font-size:10.5px; color:#64748b; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escHtml(it.cleanUrl || it.finalUrl)}</div></td>
@@ -3681,17 +3757,22 @@
             showToast(`📤 ${t('configExported')}`);
         };
 
-        drawer.querySelector('#ls-import-btn').onclick = () => {
+        drawer.querySelector('#ls-import-btn').onclick = async () => {
             const raw = window.prompt('Paste LinkScope Configuration JSON:');
             if (!raw) return;
             try {
                 const parsed = JSON.parse(raw);
-                config = Object.assign({}, DEFAULT_CONFIG, parsed);
-                if (config.dohProvider === 'quad9') config.dohProvider = 'dohpub';
-                config.accentColor = safeAccentColor(config.accentColor);
+                if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                    throw new Error('Config JSON must be an object');
+                }
+                config = normalizeConfig(parsed);
                 GM_setValue(STORAGE_KEY_CFG, config);
                 pendingSelectedLang = config.lang || 'auto';
+                currentUI = await getTranslatedUI(getActiveLang());
+                syncShadowStyles(config);
+                updateTriggerElement();
                 renderSettingsDrawer();
+                redirectCache.clear();
                 resetAndRescanBadges();
                 showToast(`📥 ${t('configImported')}`);
             } catch (e) {
@@ -3699,11 +3780,15 @@
             }
         };
 
-        drawer.querySelector('#ls-reset-btn').onclick = () => {
+        drawer.querySelector('#ls-reset-btn').onclick = async () => {
             config = Object.assign({}, DEFAULT_CONFIG);
             GM_setValue(STORAGE_KEY_CFG, config);
             pendingSelectedLang = config.lang || 'auto';
+            currentUI = await getTranslatedUI(getActiveLang());
+            syncShadowStyles(config);
+            updateTriggerElement();
             renderSettingsDrawer();
+            redirectCache.clear();
             resetAndRescanBadges();
             showToast(`🔄 ${t('configReset')}`);
         };
@@ -3715,6 +3800,7 @@
             saveBtn.disabled = true;
 
             const prevStructural = `${config.badgeEnabled}|${config.badgePosition}|${config.externalOnly}|${config.filterVisual}|${config.unwrapRedirects}|${config.rewriteLinks}|${config.stripTrackers}|${config.blacklist}`;
+            const prevRedirectPolicy = `${config.unwrapRedirects}|${config.stripTrackers}`;
 
             config.badgeEnabled = badgeEnableChk.checked;
             config.badgeFlag = drawer.querySelector('#cfg-bf-flag').checked;
@@ -3768,6 +3854,10 @@
             closeSettingsDrawer(false);
 
             const nextStructural = `${config.badgeEnabled}|${config.badgePosition}|${config.externalOnly}|${config.filterVisual}|${config.unwrapRedirects}|${config.rewriteLinks}|${config.stripTrackers}|${config.blacklist}`;
+            const nextRedirectPolicy = `${config.unwrapRedirects}|${config.stripTrackers}`;
+            if (prevRedirectPolicy !== nextRedirectPolicy) {
+                redirectCache.clear();
+            }
             if (prevStructural !== nextStructural) {
                 resetAndRescanBadges();
             } else {

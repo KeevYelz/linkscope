@@ -121,6 +121,7 @@ const instrumentedCode = code.replace(
       get config() { return config; },
       get dynamicI18nCache() { return dynamicI18nCache; },
       loadConfig,
+      normalizeConfig,
       getActiveLang,
       chunkTranslationEntries,
       translateChunkRequest,
@@ -129,12 +130,16 @@ const instrumentedCode = code.replace(
       getIpWhoisUrl,
       getShodanHostUrl,
       getDohEndpoints,
+      resolveDNS,
+      isPrivateOrLocalIp,
       queryGeoIP,
       queryDomainInfo,
       fetchShodanInternetDB,
+      fetchLiveRDAP,
       renderShodanSectionHtml,
       stripUrlTrackers,
       unwrapSingleStatic,
+      extractHtmlRedirect,
       resolveFinalUrl,
       sanitizeLinkElement,
       sanitizeLinkSync,
@@ -865,7 +870,110 @@ const instrumentedCode = code.replace(
   const cachedDict = await T.getTranslatedUI('de');
   assert.strictEqual(sandbox.__xhrLog.length, xhrCountAfterFull, 'Subsequent getTranslatedUI("de") must hit persistent cache with zero XHR');
   assert.strictEqual(cachedDict, T.dynamicI18nCache['de']);
-  console.log('✓ All edge-case hardening regressions (Shodan 429/500, missing IP MD, SPA reuse, stale badge guard, partial translation non-poisoning) verified.');
+
+  // 12f. HTTP status: 0 rejection & mismatched translation line-count non-poisoning
+  xhrResponder = (opts) => {
+    Promise.resolve().then(() => {
+      if (opts.url.includes('translate.googleapis.com')) {
+        opts.onload({ status: 0, responseText: JSON.stringify([[['Blocked']]]) });
+      } else if (opts.url.includes('rdap.arin.net')) {
+        opts.onload({ status: 0, responseText: JSON.stringify({ name: 'FAKE' }) });
+      }
+    });
+    return { abort: () => {} };
+  };
+  assert.strictEqual(await T.translateChunkRequest('fr', 'Display'), null, 'translateChunkRequest must reject HTTP status 0');
+  assert.strictEqual(await T.fetchLiveRDAP('198.51.100.71'), null, 'fetchLiveRDAP must reject HTTP status 0');
+
+  xhrResponder = (opts) => {
+    if (opts.url.includes('translate.googleapis.com')) {
+      Promise.resolve().then(() => {
+        // Return only 1 line when chunk has dozens of keys (simulates newline collapse / captive portal)
+        opts.onload({ status: 200, responseText: JSON.stringify([[['Collapsed Single Line']]]) });
+      });
+    }
+    return { abort: () => {} };
+  };
+  const misalignedDict = await T.getTranslatedUI('it');
+  assert.strictEqual(misalignedDict.tabGeneral, T.I18N_BASE['en'].tabGeneral, 'Misaligned translation chunk must NOT shift or corrupt English fallback labels');
+  assert.strictEqual(T.dynamicI18nCache['it'], undefined, 'Misaligned translation chunk MUST NOT persist into dynamicI18nCache');
+
+  // 12g. Shortener probe error/timeout non-poisoning, synchronous onreadystatechange TDZ safety, meta-refresh &amp; decode
+  let bitlyRetryCount = 0;
+  xhrResponder = (opts) => {
+    if (opts.url.includes('bit.ly/flaky-retry')) {
+      bitlyRetryCount++;
+      if (bitlyRetryCount === 1) {
+        Promise.resolve().then(() => opts.onerror());
+      } else {
+        // Synchronously fire onreadystatechange to verify no TDZ ReferenceError on req.abort()
+        opts.onreadystatechange({ readyState: 2, finalUrl: 'https://www.google.com/url?q=https%3A%2F%2Ffinal.example.org%2Fok%3Futm_source%3Dbitly' });
+      }
+    }
+    return { abort: () => {} };
+  };
+  const flakyFail = await T.resolveFinalUrl('https://bit.ly/flaky-retry', null, { allowNetworkProbe: true });
+  assert.strictEqual(flakyFail.unprobedShortener, true, 'Failed shortener probe must remain unprobed so retries are allowed');
+  const flakyOk = await T.resolveFinalUrl('https://bit.ly/flaky-retry', null, { allowNetworkProbe: true });
+  assert.strictEqual(flakyOk.finalUrl, 'https://final.example.org/ok', 'Retry after failed shortener probe must succeed and unwrap multi-hop redirect');
+  assert.strictEqual(flakyOk.unprobedShortener, false);
+  assert.strictEqual(
+    T.extractHtmlRedirect('<meta http-equiv="refresh" content="0;url=https://example.org/p?a=1&amp;b=2">'),
+    'https://example.org/p?a=1&b=2',
+    'extractHtmlRedirect must decode &amp; entities in meta-refresh URLs'
+  );
+
+  // 12h. Settings toggle link restoration: disabling stripTrackers / rewriteLinks / blacklisting restores lsOrigHref & clears lsCleanHref
+  const toggleLink = Object.assign(createMockEl('a'), { href: 'https://track.example.org/page?utm_source=x&id=7' });
+  T.sanitizeLinkSync(toggleLink);
+  assert.strictEqual(toggleLink.href, 'https://track.example.org/page?id=7', 'Tracker must be stripped initially');
+  assert.strictEqual(toggleLink.dataset.lsCleanHref, 'https://track.example.org/page?id=7');
+
+  T.config.stripTrackers = false;
+  T.sanitizeLinkSync(toggleLink);
+  assert.strictEqual(toggleLink.href, 'https://track.example.org/page?utm_source=x&id=7', 'Disabling stripTrackers must restore original href');
+  assert.strictEqual(toggleLink.dataset.lsCleanHref, undefined, 'Disabling stripTrackers must clear stale lsCleanHref');
+
+  // unwrapRedirects=false with rewriteLinks=true & stripTrackers=true must still strip trackers on direct links
+  T.config.stripTrackers = true;
+  T.config.unwrapRedirects = false;
+  T.sanitizeLinkSync(toggleLink);
+  assert.strictEqual(toggleLink.href, 'https://track.example.org/page?id=7', 'Tracker stripping must still work when unwrapRedirects=false and rewriteLinks=true');
+  T.config.unwrapRedirects = true;
+
+  // Blacklisting domain must restore original href
+  const prevBlack = T.config.blacklist;
+  T.config.blacklist = 'track.example.org';
+  T.sanitizeLinkSync(toggleLink);
+  assert.strictEqual(toggleLink.href, 'https://track.example.org/page?utm_source=x&id=7', 'Blacklisting domain must restore original href');
+  assert.strictEqual(toggleLink.dataset.lsCleanHref, undefined, 'Blacklisting domain must clear lsCleanHref');
+  T.config.blacklist = prevBlack;
+
+  // 12i. Markdown card empty-URL consistency (no false HTTP label), IPv6 literal DNS/private checks, normalizeConfig guards & RSS/JSON doc guard
+  assert(!mdEmpty.includes('🔓 HTTP'), 'Empty destination URL in Markdown card must NOT falsely print (🔓 HTTP)');
+  const mdParen = T.buildMarkdownSecurityCard({ domain: 'a(b).example.com', rootDomain: 'example.com', ip: '1.1.1.1', code: 'us' }, { cleanUrl: 'https://a(b).example.com/' }, null);
+  assert(mdParen.includes('a%28b%29.example.com'), 'Markdown audit links must escape parentheses');
+
+  sandbox.__xhrLog.length = 0;
+  const ipv6Dns = await T.resolveDNS('[2606:4700:4700::1111]');
+  assert.strictEqual(ipv6Dns.ip, '2606:4700:4700::1111', 'IPv6 literal hostname must resolve locally without DoH query');
+  assert.strictEqual(sandbox.__xhrLog.length, 0, 'IPv6 literal must fire zero DoH XHR');
+  assert.strictEqual(T.isPrivateOrLocalIp('[::1]'), true);
+  assert.strictEqual(T.isPrivateOrLocalIp('::ffff:127.0.0.1'), true);
+  assert.strictEqual(T.isPrivateOrLocalIp('2606:4700:4700::1111'), false);
+
+  const normCorrupt = T.normalizeConfig({ badgeEnabled: false, hoverMode: 'badge_only', blacklist: ['not-a-string'], dohProvider: 'quad9', accentColor: 'javascript:alert(1)' });
+  assert.strictEqual(normCorrupt.hoverMode, 'always', 'normalizeConfig must resolve badgeEnabled=false + hoverMode=badge_only deadlock');
+  assert.strictEqual(normCorrupt.dohProvider, 'dohpub');
+  assert.strictEqual(typeof normCorrupt.blacklist, 'string');
+  assert.strictEqual(normCorrupt.accentColor, '#3b82f6');
+
+  const rssSandbox = createSandbox({ docBody: createMockEl('body'), contentType: 'application/rss+xml' });
+  vm.createContext(rssSandbox);
+  vm.runInContext(instrumentedCode, rssSandbox);
+  assert.strictEqual(rssSandbox.__LS_TEST__, undefined, 'Script must early-return on application/rss+xml');
+
+  console.log('✓ All edge-case hardening regressions (Shodan 429/500, missing IP MD, SPA reuse, stale badge guard, partial/misaligned translate, shortener error retry, settings link restoration, IPv6 literal, normalizeConfig) verified.');
 
   console.log('\n🎉 ALL 12 UNIT & REGRESSION SUITES PASSED (100%)!');
 })().catch((err) => {

@@ -1,11 +1,12 @@
 const fs = require('fs');
 const path = require('path');
 const assert = require('assert');
-const dns = require('dns');
+const net = require('net');
 
-// Avoid IPv6 blackhole stalls (e.g., AFRINIC AAAA connect timeouts on IPv4-preferred networks)
-if (typeof dns.setDefaultResultOrder === 'function') {
-  dns.setDefaultResultOrder('ipv4first');
+// Raise Node Happy Eyeballs SYN attempt timeout from 250ms to 800ms so high-RTT dual-stack RIRs (LACNIC/AFRINIC)
+// neither abort valid >250ms IPv4 SYNs nor stall behind broken single-stack IPv4/IPv6 routes
+if (typeof net.setDefaultAutoSelectFamilyAttemptTimeout === 'function') {
+  net.setDefaultAutoSelectFamilyAttemptTimeout(800);
 }
 
 const scriptPath = path.join(__dirname, '..', 'apps', 'userscript', 'src', 'linkscope.user.js');

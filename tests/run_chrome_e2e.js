@@ -48,6 +48,7 @@ const htmlContent = `<!DOCTYPE html>
     <p><a id="lnk-xss" href="https://xss-host.example.net/test">XSS Payload Host</a></p>
     <p><a id="lnk-slow" href="https://slow-race.example.net/a">Slow Race Link</a></p>
     <p><a id="lnk-fast" href="https://fast-race.example.net/b">Fast Race Link</a></p>
+    <p><a id="lnk-slow-short" href="https://bit.ly/e2e-slow-short">Slow Shortener Link</a></p>
   </div>
   <pre id="e2e-results">PENDING</pre>
 
@@ -56,6 +57,7 @@ const htmlContent = `<!DOCTYPE html>
     const __clipboard = [];
     window.__LS_XSS_FIRED = false;
     window.__LS_SLOW_RESOLVER = null;
+    window.__LS_SHORT_RESOLVER = null;
 
     window.GM_getValue = (k, def) => (k in __gmStore ? __gmStore[k] : def);
     window.GM_setValue = (k, v) => { __gmStore[k] = v; };
@@ -65,6 +67,13 @@ const htmlContent = `<!DOCTYPE html>
       if (opts.url.includes('slow-race.example.net')) {
         window.__LS_SLOW_RESOLVER = () => opts.onload({
           responseText: JSON.stringify({ Answer: [{ type: 1, data: '198.51.100.77' }] })
+        });
+        return { abort: () => {} };
+      }
+      if (opts.url.includes('bit.ly/e2e-slow-short')) {
+        window.__LS_SHORT_RESOLVER = () => opts.onload({
+          finalUrl: 'https://final-short.example.org/done',
+          responseText: ''
         });
         return { abort: () => {} };
       }
@@ -153,6 +162,7 @@ const htmlContent = `<!DOCTYPE html>
         const lnkXss = document.getElementById('lnk-xss');
         const lnkSlow = document.getElementById('lnk-slow');
         const lnkFast = document.getElementById('lnk-fast');
+        const lnkSlowShort = document.getElementById('lnk-slow-short');
 
         for (const el of [lnkAmazon, lnkRedir, lnkOauth, lnkYtSi, lnkNonYtSi, lnkHeading, lnkPhish, lnkXss]) {
           await E.processSingleLinkBadge(el);
@@ -223,10 +233,34 @@ const htmlContent = `<!DOCTYPE html>
         lnkRedir.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
         const spaReuseCleanedHref = lnkRedir.href;
 
-        // 7. Test resetAndRescanBadges clears a._lsBadge & removes old badges cleanly
+        // 7. Test pre-display mouseout aborts slow shortener showHoverCard (no zombie card pops up)
+        E.hideHoverCard();
+        const zombiePromise = E.showHoverCard(200, 200, lnkSlowShort, false);
+        await new Promise(r => setTimeout(r, 15));
+        lnkSlowShort.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }));
+        if (window.__LS_SHORT_RESOLVER) window.__LS_SHORT_RESOLVER();
+        await zombiePromise;
+        await new Promise(r => setTimeout(r, 30));
+        const noZombieCardOnEarlyMouseout = E.card.style.display === 'none';
+
+        // 8. Test pinning Badge A at (80, 80) then switching pinned card to Badge B at (420, 380) repositions card
+        await E.showHoverCard(80, 80, lnkAmazon, true);
+        const pinnedPosALeft = E.card.style.left;
+        const pinnedPosATop = E.card.style.top;
+        await E.showHoverCard(420, 380, lnkHeading, true);
+        const pinnedSwitchRepositioned = (E.card.style.left !== pinnedPosALeft || E.card.style.top !== pinnedPosATop) && E.card.innerHTML.includes('cloudflare.com');
+        E.hideHoverCard();
+
+        // 9. Test disabling stripTrackers + resetAndRescanBadges restores original href & clears lsCleanHref
+        const preRestoreNonYtHref = lnkNonYtSi.href;
+        const preRestoreYtHref = lnkYtSi.href;
+        E.config.stripTrackers = false;
         E.config.badgeEnabled = false;
         E.resetAndRescanBadges();
+        lnkNonYtSi.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+        const stripOffRestoredHref = lnkNonYtSi.href;
         const resetClearedBadgesAndRefs = document.querySelectorAll('.ls-badge').length === 0 && !lnkAmazon._lsBadge && !lnkRedir._lsBadge;
+        E.config.stripTrackers = true;
         E.config.badgeEnabled = true;
 
         const report = {
@@ -237,10 +271,13 @@ const htmlContent = `<!DOCTYPE html>
           amazonHrefPureUntouched: lnkAmazon.href,
           redirHrefPureUnwrapped: preSpaRedirHref,
           spaReuseCleanedHref,
+          noZombieCardOnEarlyMouseout,
+          pinnedSwitchRepositioned,
+          stripOffRestoredHref,
           resetClearedBadgesAndRefs,
           oauthHrefPreserved: lnkOauth.href,
-          ytShortUnwrappedAndSiStripped: lnkYtSi.href,
-          nonYtSiPreserved: lnkNonYtSi.href,
+          ytShortUnwrappedAndSiStripped: preRestoreYtHref,
+          nonYtSiPreserved: preRestoreNonYtHref,
           headingStylesPreserved: lnkHeadingH3.style.overflow === 'hidden' && lnkHeadingH3.style.webkitLineClamp === '2',
           phishBadgeFlagged: preResetPhishFlagged,
           cardHasWhoisOrg: shopeeCardHtml.includes('https://who.is/whois/shopee.tw'),
@@ -294,6 +331,9 @@ assert.strictEqual(result.badgeHasEmojiFlag, true, 'Badge must render CSP-immune
 assert.strictEqual(result.amazonHrefPureUntouched, 'https://www.amazon.com/dp/B08N5WRWNW', 'Amazon direct link must remain 100% pure (zero affiliate injection)');
 assert.strictEqual(result.redirHrefPureUnwrapped, 'https://shopee.tw/item/999', 'Google redirect to Shopee must unwrap & strip trackers with zero affiliate injection');
 assert.strictEqual(result.spaReuseCleanedHref, 'https://spa-next.example.org/item', 'SPA-mutated link on mousedown must sanitize the new URL instead of reverting to stale clean href');
+assert.strictEqual(result.noZombieCardOnEarlyMouseout, true, 'Leaving a slow shortener link before card renders must abort showHoverCard and leave no zombie card');
+assert.strictEqual(result.pinnedSwitchRepositioned, true, 'Switching a pinned hover card to a second link must reposition the card near the new link');
+assert.strictEqual(result.stripOffRestoredHref, 'https://docs.example.org/search?si=page2&utm_campaign=test', 'Disabling stripTrackers + resetAndRescanBadges must restore original href and clear lsCleanHref');
 assert.strictEqual(result.resetClearedBadgesAndRefs, true, 'resetAndRescanBadges must remove badges and clear stale _lsBadge refs on anchors');
 assert.strictEqual(result.oauthHrefPreserved, 'https://github.com/login/oauth/authorize?client_id=abc123&redirect_url=https%3A%2F%2Fapp.example.com%2Fcb', 'GitHub OAuth authorize URL must NOT be unwrapped or altered');
 assert.strictEqual(result.ytShortUnwrappedAndSiStripped, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=12', 'youtu.be link must resolve statically and strip ?si=');
