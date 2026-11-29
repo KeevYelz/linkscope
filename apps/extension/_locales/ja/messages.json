@@ -1,0 +1,23 @@
+{
+  "extName": {
+    "message": "LinkScope — 0ms オフライン GeoIP・脅威＆リダイレクト検査"
+  },
+  "extShortName": {
+    "message": "LinkScope"
+  },
+  "extDescription": {
+    "message": "0ms ローカル IPv4/ASN GeoIP、リフローゼロ変形バッジ、216+ SVG 国旗、Shodan CVE 警告、OAuth 保護リダイレクト展開＆サイドパネル戦情室。"
+  },
+  "actionTitle": {
+    "message": "LinkScope コマンドデッキ"
+  },
+  "warRoomTitle": {
+    "message": "LinkScope 戦情室"
+  },
+  "ctxInspectWarRoom": {
+    "message": "LinkScope 戦情室でリンクを検査"
+  },
+  "ctxCopyMdCard": {
+    "message": "LinkScope Markdown セキュリティカードをコピー"
+  }
+}

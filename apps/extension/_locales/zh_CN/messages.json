@@ -1,0 +1,23 @@
+{
+  "extName": {
+    "message": "LinkScope — 0ms 离线 GeoIP、跳转穿透与安全战情室"
+  },
+  "extShortName": {
+    "message": "LinkScope"
+  },
+  "extDescription": {
+    "message": "0ms 本地离线 IPv4/ASN GeoIP、零重排动态变形 Shadow DOM 徽章、216+ 矢量国旗、Shodan CVE 漏洞警示与侧边栏战情室。"
+  },
+  "actionTitle": {
+    "message": "LinkScope 控制台"
+  },
+  "warRoomTitle": {
+    "message": "LinkScope 情报战情室"
+  },
+  "ctxInspectWarRoom": {
+    "message": "在 LinkScope 战情室查看此链接"
+  },
+  "ctxCopyMdCard": {
+    "message": "复制 LinkScope Markdown 安全审查卡"
+  }
+}

@@ -1,10 +1,11 @@
 // LinkScope MV3 Background Service Worker
 // - 0ms Local Offline GeoIP/ASN/Country lookup (< 2 MB LSGP v1 binary DB)
-// - 100% Webpage-CSP-Immune DoH, Shodan InternetDB, Live RDAP, Shortener Probing & Online GeoIP Fallback
-// - Real-time Per-Tab Link Intelligence Store for Popup & Side Panel War-Room
+// - 100% Webpage-CSP-Immune DoH (MAX_CONCURRENT=6 queue), Shodan InternetDB, Live RDAP, Shortener Probing & Smart Hybrid Online City Enrichment
+// - Session-Persisted Real-time Per-Tab Link Intelligence Store for Popup & Side Panel War-Room
 
 import {
     loadOfflineGeoIPFromGzip,
+    createConcurrencyQueue,
     resolveDNS,
     queryOnlineGeoIP,
     fetchShodanInternetDB,
@@ -19,11 +20,15 @@ import {
     buildMarkdownSecurityCard,
     isPrivateOrLocalIp
 } from '../vendor/core/index.js';
+import { createTranslator } from './i18n.js';
 
 const STORAGE_CFG_KEY = 'linkscope_ext_config_v2';
 const STORAGE_DOMAIN_CACHE_KEY = 'linkscope_ext_domain_cache_v2';
+const STORAGE_TAB_INTEL_KEY = 'linkscope_tab_intel_session_v1';
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const CACHE_MAX = 1500;
+const MAX_CONCURRENT_DOH = 6;
+const MAX_CONCURRENT_GEO_ONLINE = 2;
 
 let geoDbPromise = null;
 let geoDbInstance = null;
@@ -32,15 +37,29 @@ let geoDbLoadMs = 0;
 let cachedConfig = { ...DEFAULT_EXTENSION_CONFIG };
 let configLoadedPromise = null;
 let cacheHydratedPromise = null;
+let tabIntelHydratedPromise = null;
 let configPersistTimer = null;
+let tabIntelPersistTimer = null;
+
 const domainCache = new Map();
 const shodanCache = new Map();
 const rdapCache = new Map();
+const inflightDns = new Map();
+const inflightOnlineGeo = new Map();
 const inflightDomain = new Map();
 const inflightShodan = new Map();
 
+const dohQueue = createConcurrencyQueue(MAX_CONCURRENT_DOH);
+const onlineGeoQueue = createConcurrencyQueue(MAX_CONCURRENT_GEO_ONLINE);
+
 // Per-tab live intelligence: tabId -> { host, url, updatedAt, links: Map<finalUrl, row>, focusedDomain }
 const tabIntelMap = new Map();
+
+function isValidCachedEntry(entry) {
+    if (!entry || !entry.ip) return false;
+    // Never treat an empty country code on a public IP as a valid 24h cache entry (prevents cache poisoning)
+    return Boolean(entry.code) || isPrivateOrLocalIp(entry.ip);
+}
 
 function ensureConfigLoaded() {
     if (!configLoadedPromise) {
@@ -81,7 +100,6 @@ async function saveConfig(nextCfg) {
     await ensureConfigLoaded();
     cachedConfig = normalizeExtensionConfig(nextCfg);
     schedulePersistConfig(cachedConfig);
-    // Broadcast updated config to all tabs & side panels
     try {
         const tabs = await chrome.tabs.query({});
         for (const tab of tabs) {
@@ -125,7 +143,7 @@ function ensureCacheHydrated() {
                 if (!raw || typeof raw !== 'object') return;
                 const now = Date.now();
                 for (const [dom, entry] of Object.entries(raw)) {
-                    if (entry && entry.ts && (now - entry.ts < CACHE_TTL_MS) && entry.ip) {
+                    if (entry && entry.ts && (now - entry.ts < CACHE_TTL_MS) && isValidCachedEntry(entry)) {
                         if (!domainCache.has(dom)) domainCache.set(dom, entry);
                         if (entry.shodan && !shodanCache.has(entry.ip)) shodanCache.set(entry.ip, entry.shodan);
                     }
@@ -136,12 +154,67 @@ function ensureCacheHydrated() {
     return cacheHydratedPromise;
 }
 
+function ensureTabIntelHydrated() {
+    if (!tabIntelHydratedPromise) {
+        tabIntelHydratedPromise = (async () => {
+            try {
+                if (!chrome.storage?.session) return;
+                const res = await chrome.storage.session.get(STORAGE_TAB_INTEL_KEY);
+                const raw = res && res[STORAGE_TAB_INTEL_KEY];
+                if (!raw || typeof raw !== 'object') return;
+                for (const [tidStr, snap] of Object.entries(raw)) {
+                    const tid = Number(tidStr);
+                    if (!Number.isInteger(tid) || !snap || tabIntelMap.has(tid)) continue;
+                    const links = new Map();
+                    if (Array.isArray(snap.items)) {
+                        for (const item of snap.items) {
+                            if (item && item.cleanUrl) links.set(item.cleanUrl, item);
+                        }
+                    }
+                    tabIntelMap.set(tid, {
+                        tabId: tid,
+                        url: snap.url || '',
+                        host: snap.host || '',
+                        updatedAt: snap.updatedAt || Date.now(),
+                        focusedDomain: snap.focusedDomain || '',
+                        links
+                    });
+                }
+            } catch (e) {}
+        })();
+    }
+    return tabIntelHydratedPromise;
+}
+
+function schedulePersistTabIntel() {
+    if (!chrome.storage?.session) return;
+    clearTimeout(tabIntelPersistTimer);
+    tabIntelPersistTimer = setTimeout(async () => {
+        try {
+            const entries = Array.from(tabIntelMap.entries())
+                .sort((a, b) => (b[1].updatedAt || 0) - (a[1].updatedAt || 0))
+                .slice(0, 12);
+            const payload = {};
+            for (const [tid, st] of entries) {
+                payload[String(tid)] = {
+                    url: st.url,
+                    host: st.host,
+                    updatedAt: st.updatedAt,
+                    focusedDomain: st.focusedDomain || '',
+                    items: Array.from(st.links.values()).slice(0, 250)
+                };
+            }
+            await chrome.storage.session.set({ [STORAGE_TAB_INTEL_KEY]: payload });
+        } catch (e) {}
+    }, 350);
+}
+
 let persistTimer = null;
 function schedulePersistCache() {
     clearTimeout(persistTimer);
     persistTimer = setTimeout(async () => {
         try {
-            const entries = Array.from(domainCache.entries());
+            const entries = Array.from(domainCache.entries()).filter(([, v]) => isValidCachedEntry(v));
             entries.sort((a, b) => (b[1].ts || 0) - (a[1].ts || 0));
             const trimmed = Object.fromEntries(entries.slice(0, CACHE_MAX));
             await chrome.storage.local.set({ [STORAGE_DOMAIN_CACHE_KEY]: trimmed });
@@ -150,18 +223,41 @@ function schedulePersistCache() {
 }
 
 /**
- * Core Domain Intelligence Resolver:
- * 1. DoH A/CNAME resolution via Service Worker (100% webpage CSP-immune)
- * 2. 0ms Local Offline GeoIP/ASN/Country lookup (LSGP v1)
- * 3. Online GeoIP fallback ONLY if IP is unknown offline (or optional on-hover city enrichment)
+ * Coalesced, concurrency-bounded DoH resolver (MAX_CONCURRENT_DOH = 6).
  */
-async function resolveDomainIntel(domain, { enrichCity = false } = {}) {
+function resolveDnsQueued(cleanDom, provider) {
+    const dnsKey = `${cleanDom}|${provider || 'google'}`;
+    if (inflightDns.has(dnsKey)) return inflightDns.get(dnsKey);
+    const p = dohQueue.enqueue(() => resolveDNS(cleanDom, { provider: provider || 'google' }))
+        .finally(() => inflightDns.delete(dnsKey));
+    inflightDns.set(dnsKey, p);
+    return p;
+}
+
+/**
+ * Coalesced, throttled online GeoIP lookup (MAX_CONCURRENT_GEO_ONLINE = 2) per IP.
+ */
+function queryOnlineGeoQueued(ip) {
+    if (inflightOnlineGeo.has(ip)) return inflightOnlineGeo.get(ip);
+    const p = onlineGeoQueue.enqueue(() => queryOnlineGeoIP(ip))
+        .finally(() => inflightOnlineGeo.delete(ip));
+    inflightOnlineGeo.set(ip, p);
+    return p;
+}
+
+/**
+ * Core Domain Intelligence Resolver:
+ * 1. Concurrency-queued DoH A/CNAME resolution via Service Worker (100% webpage CSP-immune)
+ * 2. 0ms Local Offline GeoIP/ASN/Country lookup (LSGP v1)
+ * 3. Online GeoIP fallback if IP isn't in offline DB, OR Smart Hybrid city enrichment (24h cached)
+ */
+async function resolveDomainIntel(domain, { enrichCity = false, senderTabId = null } = {}) {
     const cleanDom = String(domain || '').trim().toLowerCase();
     if (!cleanDom) return null;
 
     await ensureCacheHydrated();
     const existing = domainCache.get(cleanDom);
-    if (existing && existing.ip && (!enrichCity || (existing.city && existing.city !== '-'))) {
+    if (existing && isValidCachedEntry(existing) && (!enrichCity || (existing.city && existing.city !== '-'))) {
         return existing;
     }
 
@@ -177,7 +273,7 @@ async function resolveDomainIntel(domain, { enrichCity = false } = {}) {
         let cname = existing?.cname || null;
 
         if (!ip) {
-            const dns = await resolveDNS(cleanDom, { provider: cfg.dohProvider || 'google' });
+            const dns = await resolveDnsQueued(cleanDom, cfg.dohProvider || 'google');
             if (!dns || !dns.ip) return null;
             ip = dns.ip;
             ping = dns.ping;
@@ -198,12 +294,12 @@ async function resolveDomainIntel(domain, { enrichCity = false } = {}) {
         let provider = offlineHit?.provider || detectCloudProvider(isp, '', cname, cleanDom, offlineHit?.asnNum || 0);
         let geoSource = offlineHit ? 'offline:lsgp' : (existing?.geoSource || '');
 
-        // Step 3: Online GeoIP fallback ONLY when IP isn't found offline, or on-demand city enrichment when hovering
+        // Step 3: Online GeoIP fallback when IP isn't found offline, or Smart Hybrid city enrichment
         const needOnlineFallback = !code && !isPrivateOrLocalIp(ip);
         const needCityEnrich = enrichCity && cfg.enrichCityOnline !== false && (!city || city === '-') && !isPrivateOrLocalIp(ip);
 
         if (needOnlineFallback || needCityEnrich) {
-            const online = await queryOnlineGeoIP(ip);
+            const online = await queryOnlineGeoQueued(ip);
             if (online) {
                 if (!code && online.code) code = online.code;
                 if (online.rawCountry) rawCountry = online.rawCountry;
@@ -245,8 +341,37 @@ async function resolveDomainIntel(domain, { enrichCity = false } = {}) {
             ts: Date.now()
         };
 
-        domainCache.set(cleanDom, info);
-        schedulePersistCache();
+        // Guard against 24h cache poisoning when both offline DB and online fallback fail transiently
+        if (isValidCachedEntry(info)) {
+            const prevCity = existing?.city || '-';
+            domainCache.set(cleanDom, info);
+            schedulePersistCache();
+
+            // Propagate newly enriched city to War-Room tab rows and page badges sharing this domain
+            if (info.city && info.city !== '-' && info.city !== prevCity) {
+                await ensureTabIntelHydrated();
+                for (const [tid, st] of tabIntelMap.entries()) {
+                    let touched = false;
+                    for (const row of st.links.values()) {
+                        if (row.finalDom === cleanDom) {
+                            row.city = info.city;
+                            row.geoSource = info.geoSource;
+                            touched = true;
+                        }
+                    }
+                    if (touched) {
+                        schedulePersistTabIntel();
+                        broadcastTabIntel(tid);
+                    }
+                }
+                if (senderTabId) {
+                    chrome.tabs.sendMessage(senderTabId, { type: 'LS_DOMAIN_ENRICHED', domain: cleanDom, info }).catch(() => {});
+                }
+            }
+        } else {
+            info.transientGeoMiss = true;
+        }
+
         return info;
     })().finally(() => {
         inflightDomain.delete(flightKey);
@@ -272,7 +397,7 @@ async function resolveShodan(ip, domain = '') {
                 entry.shodan = res;
                 schedulePersistCache();
             }
-            // Also update any tab rows referencing this IP
+            await ensureTabIntelHydrated();
             for (const [tabId, state] of tabIntelMap.entries()) {
                 let touched = false;
                 for (const row of state.links.values()) {
@@ -293,6 +418,7 @@ async function resolveShodan(ip, domain = '') {
                     }
                 }
                 if (touched) {
+                    schedulePersistTabIntel();
                     updateActionBadgeForTab(tabId);
                     broadcastTabIntel(tabId);
                 }
@@ -377,7 +503,6 @@ async function probeShortenerUrl(rawUrl, { forceNetworkProbe = false } = {}) {
         probeUrl: probeFetch
     });
 
-    // Optional explicit probe (e.g., for testing or custom shortener redirectors)
     if (forceNetworkProbe && resolved && !resolved.isRedirect && cfg.probeShorteners !== false) {
         try {
             const probed = await probeFetch(resolved.finalUrl);
@@ -485,6 +610,15 @@ function broadcastTabIntel(tabId) {
     }).catch(() => {});
 }
 
+function getLocalizedMessage(key, fallback) {
+    try {
+        const msg = chrome.i18n && typeof chrome.i18n.getMessage === 'function' ? chrome.i18n.getMessage(key) : '';
+        return msg || fallback;
+    } catch (e) {
+        return fallback;
+    }
+}
+
 // Lifecycle & Context Menus
 chrome.runtime.onInstalled.addListener(async () => {
     await ensureConfigLoaded();
@@ -493,12 +627,12 @@ chrome.runtime.onInstalled.addListener(async () => {
         chrome.contextMenus.removeAll(() => {
             chrome.contextMenus.create({
                 id: 'ls-inspect-warroom',
-                title: 'Inspect Link in LinkScope War-Room',
+                title: getLocalizedMessage('ctxInspectWarRoom', 'Inspect Link in LinkScope War-Room'),
                 contexts: ['link']
             });
             chrome.contextMenus.create({
                 id: 'ls-copy-md-card',
-                title: 'Copy LinkScope Markdown Security Card',
+                title: getLocalizedMessage('ctxCopyMdCard', 'Copy LinkScope Markdown Security Card'),
                 contexts: ['link']
             });
         });
@@ -507,6 +641,7 @@ chrome.runtime.onInstalled.addListener(async () => {
 
 chrome.contextMenus?.onClicked.addListener(async (info, tab) => {
     if (!info.linkUrl || !tab?.id) return;
+    await ensureTabIntelHydrated();
     if (info.menuItemId === 'ls-inspect-warroom') {
         await openWarRoomPanel(tab.id);
         const resolved = await probeShortenerUrl(info.linkUrl);
@@ -515,7 +650,7 @@ chrome.contextMenus?.onClicked.addListener(async (info, tab) => {
             try { pageHost = new URL(tab.url || '').hostname; } catch (e) {}
             const st = getOrCreateTabState(tab.id, tab.url || '', pageHost);
             st.focusedDomain = resolved.finalDomain;
-            const domInfo = await resolveDomainIntel(resolved.finalDomain, { enrichCity: true });
+            const domInfo = await resolveDomainIntel(resolved.finalDomain, { enrichCity: true, senderTabId: tab.id });
             if (domInfo) {
                 const risk = computeLinkRisk({
                     domain: resolved.finalDomain,
@@ -551,22 +686,26 @@ chrome.contextMenus?.onClicked.addListener(async (info, tab) => {
                     geoSource: domInfo.geoSource,
                     risk
                 });
+                schedulePersistTabIntel();
                 broadcastTabIntel(tab.id);
             }
         }
     } else if (info.menuItemId === 'ls-copy-md-card') {
+        const cfg = await ensureConfigLoaded();
+        const i18n = createTranslator(cfg.lang);
         const resolved = await probeShortenerUrl(info.linkUrl);
         if (resolved?.finalDomain) {
-            const domInfo = await resolveDomainIntel(resolved.finalDomain, { enrichCity: true });
+            const domInfo = await resolveDomainIntel(resolved.finalDomain, { enrichCity: true, senderTabId: tab.id });
             const shodan = domInfo?.ip ? await resolveShodan(domInfo.ip, resolved.finalDomain) : null;
-            const md = buildMarkdownSecurityCard(domInfo || { domain: resolved.finalDomain }, resolved, shodan);
-            chrome.tabs.sendMessage(tab.id, { type: 'LS_COPY_TEXT', text: md, toast: 'Markdown Security Card copied' }).catch(() => {});
+            const md = buildMarkdownSecurityCard(domInfo || { domain: resolved.finalDomain }, resolved, shodan, { lang: i18n.locale, nameFormat: cfg.nameFormat });
+            chrome.tabs.sendMessage(tab.id, { type: 'LS_COPY_TEXT', text: md, toast: i18n.t('markdownCopied') }).catch(() => {});
         }
     }
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
     tabIntelMap.delete(tabId);
+    schedulePersistTabIntel();
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
@@ -581,6 +720,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
             focusedDomain: '',
             links: new Map()
         });
+        schedulePersistTabIntel();
         updateActionBadgeForTab(tabId);
         broadcastTabIntel(tabId);
     }
@@ -595,11 +735,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             switch (msg.type) {
                 case 'LS_GET_CONFIG': {
                     const cfg = await ensureConfigLoaded();
+                    await ensureCacheHydrated();
                     const db = await ensureOfflineGeoDb();
                     sendResponse({
                         ok: true,
                         config: cfg,
                         dbStats: db ? db.getStats() : null,
+                        cacheCount: domainCache.size,
                         geoDbLoadMs
                     });
                     return;
@@ -618,7 +760,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                     return;
                 }
                 case 'LS_RESOLVE_DOMAIN': {
-                    const info = await resolveDomainIntel(msg.domain, { enrichCity: Boolean(msg.enrichCity) });
+                    const info = await resolveDomainIntel(msg.domain, {
+                        enrichCity: Boolean(msg.enrichCity),
+                        senderTabId: sender?.tab?.id || null
+                    });
                     sendResponse({ ok: true, info });
                     return;
                 }
@@ -640,6 +785,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                 case 'LS_REPORT_LINK_INTEL': {
                     const tabId = sender?.tab?.id;
                     if (!tabId) { sendResponse({ ok: false }); return; }
+                    await ensureTabIntelHydrated();
                     const st = getOrCreateTabState(tabId, msg.pageUrl || sender.tab.url || '', msg.pageHost || '');
                     const rows = Array.isArray(msg.rows) ? msg.rows : (msg.row ? [msg.row] : []);
                     for (const row of rows) {
@@ -656,6 +802,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                         st.links.set(row.cleanUrl, { ...row, risk });
                     }
                     st.updatedAt = Date.now();
+                    schedulePersistTabIntel();
                     updateActionBadgeForTab(tabId);
                     broadcastTabIntel(tabId);
                     sendResponse({ ok: true, count: st.links.size });
@@ -667,6 +814,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                         const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
                         targetTabId = active?.id;
                     }
+                    await ensureTabIntelHydrated();
                     await ensureOfflineGeoDb();
                     sendResponse({ ok: true, intel: serializeTabIntel(targetTabId) });
                     return;
@@ -677,10 +825,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                         const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
                         tabId = active?.id;
                     }
+                    await ensureTabIntelHydrated();
                     if (tabId && msg.focusDomain) {
                         const st = tabIntelMap.get(tabId);
                         if (st) {
                             st.focusedDomain = msg.focusDomain;
+                            schedulePersistTabIntel();
                             broadcastTabIntel(tabId);
                         }
                     }
@@ -694,8 +844,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                         const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
                         tabId = active?.id;
                     }
+                    await ensureTabIntelHydrated();
                     if (tabId) {
                         tabIntelMap.delete(tabId);
+                        schedulePersistTabIntel();
                         updateActionBadgeForTab(tabId);
                         broadcastTabIntel(tabId);
                         chrome.tabs.sendMessage(tabId, { type: 'LS_RESCAN' }).catch(() => {});
@@ -709,7 +861,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                     shodanCache.clear();
                     rdapCache.clear();
                     await chrome.storage.local.remove(STORAGE_DOMAIN_CACHE_KEY);
-                    sendResponse({ ok: true });
+                    sendResponse({ ok: true, cacheCount: 0 });
                     return;
                 }
                 default:
@@ -720,10 +872,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
     })();
 
-    return true; // keep async sendResponse channel open
+    return true;
 });
 
 // Warm startup
 ensureConfigLoaded();
 ensureCacheHydrated();
+ensureTabIntelHydrated();
 ensureOfflineGeoDb();

@@ -1,0 +1,23 @@
+{
+  "extName": {
+    "message": "LinkScope — 0ms Offline GeoIP, Threat & Redirect Inspector"
+  },
+  "extShortName": {
+    "message": "LinkScope"
+  },
+  "extDescription": {
+    "message": "0ms offline IPv4/ASN GeoIP, zero-reflow Morphing Shadow DOM badges, 216+ vector SVG flags, Shodan CVEs, OAuth-safe redirect unwrapping & War-Room."
+  },
+  "actionTitle": {
+    "message": "LinkScope Command Deck"
+  },
+  "warRoomTitle": {
+    "message": "LinkScope War-Room"
+  },
+  "ctxInspectWarRoom": {
+    "message": "Inspect Link in LinkScope War-Room"
+  },
+  "ctxCopyMdCard": {
+    "message": "Copy LinkScope Markdown Security Card"
+  }
+}

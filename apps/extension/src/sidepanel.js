@@ -77,7 +77,10 @@ function downloadTextFile(filename, content, mime) {
     const a = document.createElement('a');
     a.href = url;
     a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
     a.click();
+    a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2500);
 }
 
@@ -95,14 +98,16 @@ function applyThemeAndI18n() {
     });
     const srch = document.getElementById('wr-search');
     if (srch) srch.placeholder = i18n.t('searchPlaceholder');
+    const rescanBtn = document.getElementById('wr-rescan');
+    if (rescanBtn) rescanBtn.title = i18n.t('rescanPage');
 }
 
 function renderTopologySvg(items, hostLabel) {
     const container = document.getElementById('topology-container');
     const summaryEl = document.getElementById('topo-summary');
     if (!items.length) {
-        container.innerHTML = `<div style="font-size:11px; color:var(--fg-muted); padding:18px;">No external links mapped yet</div>`;
-        summaryEl.textContent = '0 nodes';
+        container.innerHTML = `<div style="font-size:11px; color:var(--fg-muted); padding:18px;">${escHtml(i18n.t('topoEmpty'))}</div>`;
+        summaryEl.textContent = `0 ${i18n.t('topoNodesUnit')}`;
         return;
     }
 
@@ -121,7 +126,7 @@ function renderTopologySvg(items, hostLabel) {
         .sort((a, b) => (b.risk?.score || 0) - (a.risk?.score || 0) || b.count - a.count)
         .slice(0, 10);
 
-    summaryEl.textContent = `${domMap.size} domains`;
+    summaryEl.textContent = `${domMap.size} ${i18n.t('topoDomainsUnit')}`;
 
     const W = 340, H = 176, cx = W / 2, cy = H / 2;
     const rx = 114, ry = 58;
@@ -198,13 +203,13 @@ function renderCountryDistribution(items) {
     }
     const sorted = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 6);
     if (!sorted.length) {
-        wrap.innerHTML = `<div style="font-size:11px; color:var(--fg-muted);">No resolved countries yet</div>`;
+        wrap.innerHTML = `<div style="font-size:11px; color:var(--fg-muted);">${escHtml(i18n.t('countriesEmpty'))}</div>`;
         return;
     }
     const maxVal = sorted[0][1] || 1;
     wrap.innerHTML = sorted.map(([cc, cnt]) => {
         const pct = Math.max(8, Math.round((cnt / maxVal) * 100));
-        const name = formatCountryName(cc, cc, { lang: i18n.lang, nameFormat: config.nameFormat });
+        const name = formatCountryName(cc, cc, { lang: i18n.locale, nameFormat: config.nameFormat });
         const flagSvg = renderCountryFlagSvg(cc, { width: 16, height: 11, className: 'ls-flag-svg' });
         return `
             <div class="cbar-row ${activeCountryFilter === cc ? 'active' : ''}" data-cc="${escHtml(cc)}">
@@ -226,7 +231,7 @@ function renderCountryDistribution(items) {
 
 function renderOverview(intel) {
     const items = intel.items || [];
-    document.getElementById('wr-host').textContent = intel.host || 'No active webpage';
+    document.getElementById('wr-host').textContent = intel.host || i18n.t('noActivePage');
     if (intel.dbStats?.rangeCount) {
         document.getElementById('wr-db-badge').textContent = `⚡ 0ms · ${Math.round(intel.dbStats.rangeCount / 1000)}K BGP`;
     }
@@ -262,13 +267,13 @@ function renderOverview(intel) {
     scoreEl.style.color = arcColor;
 
     document.getElementById('posture-status').textContent = highRiskItems.length > 0
-        ? `⚠️ ${highRiskItems.length} high-risk endpoint(s) flagged`
-        : (httpItems.length > 0 ? `🔓 ${httpItems.length} unencrypted HTTP link(s)` : '✅ Healthy · Zero critical risks');
+        ? `⚠️ ${highRiskItems.length} ${i18n.t('postureHighRisk')}`
+        : (httpItems.length > 0 ? `🔓 ${httpItems.length} ${i18n.t('postureHttp')}` : `✅ ${i18n.t('postureHealthy')}`);
 
     document.getElementById('posture-pills').innerHTML = [
-        cleanedItems.length ? `<span class="mini-pill">🧹 ${cleanedItems.length} Cleaned</span>` : '',
+        cleanedItems.length ? `<span class="mini-pill">🧹 ${cleanedItems.length} ${escHtml(i18n.t('pillCleaned'))}</span>` : '',
         httpItems.length ? `<span class="mini-pill" style="color:#f59e0b;">🔓 ${httpItems.length} HTTP</span>` : '',
-        highRiskItems.length ? `<span class="mini-pill" style="color:#f87171;">🚨 ${highRiskItems.length} Critical</span>` : ''
+        highRiskItems.length ? `<span class="mini-pill" style="color:#f87171;">🚨 ${highRiskItems.length} ${escHtml(i18n.t('pillCritical'))}</span>` : ''
     ].filter(Boolean).join('');
 
     renderTopologySvg(items, intel.host);
@@ -342,7 +347,7 @@ function renderFeed() {
                     </div>
                 </div>
                 <div class="lc-meta">
-                    <code>${escHtml(it.ip || 'Unresolved')}</code>
+                    <code>${escHtml(it.ip || i18n.t('unresolvedIp'))}</code>
                     ${it.provider ? `<span class="lc-cloud">${escHtml(it.providerIcon || '☁️')} ${escHtml(it.provider)}</span>` : ''}
                     <span>${escHtml(it.isp || '-')}</span>
                 </div>
@@ -366,11 +371,11 @@ function renderFeed() {
             btn.textContent = '⏳ ...';
             const res = await sendBg({ type: 'LS_FETCH_SHODAN', ip: btn.dataset.ip, domain: btn.dataset.dom });
             if (res?.ok && res.shodan) {
-                showToast(`📡 Shodan: ${res.shodan.ports?.length || 0} ports, ${res.shodan.vulns?.length || 0} CVEs`);
+                showToast(`📡 ${i18n.t('toastShodanResult')} (${res.shodan.ports?.length || 0} / ${res.shodan.vulns?.length || 0} CVE)`);
                 await refreshActiveTabIntel();
             } else {
                 btn.textContent = `📡 ${i18n.t('scanShodanBtn')}`;
-                showToast('⚠️ Shodan unavailable');
+                showToast(`⚠️ ${i18n.t('shodanUnavailable')}`);
             }
         });
     });
@@ -380,12 +385,12 @@ function renderFeed() {
             const box = document.getElementById(`rdap-${btn.dataset.idx}`);
             if (!box) return;
             box.style.display = 'block';
-            box.textContent = '⏳ Querying RIR RDAP...';
+            box.textContent = `⏳ ${i18n.t('rdapQuerying')}`;
             const res = await sendBg({ type: 'LS_FETCH_RDAP', ip: btn.dataset.ip });
             if (res?.ok && res.rdap) {
-                box.innerHTML = `<b>${escHtml(res.rdap.netName)}</b> · <code>${escHtml(res.rdap.netRange)}</code> · Updated ${escHtml(res.rdap.updated)}`;
+                box.innerHTML = `<b>${escHtml(res.rdap.netName)}</b> · <code>${escHtml(res.rdap.netRange)}</code> · ${escHtml(i18n.t('rdapUpdated'))} ${escHtml(res.rdap.updated)}`;
             } else {
-                box.textContent = '⚠️ RDAP unavailable';
+                box.textContent = `⚠️ ${i18n.t('rdapUnavailable')}`;
             }
         });
     });
@@ -407,7 +412,8 @@ function renderFeed() {
                     isPhish: it.isPhish
                 },
                 { finalUrl: it.finalUrl, cleanUrl: it.cleanUrl, hops: it.hops, strippedCount: it.strippedCount },
-                (it.ports?.length || it.vulns?.length) ? { ports: it.ports, vulns: it.vulns } : null
+                (it.ports?.length || it.vulns?.length) ? { ports: it.ports, vulns: it.vulns } : null,
+                { lang: i18n.locale, nameFormat: config.nameFormat }
             );
             await copyTextSafe(md);
             showToast(`📝 ${i18n.t('markdownCopied')}`);
@@ -449,7 +455,7 @@ function bindEvents() {
 
     document.getElementById('wr-rescan').addEventListener('click', async () => {
         await sendBg({ type: 'LS_RESCAN_TAB' });
-        showToast('🔄 Rescanning active tab...');
+        showToast(`🔄 ${i18n.t('toastRescanning')}`);
     });
 
     document.getElementById('exp-html').addEventListener('click', () => {
@@ -458,7 +464,7 @@ function bindEvents() {
         const dateStr = new Date().toISOString().slice(0, 10);
         const html = buildHtmlWarRoomReport(items, { currentHost: host, dateStr });
         downloadTextFile(`linkscope-warroom-${host}-${dateStr}.html`, html, 'text/html;charset=utf-8');
-        showToast(`📄 Exported HTML War-Room (${items.length})`);
+        showToast(`📄 ${i18n.t('toastExportedHtml')} (${items.length})`);
     });
 
     document.getElementById('exp-csv').addEventListener('click', () => {
@@ -467,7 +473,7 @@ function bindEvents() {
         const dateStr = new Date().toISOString().slice(0, 10);
         const csv = buildCsvReport(items);
         downloadTextFile(`linkscope-intel-${host}-${dateStr}.csv`, csv, 'text/csv;charset=utf-8');
-        showToast(`📊 Exported CSV (${items.length})`);
+        showToast(`📊 ${i18n.t('toastExportedCsv')} (${items.length})`);
     });
 
     document.getElementById('exp-md').addEventListener('click', async () => {
@@ -476,10 +482,10 @@ function bindEvents() {
         const md = buildPageMarkdownDigest(items, host);
         try {
             await navigator.clipboard.writeText(md);
-            showToast(`📝 Copied Markdown Briefing (${items.length} links)`);
+            showToast(`📝 ${i18n.t('toastCopiedMdBrief')} (${items.length})`);
         } catch (e) {
             downloadTextFile(`linkscope-briefing-${host}.md`, md, 'text/markdown;charset=utf-8');
-            showToast(`📝 Downloaded Markdown Briefing (${items.length} links)`);
+            showToast(`📝 ${i18n.t('toastDownloadedMdBrief')} (${items.length})`);
         }
     });
 

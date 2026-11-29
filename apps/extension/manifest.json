@@ -1,9 +1,10 @@
 {
   "manifest_version": 3,
-  "name": "LinkScope — 0ms Offline GeoIP, Threat & Redirect Inspector",
-  "short_name": "LinkScope",
-  "version": "2.2.0",
-  "description": "0ms offline IPv4/ASN GeoIP, Kinetic Morphing Shadow DOM badges, 216+ vector SVG flags, Shodan CVEs, OAuth-safe redirect unwrapping & Live Side Panel War-Room.",
+  "default_locale": "en",
+  "name": "__MSG_extName__",
+  "short_name": "__MSG_extShortName__",
+  "version": "2.2.1",
+  "description": "__MSG_extDescription__",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -25,7 +26,7 @@
     "type": "module"
   },
   "action": {
-    "default_title": "LinkScope Command Deck",
+    "default_title": "__MSG_actionTitle__",
     "default_popup": "src/popup.html",
     "default_icon": {
       "16": "icons/icon-16.png",

@@ -129,12 +129,18 @@ export function computeBadgeMorphPlan(cfg = {}) {
 }
 
 /**
- * Render dual-state Kinetic Adaptive Morphing Badge HTML.
- * Uses CSS Grid 0fr <-> 1fr tracks so expanding/collapsing never jumps or clips abruptly.
+ * Render Kinetic Adaptive Morphing Badge HTML.
+ * - opts.renderState === 'resting': renders ONLY the static resting-state inline pill
+ *   (mathematically 0px reflow in document flow; expanded state renders in detached floating overlay).
+ * - opts.renderState === 'dual' (default): renders dual-state CSS Grid 0fr <-> 1fr tracks
+ *   (used inside the detached floating overlay pill for smooth glide/snap/cinematic morphing,
+ *   and for interactive sandbox previews).
  */
 export function renderMorphBadgeHtml(info, cfg = {}, opts = {}) {
     if (!info || !info.code) return '';
     const plan = computeBadgeMorphPlan(cfg);
+    const renderState = opts.renderState || 'dual';
+    const isRestingOnly = renderState === 'resting';
     const formatCountry = typeof opts.formatCountry === 'function'
         ? opts.formatCountry
         : (code, raw) => raw || String(code || '').toUpperCase();
@@ -155,7 +161,7 @@ export function renderMorphBadgeHtml(info, cfg = {}, opts = {}) {
     const matchesRawCountry = Boolean(info.rawCountry && cityLower === String(info.rawCountry).trim().toLowerCase());
     const cityStr = (rawCity && !(countryVisibleInSameMode && (matchesLocalizedCountry || matchesRawCountry))) ? rawCity : '';
 
-    const textEntries = [
+    const allTextEntries = [
         { key: 'country', val: countryStr, cls: 'ls-seg-country' },
         { key: 'city', val: cityStr, cls: 'ls-seg-city' },
         { key: 'ip', val: info.ip || '', cls: 'ls-seg-ip' },
@@ -163,63 +169,84 @@ export function renderMorphBadgeHtml(info, cfg = {}, opts = {}) {
         { key: 'ping', val: (typeof info.ping === 'number' && info.ping >= 0) ? `${info.ping}ms` : '', cls: 'ls-seg-ping' }
     ].filter(entry => entry.val && plan.states[entry.key] !== 'none');
 
+    const flagState = plan.states.flag;
+    const hasActualMorphDelta = (flagState === 'normal' || flagState === 'expand') ||
+        allTextEntries.some(e => plan.states[e.key] === 'normal' || plan.states[e.key] === 'expand');
+
     const parts = [];
 
-    // Flag slot
-    const flagState = plan.states.flag;
-    if (flagState === 'shared') {
-        parts.push(`<span class="ls-flag-slot">${flagSvg}</span>`);
-    } else if (flagState === 'normal') {
-        parts.push(`<span class="ls-mtrack ls-mtrack-normal ls-flag-track"><span class="ls-mtrack-inner"><span class="ls-flag-slot">${flagSvg}</span></span></span>`);
-    } else if (flagState === 'expand') {
-        parts.push(`<span class="ls-mtrack ls-mtrack-expand ls-flag-track"><span class="ls-mtrack-inner"><span class="ls-flag-slot">${flagSvg}</span></span></span>`);
-    }
+    if (isRestingOnly) {
+        // Static resting-state pill — zero expandable tracks, 100% immutable geometry in host flow
+        const showFlag = flagState === 'shared' || flagState === 'normal';
+        const restingTextEntries = allTextEntries.filter(e => plan.states[e.key] === 'shared' || plan.states[e.key] === 'normal');
 
-    // Text segments with zero-orphan separator logic
-    if (textEntries.length > 0) {
-        let seenNormalText = false;
-        let seenExpandText = false;
-        const segHtml = [];
-
-        for (const entry of textEntries) {
-            const st = plan.states[entry.key];
-            const needSepInNormal = seenNormalText;
-            const needSepInExpand = seenExpandText;
-            const escapedVal = escHtml(entry.val);
-
-            if (st === 'shared') {
-                let sepPrefix = '';
-                if (needSepInNormal && needSepInExpand) {
-                    sepPrefix = '<span class="ls-sep">·</span>';
-                } else if (!needSepInNormal && needSepInExpand) {
-                    sepPrefix = '<span class="ls-mtrack ls-mtrack-expand"><span class="ls-mtrack-inner"><span class="ls-sep">·</span></span></span>';
-                } else if (needSepInNormal && !needSepInExpand) {
-                    sepPrefix = '<span class="ls-mtrack ls-mtrack-normal"><span class="ls-mtrack-inner"><span class="ls-sep">·</span></span></span>';
-                }
-                segHtml.push(`${sepPrefix}<span class="ls-seg ${entry.cls}">${escapedVal}</span>`);
-                seenNormalText = true;
-                seenExpandText = true;
-            } else if (st === 'normal') {
-                const sep = needSepInNormal ? '<span class="ls-sep">·</span>' : '';
-                segHtml.push(`<span class="ls-mtrack ls-mtrack-normal"><span class="ls-mtrack-inner">${sep}<span class="ls-seg ${entry.cls}">${escapedVal}</span></span></span>`);
-                seenNormalText = true;
-            } else if (st === 'expand') {
-                const sep = needSepInExpand ? '<span class="ls-sep">·</span>' : '';
-                segHtml.push(`<span class="ls-mtrack ls-mtrack-expand"><span class="ls-mtrack-inner">${sep}<span class="ls-seg ${entry.cls}">${escapedVal}</span></span></span>`);
-                seenExpandText = true;
-            }
+        if (showFlag) {
+            parts.push(`<span class="ls-flag-slot">${flagSvg}</span>`);
+        }
+        if (restingTextEntries.length > 0) {
+            const segHtml = restingTextEntries.map((entry, idx) => {
+                const sep = idx > 0 ? '<span class="ls-sep">·</span>' : '';
+                return `${sep}<span class="ls-seg ${entry.cls}">${escHtml(entry.val)}</span>`;
+            });
+            const textWrapCls = showFlag ? 'ls-badge-text' : 'ls-badge-text ls-badge-text-no-gap';
+            parts.push(`<span class="${textWrapCls}">${segHtml.join('')}</span>`);
+        }
+    } else {
+        // Dual-state tracks (used inside detached floating overlay pill for smooth morph animation)
+        if (flagState === 'shared') {
+            parts.push(`<span class="ls-flag-slot">${flagSvg}</span>`);
+        } else if (flagState === 'normal') {
+            parts.push(`<span class="ls-mtrack ls-mtrack-normal ls-flag-track"><span class="ls-mtrack-inner"><span class="ls-flag-slot">${flagSvg}</span></span></span>`);
+        } else if (flagState === 'expand') {
+            parts.push(`<span class="ls-mtrack ls-mtrack-expand ls-flag-track"><span class="ls-mtrack-inner"><span class="ls-flag-slot">${flagSvg}</span></span></span>`);
         }
 
-        // Exact flag-to-text gap across all 16 combinations of (flagState x hasNormalText x hasExpandText)
-        const hasNormalText = textEntries.some(e => plan.states[e.key] === 'shared' || plan.states[e.key] === 'normal');
-        const hasExpandText = textEntries.some(e => plan.states[e.key] === 'shared' || plan.states[e.key] === 'expand');
-        const gapNormal = hasNormalText && (flagState === 'shared' || flagState === 'normal');
-        const gapExpand = hasExpandText && (flagState === 'shared' || flagState === 'expand');
-        let textWrapCls = 'ls-badge-text';
-        if (gapNormal && !gapExpand) textWrapCls = 'ls-badge-text ls-badge-text-normal-only';
-        else if (!gapNormal && gapExpand) textWrapCls = 'ls-badge-text ls-badge-text-expand-only';
-        else if (!gapNormal && !gapExpand) textWrapCls = 'ls-badge-text ls-badge-text-no-gap';
-        parts.push(`<span class="${textWrapCls}">${segHtml.join('')}</span>`);
+        // Text segments with zero-orphan separator logic
+        if (allTextEntries.length > 0) {
+            let seenNormalText = false;
+            let seenExpandText = false;
+            const segHtml = [];
+
+            for (const entry of allTextEntries) {
+                const st = plan.states[entry.key];
+                const needSepInNormal = seenNormalText;
+                const needSepInExpand = seenExpandText;
+                const escapedVal = escHtml(entry.val);
+
+                if (st === 'shared') {
+                    let sepPrefix = '';
+                    if (needSepInNormal && needSepInExpand) {
+                        sepPrefix = '<span class="ls-sep">·</span>';
+                    } else if (!needSepInNormal && needSepInExpand) {
+                        sepPrefix = '<span class="ls-mtrack ls-mtrack-expand"><span class="ls-mtrack-inner"><span class="ls-sep">·</span></span></span>';
+                    } else if (needSepInNormal && !needSepInExpand) {
+                        sepPrefix = '<span class="ls-mtrack ls-mtrack-normal"><span class="ls-mtrack-inner"><span class="ls-sep">·</span></span></span>';
+                    }
+                    segHtml.push(`${sepPrefix}<span class="ls-seg ${entry.cls}">${escapedVal}</span>`);
+                    seenNormalText = true;
+                    seenExpandText = true;
+                } else if (st === 'normal') {
+                    const sep = needSepInNormal ? '<span class="ls-sep">·</span>' : '';
+                    segHtml.push(`<span class="ls-mtrack ls-mtrack-normal"><span class="ls-mtrack-inner">${sep}<span class="ls-seg ${entry.cls}">${escapedVal}</span></span></span>`);
+                    seenNormalText = true;
+                } else if (st === 'expand') {
+                    const sep = needSepInExpand ? '<span class="ls-sep">·</span>' : '';
+                    segHtml.push(`<span class="ls-mtrack ls-mtrack-expand"><span class="ls-mtrack-inner">${sep}<span class="ls-seg ${entry.cls}">${escapedVal}</span></span></span>`);
+                    seenExpandText = true;
+                }
+            }
+
+            // Exact flag-to-text gap across all 16 combinations of (flagState x hasNormalText x hasExpandText)
+            const hasNormalText = allTextEntries.some(e => plan.states[e.key] === 'shared' || plan.states[e.key] === 'normal');
+            const hasExpandText = allTextEntries.some(e => plan.states[e.key] === 'shared' || plan.states[e.key] === 'expand');
+            const gapNormal = hasNormalText && (flagState === 'shared' || flagState === 'normal');
+            const gapExpand = hasExpandText && (flagState === 'shared' || flagState === 'expand');
+            let textWrapCls = 'ls-badge-text';
+            if (gapNormal && !gapExpand) textWrapCls = 'ls-badge-text ls-badge-text-normal-only';
+            else if (!gapNormal && gapExpand) textWrapCls = 'ls-badge-text ls-badge-text-expand-only';
+            else if (!gapNormal && !gapExpand) textWrapCls = 'ls-badge-text ls-badge-text-no-gap';
+            parts.push(`<span class="${textWrapCls}">${segHtml.join('')}</span>`);
+        }
     }
 
     if (isHttp) {
@@ -231,8 +258,6 @@ export function renderMorphBadgeHtml(info, cfg = {}, opts = {}) {
         parts.push(`<span class="ls-cve-dot" title="${cveCount} Shodan CVE(s)"></span>`);
     }
 
-    const hasActualMorphDelta = (flagState === 'normal' || flagState === 'expand') ||
-        textEntries.some(e => plan.states[e.key] === 'normal' || plan.states[e.key] === 'expand');
     if (plan.canMorph && hasActualMorphDelta && !opts.hideMorphAffordance) {
         parts.push(`<span class="ls-morph-cue" aria-hidden="true">›</span>`);
     }
@@ -246,6 +271,38 @@ export function renderMorphBadgeHtml(info, cfg = {}, opts = {}) {
     }
 
     return parts.join('');
+}
+
+/**
+ * Returns true if morphing this specific badge info under cfg produces any visible field delta
+ * (or if city enrichment is pending for an expanded-mode city field).
+ */
+export function hasBadgeMorphDelta(info, cfg = {}, opts = {}) {
+    if (!info || !info.code) return false;
+    const plan = computeBadgeMorphPlan(cfg);
+    if (!plan.canMorph) return false;
+    if (plan.states.flag === 'normal' || plan.states.flag === 'expand') return true;
+    const formatCountry = typeof opts.formatCountry === 'function'
+        ? opts.formatCountry
+        : (code, raw) => raw || String(code || '').toUpperCase();
+    const countryStr = formatCountry(info.code, info.rawCountry);
+    const rawCity = (info.city && info.city !== '-') ? String(info.city).trim() : '';
+    const countryVisibleInSameMode = plan.states.country !== 'none' && (plan.states.country === 'shared' || plan.states.country === plan.states.city);
+    const cityLower = rawCity.toLowerCase();
+    const matchesLocalizedCountry = Boolean(countryStr && cityLower === String(countryStr).trim().toLowerCase());
+    const matchesRawCountry = Boolean(info.rawCountry && cityLower === String(info.rawCountry).trim().toLowerCase());
+    const cityStr = (rawCity && !(countryVisibleInSameMode && (matchesLocalizedCountry || matchesRawCountry))) ? rawCity : '';
+    const values = {
+        country: countryStr,
+        city: cityStr,
+        ip: info.ip || '',
+        cloud: info.provider ? info.provider.name : '',
+        ping: (typeof info.ping === 'number' && info.ping >= 0) ? `${info.ping}ms` : ''
+    };
+    for (const k of ['country', 'city', 'ip', 'cloud', 'ping']) {
+        if ((plan.states[k] === 'normal' || plan.states[k] === 'expand') && values[k]) return true;
+    }
+    return false;
 }
 
 export function getMorphAnimTokens(anim = 'glide') {
@@ -297,11 +354,11 @@ export function buildMorphBadgeCss(cfg = {}, { darkPage = true, shadowScoped = f
         box-shadow: 0 4px 14px rgba(0,0,0,0.22), 0 0 0 1px ${accent}55, inset 0 1px 0 rgba(255,255,255,0.14)${imp};
     `;
     if (style === 'prism') {
+        // Use inset box-shadow instead of border-left: 3px so border-box geometry never shifts by 2px
         morphedStyleCss = `
             border-color: ${accent}bb${imp};
-            border-left: 3px solid ${accent}${imp};
             background: ${hoverBg}${imp};
-            box-shadow: 0 5px 16px rgba(0,0,0,0.24), 0 0 0 1px ${accent}33${imp};
+            box-shadow: inset 3px 0 0 ${accent}, 0 5px 16px rgba(0,0,0,0.24), 0 0 0 1px ${accent}33${imp};
         `;
     } else if (style === 'neon') {
         morphedStyleCss = `
@@ -371,6 +428,17 @@ export function buildMorphBadgeCss(cfg = {}, { darkPage = true, shadowScoped = f
         .ls-badge.ls-morph-hover-badge:hover {
             opacity: 1${imp};
             ${morphedStyleCss}
+        }
+        .ls-badge.ls-morph-overlay-pill {
+            position: fixed${imp};
+            margin: 0${imp};
+            z-index: 2147483645${imp};
+            pointer-events: auto${imp};
+            will-change: transform, opacity${imp};
+        }
+        .ls-badge.ls-morph-overlay-pill.ls-morph-overlay-hidden {
+            display: none${imp};
+            pointer-events: none${imp};
         }
         .ls-badge.ls-redirected {
             border-left: 2.5px solid ${accent}${imp};

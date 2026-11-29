@@ -230,7 +230,7 @@ function startAuditServer() {
                 onMessage: { addListener: () => {} },
                 sendMessage: (msg, cb) => {
                     const intel = ${JSON.stringify(mockIntel)};
-                    if (msg.type === 'LS_GET_CONFIG') cb && cb({ ok: true, config: { uiTheme: 'obsidian', accentColor: '#3b82f6', lang: 'en', badgeMorphTrigger: 'hover_badge', badgeMorphStyle: 'aurora' }, dbStats: intel.dbStats });
+                    if (msg.type === 'LS_GET_CONFIG') cb && cb({ ok: true, config: { uiTheme: 'obsidian', accentColor: '#3b82f6', lang: 'en', badgeMorphTrigger: 'hover_badge', badgeMorphStyle: 'aurora' }, dbStats: intel.dbStats, cacheCount: 42 });
                     else if (msg.type === 'LS_GET_TAB_INTEL') cb && cb({ ok: true, intel });
                     else cb && cb({ ok: true });
                 }
@@ -281,7 +281,7 @@ async function main() {
     try {
         await captureScreenshot(`${baseUrl}/audit/badges.html`, path.join(OUT_DIR, 'audit_badges_dark_light.png'), 1220, 560);
         await captureScreenshot(`${baseUrl}/audit/cards.html`, path.join(OUT_DIR, 'audit_hover_cards_themes.png'), 1180, 460);
-        await captureScreenshot(`${baseUrl}/src/popup.html`, path.join(OUT_DIR, 'audit_popup.png'), 392, 740);
+        await captureScreenshot(`${baseUrl}/src/popup.html`, path.join(OUT_DIR, 'audit_popup.png'), 404, 620);
         await captureScreenshot(`${baseUrl}/src/sidepanel.html`, path.join(OUT_DIR, 'audit_sidepanel_warroom.png'), 500, 1180);
         await captureScreenshot(`${baseUrl}/audit/sidepanel-360.html`, path.join(OUT_DIR, 'audit_sidepanel_narrow_360px.png'), 520, 1160);
         console.log(`\n✅ All 5 2× HiDPI visual audit PNGs saved to ${OUT_DIR}`);

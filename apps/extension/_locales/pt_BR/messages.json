@@ -1,0 +1,23 @@
+{
+  "extName": {
+    "message": "LinkScope — GeoIP Offline 0ms, Ameaças e Redirecionamentos"
+  },
+  "extShortName": {
+    "message": "LinkScope"
+  },
+  "extDescription": {
+    "message": "GeoIP IPv4/ASN local em 0ms, selos Shadow DOM sem reflow, 216+ bandeiras SVG, CVEs Shodan, redirecionamentos seguros OAuth e War-Room."
+  },
+  "actionTitle": {
+    "message": "LinkScope Painel de Controle"
+  },
+  "warRoomTitle": {
+    "message": "LinkScope War-Room"
+  },
+  "ctxInspectWarRoom": {
+    "message": "Inspecionar link no LinkScope War-Room"
+  },
+  "ctxCopyMdCard": {
+    "message": "Copiar cartão de segurança Markdown LinkScope"
+  }
+}

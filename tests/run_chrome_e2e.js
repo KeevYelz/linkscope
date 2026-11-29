@@ -26,6 +26,12 @@ const e2eScript = scriptCode.replace(
       shadowStyle,
       badgeStyleEl,
       syncShadowStyles,
+      syncBadgeCssVariables,
+      refreshAllBadgesInPlace,
+      openMorphOverlay,
+      closeMorphOverlay,
+      morphOverlayPill,
+      MORPH_PRESETS,
       card,
       drawer
     };`
@@ -75,6 +81,9 @@ const htmlContent = `<!DOCTYPE html>
     <p><a id="lnk-slow" href="https://slow-race.example.net/a">Slow Race Link</a></p>
     <p><a id="lnk-fast" href="https://fast-race.example.net/b">Fast Race Link</a></p>
     <p><a id="lnk-slow-short" href="https://bit.ly/e2e-slow-short">Slow Shortener Link</a></p>
+    <div id="narrow-wrap-box" style="width:205px; border:1px dashed #475569; padding:4px; line-height:1.9;">
+      Narrow wrap test <a id="lnk-narrow" href="https://cloudflare.com/narrow-edge">Edge Link</a>
+    </div>
   </div>
   <pre id="e2e-results">PENDING</pre>
 
@@ -193,8 +202,9 @@ const htmlContent = `<!DOCTYPE html>
         const lnkSlow = document.getElementById('lnk-slow');
         const lnkFast = document.getElementById('lnk-fast');
         const lnkSlowShort = document.getElementById('lnk-slow-short');
+        const lnkNarrow = document.getElementById('lnk-narrow');
 
-        for (const el of [lnkAmazon, lnkRedir, lnkOauth, lnkYtSi, lnkNonYtSi, lnkHeading, lnkPhish, lnkXss]) {
+        for (const el of [lnkAmazon, lnkRedir, lnkOauth, lnkYtSi, lnkNonYtSi, lnkHeading, lnkPhish, lnkXss, lnkNarrow]) {
           await E.processSingleLinkBadge(el);
         }
         await new Promise(r => setTimeout(r, 80));
@@ -306,14 +316,74 @@ const htmlContent = `<!DOCTYPE html>
         const preResetHeadingBadgeInsideH3 = Boolean(lnkHeading._lsBadge && lnkHeadingH3.contains(lnkHeading._lsBadge));
         const preResetPhishFlagged = lnkPhish._lsBadge ? lnkPhish._lsBadge.classList.contains('ls-phishing') : false;
 
-        // 5b. Test Kinetic Adaptive Morphing Badge real Chromium width expansion (Normal -> Morphed)
-        const morphBadge = lnkAmazon._lsBadge;
-        const widthNormal = morphBadge ? morphBadge.getBoundingClientRect().width : 0;
-        if (morphBadge) morphBadge.classList.add('ls-morphed');
-        await new Promise(r => setTimeout(r, 320));
-        const widthMorphed = morphBadge ? morphBadge.getBoundingClientRect().width : 0;
-        if (morphBadge) morphBadge.classList.remove('ls-morphed');
-        const morphExpandedWidthCleanly = widthNormal > 0 && widthMorphed > widthNormal + 40;
+        // 5b. Test Zero-Reflow Detached Overlay Morphing Badge at Narrow Line-Wrap Boundary (normal + cyber_swap)
+        const narrowBadge = lnkNarrow._lsBadge;
+        lnkNarrow.scrollIntoView({ block: 'center' });
+        await new Promise(r => setTimeout(r, 30));
+        const rectBeforeNormal = narrowBadge.getBoundingClientRect();
+        narrowBadge.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+        let normalOscillations = 0;
+        let lastOverlayVis = false;
+        let maxRestingDeltaNormal = 0;
+        let widthMorphedNormal = 0;
+        for (let i = 0; i < 12; i++) {
+          await new Promise(r => setTimeout(r, 42));
+          const curRest = narrowBadge.getBoundingClientRect();
+          const delta = Math.max(
+            Math.abs(curRest.x - rectBeforeNormal.x),
+            Math.abs(curRest.y - rectBeforeNormal.y),
+            Math.abs(curRest.width - rectBeforeNormal.width),
+            Math.abs(curRest.height - rectBeforeNormal.height)
+          );
+          if (delta > maxRestingDeltaNormal) maxRestingDeltaNormal = delta;
+          const vis = E.morphOverlayPill.style.display !== 'none' && E.morphOverlayPill.classList.contains('ls-morphed');
+          if (i > 1 && vis !== lastOverlayVis) normalOscillations++;
+          lastOverlayVis = vis;
+          if (vis) widthMorphedNormal = Math.max(widthMorphedNormal, E.morphOverlayPill.getBoundingClientRect().width);
+        }
+        const overlayCoversRestingNormal = widthMorphedNormal >= rectBeforeNormal.width - 0.5;
+        E.closeMorphOverlay(true);
+
+        // Also test cyber_swap shrink-swap preset at narrow wrap boundary (min-width >= resting width, 0px resting shift, 0 oscillations)
+        const savedMorphCfg = {
+          badgeFlag: E.config.badgeFlag, badgeCountry: E.config.badgeCountry, badgeCity: E.config.badgeCity,
+          badgeIp: E.config.badgeIp, badgeCloud: E.config.badgeCloud, badgePing: E.config.badgePing,
+          badgeExpandFlag: E.config.badgeExpandFlag, badgeExpandCountry: E.config.badgeExpandCountry, badgeExpandCity: E.config.badgeExpandCity,
+          badgeExpandIp: E.config.badgeExpandIp, badgeExpandCloud: E.config.badgeExpandCloud, badgeExpandPing: E.config.badgeExpandPing,
+          badgeMorphTrigger: E.config.badgeMorphTrigger, badgeMorphAnim: E.config.badgeMorphAnim, badgeMorphStyle: E.config.badgeMorphStyle
+        };
+        Object.assign(E.config, E.MORPH_PRESETS.cyber_swap, { badgeMorphTrigger: 'hover_badge' });
+        E.refreshAllBadgesInPlace();
+        await new Promise(r => setTimeout(r, 40));
+        const rectBeforeSwap = narrowBadge.getBoundingClientRect();
+        narrowBadge.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+        let swapOscillations = 0;
+        let lastSwapVis = false;
+        let maxRestingDeltaSwap = 0;
+        let widthMorphedSwap = 0;
+        for (let i = 0; i < 12; i++) {
+          await new Promise(r => setTimeout(r, 42));
+          const curRest = narrowBadge.getBoundingClientRect();
+          const delta = Math.max(
+            Math.abs(curRest.x - rectBeforeSwap.x),
+            Math.abs(curRest.y - rectBeforeSwap.y),
+            Math.abs(curRest.width - rectBeforeSwap.width),
+            Math.abs(curRest.height - rectBeforeSwap.height)
+          );
+          if (delta > maxRestingDeltaSwap) maxRestingDeltaSwap = delta;
+          const vis = E.morphOverlayPill.style.display !== 'none' && E.morphOverlayPill.classList.contains('ls-morphed');
+          if (i > 1 && vis !== lastSwapVis) swapOscillations++;
+          lastSwapVis = vis;
+          if (vis) widthMorphedSwap = Math.max(widthMorphedSwap, E.morphOverlayPill.getBoundingClientRect().width);
+        }
+        const swapOverlayCoversResting = widthMorphedSwap >= rectBeforeSwap.width - 0.5;
+        E.closeMorphOverlay(true);
+        Object.assign(E.config, savedMorphCfg);
+        E.refreshAllBadgesInPlace();
+
+        const widthNormal = rectBeforeNormal.width;
+        const widthMorphed = widthMorphedNormal;
+        const morphExpandedWidthCleanly = widthNormal > 0 && widthMorphed > widthNormal + 35 && overlayCoversRestingNormal && maxRestingDeltaNormal <= 0.1 && normalOscillations === 0 && maxRestingDeltaSwap <= 0.1 && swapOscillations === 0 && swapOverlayCoversResting;
 
         // 6. Test SPA href reuse on a rewritten redirect link + mousedown must NOT revert to stale URL
         lnkRedir.href = 'https://spa-next.example.org/item?utm_source=nav';
@@ -376,7 +446,7 @@ const htmlContent = `<!DOCTYPE html>
           headingStylesPreserved: preResetHeadingBadgeInsideH3 && lnkHeadingH3.style.overflow === 'hidden' && lnkHeadingH3.style.webkitLineClamp === '2',
           phishBadgeFlagged: preResetPhishFlagged,
           morphExpandedWidthCleanly,
-          morphWidths: { normal: Math.round(widthNormal), morphed: Math.round(widthMorphed) },
+          morphWidths: { normal: Math.round(widthNormal), morphed: Math.round(widthMorphed), swapNormal: Math.round(rectBeforeSwap.width), swapMorphed: Math.round(widthMorphedSwap), maxRestingDeltaNormal, maxRestingDeltaSwap, normalOscillations, swapOscillations },
           cardHasWhoisOrg: shopeeCardHtml.includes('https://who.is/whois/shopee.tw'),
           cardHasBgpHeNet: shopeeCardHtml.includes('https://bgp.he.net/ip/104.16.132.229'),
           cardHasShodanHostBtn: shopeeCardHtml.includes('https://www.shodan.io/host/104.16.132.229'),
@@ -387,7 +457,7 @@ const htmlContent = `<!DOCTYPE html>
           xssBlockedCompletely: window.__LS_XSS_FIRED === false && xssCardHasImgTag === false,
           raceCardShowsFastOnly,
           drawerDraftPreviewCleanRevert: configUnmutatedDuringPreview && previewAppliedToShadow && revertedAfterClose,
-          drawerPureNoAdsNoVersion: !E.drawer.innerHTML.includes('ad.a-ads.com') && !E.drawer.innerHTML.includes('v2.2.0') && !E.drawer.innerHTML.includes('v2.1.1') && !E.drawer.innerHTML.includes('v2.1.0') && !E.drawer.innerHTML.includes('v2.0.0') && E.drawer.innerHTML.includes('#native-mv3-extension') && E.drawer.innerHTML.includes('原生擴充套件'),
+          drawerPureNoAdsNoVersion: !E.drawer.innerHTML.includes('ad.a-ads.com') && !E.drawer.innerHTML.includes('v2.2.1') && !E.drawer.innerHTML.includes('v2.2.0') && !E.drawer.innerHTML.includes('v2.1.1') && !E.drawer.innerHTML.includes('v2.1.0') && !E.drawer.innerHTML.includes('v2.0.0') && E.drawer.innerHTML.includes('#native-mv3-extension') && E.drawer.innerHTML.includes('原生擴充套件'),
           warRoomPureAndEscaped: !reportHtml.includes('ad.a-ads.com') && !reportHtml.includes('whois365.com') && !reportHtml.includes('flagcdn.com') && !reportHtml.includes('<img src=x onerror') && reportHtml.includes('<svg class="ls-flag-svg ls-flag-md"')
         };
         document.getElementById('e2e-results').textContent = JSON.stringify(report);

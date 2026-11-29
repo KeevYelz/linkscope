@@ -1,0 +1,23 @@
+{
+  "extName": {
+    "message": "LinkScope — Офлайн GeoIP 0мс, Инспектор угроз и редиректов"
+  },
+  "extShortName": {
+    "message": "LinkScope"
+  },
+  "extDescription": {
+    "message": "Локальный IPv4/ASN GeoIP за 0мс, Shadow DOM значки без сдвига макета, 216+ SVG флагов, Shodan CVE, безопасное раскрытие редиректов и War-Room."
+  },
+  "actionTitle": {
+    "message": "Панель управления LinkScope"
+  },
+  "warRoomTitle": {
+    "message": "LinkScope War-Room"
+  },
+  "ctxInspectWarRoom": {
+    "message": "Проверить ссылку в LinkScope War-Room"
+  },
+  "ctxCopyMdCard": {
+    "message": "Скопировать Markdown-карту безопасности LinkScope"
+  }
+}

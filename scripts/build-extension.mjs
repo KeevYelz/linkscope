@@ -101,7 +101,7 @@ function createFirefoxManifest(chromeManifest) {
     ff.permissions = ff.permissions.filter(p => p !== 'sidePanel');
     delete ff.side_panel;
     ff.sidebar_action = {
-        default_title: 'LinkScope War-Room',
+        default_title: '__MSG_warRoomTitle__',
         default_panel: 'src/sidepanel.html',
         default_icon: {
             '16': 'icons/icon-16.png',
@@ -117,10 +117,13 @@ function createFirefoxManifest(chromeManifest) {
     ff.browser_specific_settings = {
         gecko: {
             id: 'linkscope@keevyelz.dev',
-            strict_min_version: '121.0',
+            strict_min_version: '140.0',
             data_collection_permissions: {
                 required: ['none']
             }
+        },
+        gecko_android: {
+            strict_min_version: '142.0'
         }
     };
     return ff;

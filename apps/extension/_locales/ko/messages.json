@@ -1,0 +1,23 @@
+{
+  "extName": {
+    "message": "LinkScope — 0ms 오프라인 GeoIP · 위협 및 리디렉션 검사기"
+  },
+  "extShortName": {
+    "message": "LinkScope"
+  },
+  "extDescription": {
+    "message": "0ms 로컬 IPv4/ASN GeoIP, 제로 리플로우 모핑 Shadow DOM 배지, 216+ SVG 국기, Shodan CVE 경고, OAuth 안전 리디렉션 해제 및 사이드 패널 워룸."
+  },
+  "actionTitle": {
+    "message": "LinkScope 커맨드 덱"
+  },
+  "warRoomTitle": {
+    "message": "LinkScope 워룸"
+  },
+  "ctxInspectWarRoom": {
+    "message": "LinkScope 워룸에서 링크 검사"
+  },
+  "ctxCopyMdCard": {
+    "message": "LinkScope Markdown 보안 카드 복사"
+  }
+}

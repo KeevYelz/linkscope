@@ -2,7 +2,10 @@
 /**
  * @linkscope/core Exhaustive Unit & Edge-Case Test Suite
  */
+import fs from 'fs';
+import path from 'path';
 import assert from 'assert';
+import { fileURLToPath } from 'url';
 import {
     escHtml, safeHref, safeAccentColor, escMdInline, countryCodeToFlagEmoji,
     getRootDomain, isSameSiteDomain, isPrivateOrLocalIp, isValidIpv4, ipv4ToUint32, uint32ToIpv4,
@@ -11,11 +14,16 @@ import {
     CLOUD_PROVIDER_LINKS, ASN_CLOUD_MAP, detectCloudProvider,
     unwrapSingleStatic, stripUrlTrackers, resolveUrlStatic, resolveFinalUrl, extractHtmlRedirect,
     getDohEndpoints, resolveDNS, fetchShodanInternetDB, fetchLiveRDAP, resolveContextualUtility,
+    createConcurrencyQueue,
     encodeLsgpV1, OfflineGeoIPDatabase,
-    computeBadgeMorphPlan, renderMorphBadgeHtml, buildMorphBadgeCss, MORPH_PRESETS,
+    computeBadgeMorphPlan, renderMorphBadgeHtml, hasBadgeMorphDelta, buildMorphBadgeCss, MORPH_PRESETS,
     normalizeExtensionConfig, getResolvedThemePalette, formatCountryName,
     buildMarkdownSecurityCard, buildCsvReport, buildPageMarkdownDigest, buildHtmlWarRoomReport
 } from '../packages/core/src/index.js';
+import { EXT_I18N, SUPPORTED_EXT_LANGS, createTranslator, resolveExtLang, resolveDisplayLocale } from '../apps/extension/src/i18n.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, '..');
 
 async function main() {
     console.log('=== [Core 1/8] Security, XSS Escaping, IPv4 Math & Risk Scoring ===');
@@ -244,7 +252,68 @@ async function main() {
     assert(formatCountryName('TW', 'Taiwan', { lang: 'zh-TW', nameFormat: 'bilingual' }).includes('Taiwan'));
     console.log('✓ Reports & Themes passed.');
 
-    console.log('\n🎉 ALL 8 @linkscope/core UNIT SUITES PASSED (100%)!');
+    console.log('=== [Core 9/9] Phase 2.5 Hardening: Zero-Reflow Resting Mode, Concurrency Queue, 10-Lang i18n & Locale Preservation ===');
+    // 1. Resting-only badge HTML has zero expandable tracks (mathematically 0px reflow)
+    const restingHtml = renderMorphBadgeHtml(sampleInfo, MORPH_PRESETS.country_telemetry, { renderState: 'resting' });
+    assert(!restingHtml.includes('ls-mtrack-expand') && !restingHtml.includes('ls-mtrack-normal'), 'Resting badge must contain zero morph tracks');
+    assert(restingHtml.includes('ls-morph-cue'), 'Resting badge with morph delta must retain subtle morph cue');
+    assert.strictEqual(hasBadgeMorphDelta(sampleInfo, MORPH_PRESETS.country_telemetry), true);
+    assert.strictEqual(hasBadgeMorphDelta(sampleInfo, MORPH_PRESETS.classic_static), false);
+    const prismCss = buildMorphBadgeCss({ ...MORPH_PRESETS.country_telemetry, badgeMorphStyle: 'prism' });
+    assert(!prismCss.includes('border-left: 3px'), 'Prism style must not shift border-left width by 2px');
+    assert(prismCss.includes('inset 3px 0 0'), 'Prism style must use zero-reflow inset box-shadow');
+
+    // 2. DoH Concurrency Queue (MAX_CONCURRENT = 6) stress & error-recovery proof
+    const q = createConcurrencyQueue(6);
+    let inFlight = 0;
+    let peakInFlight = 0;
+    const jobs = Array.from({ length: 24 }, (_, idx) => q.enqueue(async () => {
+        inFlight++;
+        if (inFlight > peakInFlight) peakInFlight = inFlight;
+        await new Promise(r => setTimeout(r, 8));
+        inFlight--;
+        if (idx === 5) throw new Error('simulated transient DoH timeout');
+        return idx * 2;
+    }).catch(err => ({ err: err.message })));
+    const jobResults = await Promise.all(jobs);
+    assert(peakInFlight <= 6 && peakInFlight >= 2, `Expected peak concurrency in [2..6], got ${peakInFlight}`);
+    assert.strictEqual(jobResults[5].err, 'simulated transient DoH timeout');
+    assert.strictEqual(jobResults[23], 46, 'Queue must continue draining cleanly after transient error');
+    assert.strictEqual(q.stats().active, 0);
+
+    // 3. Extension 10-language UI dictionaries + real browser Intl.DisplayNames locale preservation
+    const expectedLangs = ['en', 'zh-TW', 'zh-CN', 'ja', 'ko', 'de', 'fr', 'es', 'pt-BR', 'ru'];
+    const enKeys = Object.keys(EXT_I18N.en);
+    assert.strictEqual(SUPPORTED_EXT_LANGS.length, 11, 'Expected Auto + 10 built-in UI languages');
+    for (const lc of expectedLangs) {
+        assert(EXT_I18N[lc], `Missing built-in dictionary for ${lc}`);
+        for (const k of enKeys) {
+            assert(typeof EXT_I18N[lc][k] === 'string' && EXT_I18N[lc][k].length > 0, `Missing i18n key "${k}" in "${lc}"`);
+        }
+        const localeDir = lc.replace('-', '_');
+        const msgFile = path.join(ROOT, 'apps', 'extension', '_locales', localeDir, 'messages.json');
+        assert(fs.existsSync(msgFile), `Missing _locales/${localeDir}/messages.json`);
+        const parsedMsgs = JSON.parse(fs.readFileSync(msgFile, 'utf8'));
+        assert(parsedMsgs.extName?.message && parsedMsgs.ctxInspectWarRoom?.message, `Incomplete _locales/${localeDir}/messages.json`);
+    }
+    const jaAuto = createTranslator('auto', 'ja-JP');
+    assert.strictEqual(jaAuto.lang, 'ja');
+    assert.strictEqual(jaAuto.locale, 'ja-JP');
+    assert.strictEqual(formatCountryName('US', 'United States', { lang: jaAuto.locale }), 'アメリカ合衆国');
+    const deAuto = createTranslator('auto', 'de-DE');
+    assert.strictEqual(deAuto.lang, 'de');
+    assert.strictEqual(deAuto.locale, 'de-DE');
+    assert.strictEqual(formatCountryName('US', 'United States', { lang: deAuto.locale }), 'Vereinigte Staaten');
+    // Unlisted browser locale (e.g. Italian) falls back to EN UI but PRESERVES Italian country names via Intl.DisplayNames!
+    const itAuto = createTranslator('auto', 'it-IT');
+    assert.strictEqual(itAuto.lang, 'en');
+    assert.strictEqual(itAuto.locale, 'it-IT');
+    assert.strictEqual(formatCountryName('US', 'United States', { lang: itAuto.locale }), 'Stati Uniti');
+    assert.strictEqual(resolveExtLang('zh-Hant-HK'), 'zh-TW');
+    assert.strictEqual(resolveDisplayLocale('auto', 'vi-VN'), 'vi-VN');
+    console.log('✓ Zero-reflow resting mode, concurrency queue, 10-language i18n & locale preservation passed.');
+
+    console.log('\n🎉 ALL 9 @linkscope/core UNIT SUITES PASSED (100%)!');
 }
 
 main().catch(err => {

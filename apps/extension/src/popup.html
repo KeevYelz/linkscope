@@ -17,16 +17,11 @@
             <h1 class="brand-title">LinkScope</h1>
             <span class="offline-pill" id="db-pill">⚡ 0ms Offline</span>
           </div>
-          <div class="brand-sub" id="current-host">Active Tab</div>
+          <div class="brand-sub" id="current-host" data-i18n="activeTabFallback">Active Tab</div>
         </div>
       </div>
       <div class="lang-quick">
-        <select id="quick-lang" class="mini-select" aria-label="Language">
-          <option value="auto">Auto</option>
-          <option value="en">EN</option>
-          <option value="zh-TW">繁中</option>
-          <option value="zh-CN">简中</option>
-        </select>
+        <select id="quick-lang" class="mini-select" aria-label="Language"></select>
       </div>
     </header>
 
@@ -56,31 +51,32 @@
         <span>🛡️</span>
         <span data-i18n="openWarRoom">Open War-Room Side Panel</span>
       </button>
-      <button type="button" id="btn-rescan" class="btn-icon" title="Rescan Page">🔄</button>
+      <button type="button" id="btn-rescan" class="btn-icon" title="Rescan">🔄</button>
       <button type="button" id="btn-toggle-site" class="btn-icon" title="Exclude Site">🚫</button>
     </section>
 
-    <!-- Navigation Tabs -->
+    <!-- 4-Tab Navigation (Full Feature Parity with UserScript Studio) -->
     <nav class="tabs" role="tablist">
-      <button type="button" class="tab-btn active" data-tab="morph" data-i18n="tabMorph">Morph Badge</button>
+      <button type="button" class="tab-btn active" data-tab="morph" data-i18n="tabMorph">Display</button>
       <button type="button" class="tab-btn" data-tab="style" data-i18n="tabStyle">Themes</button>
       <button type="button" class="tab-btn" data-tab="security" data-i18n="tabSecurity">Security</button>
+      <button type="button" class="tab-btn" data-tab="lang" data-i18n="tabLangData">Lang &amp; Data</button>
     </nav>
 
-    <!-- TAB 1: KINETIC ADAPTIVE MORPHING BADGE STUDIO -->
     <main class="tab-body">
+      <!-- TAB 1: DISPLAY, KINETIC MORPH STUDIO & HOVER CARD -->
       <section class="tab-panel active" id="panel-morph">
-        <!-- Interactive Live Morph Sandbox -->
+        <!-- Interactive Zero-Reflow Live Morph Sandbox -->
         <div class="morph-stage">
           <div class="morph-stage-top">
-            <span class="stage-label" data-i18n="liveMorphPreview">Live Interactive Morph Preview</span>
+            <span class="stage-label" data-i18n="liveMorphPreview">Live Zero-Reflow Morph Preview</span>
             <button type="button" id="btn-preview-morph" class="stage-toggle" data-i18n="previewToggleBtn">Test Morph</button>
           </div>
           <div class="morph-stage-canvas" id="morph-preview-stage">
             <span class="mock-link">cloudflare.com</span>
             <span id="morph-preview-host"></span>
           </div>
-          <div class="stage-hint" id="morph-stage-hint" data-i18n="hoverToTestMorph">Hover pill or click toggle</div>
+          <div class="stage-hint" id="morph-stage-hint" data-i18n="hoverToTestMorph">Hover pill or click toggle — 0px layout shift</div>
         </div>
 
         <!-- Quick Presets -->
@@ -89,7 +85,7 @@
           <div class="preset-grid">
             <button type="button" class="preset-btn" data-preset="stealth_full" data-i18n="presetStealthFull">Stealth Flag → Full</button>
             <button type="button" class="preset-btn" data-preset="country_telemetry" data-i18n="presetCountryTelemetry">Country → Full</button>
-            <button type="button" class="preset-btn" data-preset="cyber_swap" data-i18n="presetCyberSwap">Country ⇄ IP & Cloud</button>
+            <button type="button" class="preset-btn" data-preset="cyber_swap" data-i18n="presetCyberSwap">Country ⇄ IP &amp; Cloud</button>
             <button type="button" class="preset-btn" data-preset="classic_static" data-i18n="presetClassicStatic">Classic Static</button>
           </div>
         </div>
@@ -153,6 +149,56 @@
             </select>
           </div>
         </div>
+
+        <label class="check-row"><input type="checkbox" id="cfg-badgeEnabled" /> <span data-i18n="chkBadgeEnable">Show inline Shadow DOM badges</span></label>
+
+        <div class="two-col">
+          <div class="field-group">
+            <label class="field-label" data-i18n="badgePosLabel">Badge Position</label>
+            <select id="cfg-badgePosition" class="select-input">
+              <option value="after" data-i18n="optPosAfter">After Link</option>
+              <option value="before" data-i18n="optPosBefore">Before Link</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label class="field-label" data-i18n="cardDensityLabel">Card Density</label>
+            <select id="cfg-cardDensity" class="select-input">
+              <option value="compact" data-i18n="optDensityCompact">Compact (310px)</option>
+              <option value="standard" data-i18n="optDensityStandard">Standard (360px)</option>
+              <option value="wide" data-i18n="optDensityWide">Wide (410px)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Hover Intelligence Card Section -->
+        <div class="section-divider" data-i18n="hoverCardSection">Hover Intelligence Card</div>
+        <div class="two-col">
+          <div class="field-group">
+            <label class="field-label" data-i18n="hoverModeLabel">Hover Card Trigger</label>
+            <select id="cfg-hoverMode" class="select-input">
+              <option value="always" data-i18n="optHoverAlways">Hover Link or Badge</option>
+              <option value="badge_only" data-i18n="optHoverBadge">Badge Only</option>
+              <option value="alt_only" data-i18n="optHoverAlt">Hold Alt + Hover</option>
+              <option value="disabled" data-i18n="optHoverDisabled">Disabled</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label class="field-label"><span data-i18n="hoverDelayLabel">Hover Delay</span>: <span id="val-delay">160</span>ms</label>
+            <input type="range" id="cfg-hoverDelay" min="0" max="1000" step="20" value="160" />
+          </div>
+        </div>
+
+        <div class="matrix-card">
+          <div class="matrix-title"><span class="dot dot-expand"></span><span data-i18n="cardModulesLabel">Hover Card Modules</span></div>
+          <div class="chip-grid">
+            <label class="chip"><input type="checkbox" id="cfg-cardShowHops" /> <span data-i18n="modHops">Redirects</span></label>
+            <label class="chip"><input type="checkbox" id="cfg-cardShowCname" /> <span data-i18n="modCname">CNAME</span></label>
+            <label class="chip"><input type="checkbox" id="cfg-cardShowIsp" /> <span data-i18n="modIsp">ISP/ASN</span></label>
+            <label class="chip"><input type="checkbox" id="cfg-cardShowShodan" /> <span data-i18n="modShodan">Shodan</span></label>
+            <label class="chip"><input type="checkbox" id="cfg-cardShowActions" /> <span data-i18n="modActions">OSINT</span></label>
+            <label class="chip"><input type="checkbox" id="cfg-cardShowTips" /> <span data-i18n="modTips">Tips</span></label>
+          </div>
+        </div>
       </section>
 
       <!-- TAB 2: THEMES & VISUALS -->
@@ -184,39 +230,35 @@
           <div class="swatch-row" id="accent-swatches"></div>
         </div>
 
-        <div class="field-group">
-          <label class="field-label" data-i18n="hoverModeLabel">Hover Card Trigger</label>
-          <select id="cfg-hoverMode" class="select-input">
-            <option value="always" data-i18n="optHoverAlways">Hover Link or Badge</option>
-            <option value="badge_only" data-i18n="optHoverBadge">Hover/Click Badge Only</option>
-            <option value="alt_only" data-i18n="optHoverAlt">Hold Alt + Hover</option>
-            <option value="disabled" data-i18n="optHoverDisabled">Disabled</option>
-          </select>
-        </div>
-
         <div class="two-col">
           <div class="field-group">
-            <label class="field-label">Font Size: <span id="val-font">11</span>px</label>
+            <label class="field-label"><span data-i18n="fontSizeLabel">Font Size</span>: <span id="val-font">11</span>px</label>
             <input type="range" id="cfg-badgeFontSize" min="10" max="14" step="0.5" value="11" />
           </div>
           <div class="field-group">
-            <label class="field-label">Radius: <span id="val-radius">6</span>px</label>
+            <label class="field-label"><span data-i18n="radiusLabel">Border Radius</span>: <span id="val-radius">6</span>px</label>
             <input type="range" id="cfg-badgeRadius" min="2" max="14" step="1" value="6" />
           </div>
         </div>
+
+        <div class="field-group">
+          <label class="field-label"><span data-i18n="opacityLabel">Badge Opacity</span>: <span id="val-opacity">95</span>%</label>
+          <input type="range" id="cfg-badgeOpacity" min="40" max="100" step="5" value="95" />
+        </div>
       </section>
 
-      <!-- TAB 3: SECURITY & REDIRECTS -->
+      <!-- TAB 3: SECURITY, REDIRECTS & EXCLUSIONS -->
       <section class="tab-panel" id="panel-security">
-        <label class="check-row"><input type="checkbox" id="cfg-badgeEnabled" /> <span data-i18n="chkBadgeEnable">Show inline Shadow DOM badges</span></label>
         <label class="check-row"><input type="checkbox" id="cfg-unwrapRedirects" /> <span data-i18n="chkUnwrap">Unwrap redirects (OAuth/Login/Share safe)</span></label>
+        <label class="check-row"><input type="checkbox" id="cfg-probeShorteners" /> <span data-i18n="chkProbeShorteners">Probe opaque shorteners on hover</span></label>
         <label class="check-row"><input type="checkbox" id="cfg-stripTrackers" /> <span data-i18n="chkStripTrackers">Strip tracking parameters</span></label>
         <label class="check-row"><input type="checkbox" id="cfg-rewriteLinks" /> <span data-i18n="chkRewrite">Rewrite page links to clean URLs</span></label>
+        <label class="check-row"><input type="checkbox" id="cfg-filterVisual" /> <span data-i18n="chkFilterVisual">Visual purity filter (skip navbars &amp; icons)</span></label>
         <label class="check-row"><input type="checkbox" id="cfg-externalOnly" /> <span data-i18n="chkExternal">External links only (eTLD+1)</span></label>
         <label class="check-row"><input type="checkbox" id="cfg-detectPhishing" /> <span data-i18n="chkPhish">Flag Punycode homograph phishing</span></label>
-        <label class="check-row"><input type="checkbox" id="cfg-cardShowShodan" /> <span data-i18n="chkShodan">Auto-fetch Shodan ports & CVEs</span></label>
+        <label class="check-row"><input type="checkbox" id="cfg-enrichCityOnline" /> <span data-i18n="chkEnrichCity">Smart Hybrid online City enrichment</span></label>
 
-        <div class="field-group" style="margin-top:8px;">
+        <div class="field-group" style="margin-top:4px;">
           <label class="field-label" data-i18n="dohLabel">DNS-over-HTTPS Engine</label>
           <select id="cfg-dohProvider" class="select-input">
             <option value="google">Google Public DoH (dns.google)</option>
@@ -224,9 +266,61 @@
             <option value="dohpub">DNSPod Public DoH (doh.pub)</option>
           </select>
         </div>
+
+        <div class="field-group">
+          <div class="field-label-row">
+            <label class="field-label" data-i18n="blacklistLabel">Excluded Domains (one per line)</label>
+            <button type="button" id="btn-exclude-current-inline" class="mini-action-btn" data-i18n="btnExcludeCurrent">Exclude Current Site</button>
+          </div>
+          <textarea id="cfg-blacklist" class="textarea-input" rows="3" placeholder="facebook.com"></textarea>
+        </div>
+      </section>
+
+      <!-- TAB 4: LANGUAGE, LOCALE & DATA MANAGEMENT -->
+      <section class="tab-panel" id="panel-lang">
+        <div class="field-group">
+          <label class="field-label" data-i18n="langLabel">Interface Language</label>
+          <select id="cfg-lang" class="select-input"></select>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" data-i18n="nameFormatLabel">Country Name Format</label>
+          <select id="cfg-nameFormat" class="select-input">
+            <option value="local" data-i18n="optFmtLocal">Localized Native Name</option>
+            <option value="bilingual" data-i18n="optFmtBilingual">Localized + English</option>
+            <option value="en" data-i18n="optFmtEn">English Only</option>
+            <option value="code" data-i18n="optFmtCode">ISO Code (US / TW / JP)</option>
+          </select>
+        </div>
+
+        <div class="locale-preview-card">
+          <div class="field-label" id="locale-preview-label" data-i18n="localePreviewLabel">Country Name Preview</div>
+          <div class="locale-preview-row" id="locale-preview-row"></div>
+        </div>
+
+        <div class="section-divider" data-i18n="dataMgmtLabel">Cache &amp; Configuration</div>
+        <div class="stats-pair">
+          <div class="stat-pill-card">
+            <span class="stat-pill-lbl" data-i18n="offlineDbLabel">Offline BGP DB</span>
+            <span class="stat-pill-val" id="stat-db-count">406K BGP</span>
+          </div>
+          <div class="stat-pill-card">
+            <span class="stat-pill-lbl" data-i18n="cacheStatsLabel">Cached Domains</span>
+            <span class="stat-pill-val" id="stat-cache-count">0</span>
+          </div>
+        </div>
+
+        <div class="action-grid">
+          <button type="button" id="btn-clear-cache" class="action-btn">🧹 <span data-i18n="btnClearCache">Clear Cache</span></button>
+          <button type="button" id="btn-export-cfg" class="action-btn">📤 <span data-i18n="btnExportCfg">Export JSON</span></button>
+          <button type="button" id="btn-import-cfg" class="action-btn">📥 <span data-i18n="btnImportCfg">Import JSON</span></button>
+          <button type="button" id="btn-reset-cfg" class="action-btn action-danger">🔄 <span data-i18n="btnResetCfg">Reset Defaults</span></button>
+        </div>
+        <input type="file" id="import-file-input" accept="application/json,.json" style="display:none;" />
       </section>
     </main>
   </div>
+  <div id="popup-toast" class="popup-toast"></div>
 
   <script type="module" src="popup.js"></script>
 </body>

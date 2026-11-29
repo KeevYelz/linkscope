@@ -164,11 +164,23 @@ export function stripUrlTrackers(rawUrl, enabled = true) {
         let strippedCount = 0;
         if (enabled) {
             const isYouTube = /(^|\.)(youtube\.com|youtu\.be)$/i.test(u.hostname);
-            for (const key of new Set(u.searchParams.keys())) {
-                const lowerKey = key.toLowerCase();
-                if (TRACKING_PARAM_SET.has(lowerKey) || (isYouTube && lowerKey === 'si')) {
-                    u.searchParams.delete(key);
-                    strippedCount++;
+            // Xray-safe key extraction (avoids Firefox content-script WebIDL Symbol.iterator Xray error on u.searchParams.keys())
+            const rawQuery = u.search ? u.search.slice(1) : '';
+            if (rawQuery) {
+                const seenKeys = new Set();
+                for (const pair of rawQuery.split('&')) {
+                    if (!pair) continue;
+                    const eqIdx = pair.indexOf('=');
+                    const rawKey = eqIdx >= 0 ? pair.slice(0, eqIdx) : pair;
+                    let key = rawKey;
+                    try { key = decodeURIComponent(rawKey.replace(/\+/g, ' ')); } catch (e) {}
+                    if (!key || seenKeys.has(key)) continue;
+                    seenKeys.add(key);
+                    const lowerKey = key.toLowerCase();
+                    if (TRACKING_PARAM_SET.has(lowerKey) || (isYouTube && lowerKey === 'si')) {
+                        u.searchParams.delete(key);
+                        strippedCount++;
+                    }
                 }
             }
         }

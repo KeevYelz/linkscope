@@ -1,4 +1,4 @@
-// LinkScope MV3 Popup Command Deck + Kinetic Morph Badge Studio
+// LinkScope MV3 Popup Command Deck — Full 4-Tab Parity Studio + Zero-Reflow Morph Sandbox
 
 import {
     ACCENT_SWATCHES,
@@ -8,18 +8,23 @@ import {
     computeBadgeMorphPlan,
     renderMorphBadgeHtml,
     buildMorphBadgeCss,
+    renderCountryFlagSvg,
     formatCountryName,
     isBlacklistedDomain
 } from '../vendor/core/index.js';
-import { createTranslator } from './i18n.js';
+import { createTranslator, SUPPORTED_EXT_LANGS } from './i18n.js';
 
 let config = { ...DEFAULT_EXTENSION_CONFIG };
 let currentTab = null;
 let currentHost = '';
 let previewForcedMorphed = false;
+let previewHoverActive = false;
+let previewCollapseTimer = null;
 let i18n = createTranslator('auto');
 let persistDebounceTimer = null;
 let swatchesMounted = false;
+let langsPopulated = false;
+let toastTimer = null;
 
 const SAMPLE_PREVIEW_INFO = {
     code: 'us',
@@ -45,6 +50,15 @@ function sendBg(msg) {
     });
 }
 
+function showToast(msg) {
+    const el = document.getElementById('popup-toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
 // Mount isolated Shadow DOM preview badge inside #morph-preview-host
 const previewHostEl = document.getElementById('morph-preview-host');
 const previewShadow = previewHostEl.attachShadow({ mode: 'open' });
@@ -54,12 +68,46 @@ previewBadgeEl.className = 'ls-badge';
 previewShadow.appendChild(previewStyleEl);
 previewShadow.appendChild(previewBadgeEl);
 
+function populateLanguageSelects() {
+    if (langsPopulated) return;
+    langsPopulated = true;
+    const optsHtml = SUPPORTED_EXT_LANGS.map(l => `<option value="${l.code}">${l.label}</option>`).join('');
+    const ql = document.getElementById('quick-lang');
+    const cl = document.getElementById('cfg-lang');
+    if (ql) ql.innerHTML = optsHtml;
+    if (cl) cl.innerHTML = optsHtml;
+}
+
 function applyI18n() {
     i18n = createTranslator(config.lang);
     document.querySelectorAll('[data-i18n]').forEach(el => {
         const key = el.getAttribute('data-i18n');
         if (key) el.textContent = i18n.t(key);
     });
+    const hostEl = document.getElementById('current-host');
+    if (hostEl && !currentHost) hostEl.textContent = i18n.t('activeTabFallback');
+    const rescanBtn = document.getElementById('btn-rescan');
+    if (rescanBtn) rescanBtn.title = i18n.t('rescanPage');
+    const blTa = document.getElementById('cfg-blacklist');
+    if (blTa) blTa.placeholder = i18n.t('blacklistPlaceholder');
+    renderLocalePreview();
+}
+
+function renderLocalePreview() {
+    const row = document.getElementById('locale-preview-row');
+    const lbl = document.getElementById('locale-preview-label');
+    if (lbl) lbl.textContent = `${i18n.t('localePreviewLabel')} (${i18n.locale})`;
+    if (!row) return;
+    const samples = [
+        { code: 'TW', raw: 'Taiwan' },
+        { code: 'US', raw: 'United States' },
+        { code: 'JP', raw: 'Japan' }
+    ];
+    row.innerHTML = samples.map(s => {
+        const flag = renderCountryFlagSvg(s.code, { width: 16, height: 11, className: 'ls-flag-svg' });
+        const name = formatCountryName(s.code, s.raw, { lang: i18n.locale, nameFormat: config.nameFormat });
+        return `<span class="locale-chip">${flag}<span>${name}</span></span>`;
+    }).join('');
 }
 
 function applyTheme() {
@@ -71,38 +119,75 @@ function applyTheme() {
     document.documentElement.style.setProperty('--accent', config.accentColor || '#3b82f6');
 }
 
+function syncPreviewMorphedClass() {
+    const plan = computeBadgeMorphPlan(config);
+    const shouldExpand = plan.trigger === 'always_expanded' || previewForcedMorphed || (plan.canMorph && previewHoverActive);
+    if (shouldExpand) {
+        const restW = Math.ceil(previewBadgeEl.getBoundingClientRect().width || 0);
+        if (restW > 0 && !previewBadgeEl.classList.contains('ls-morphed')) {
+            previewBadgeEl.style.minWidth = `${restW}px`;
+        }
+        previewBadgeEl.classList.add('ls-morphed');
+    } else {
+        previewBadgeEl.classList.remove('ls-morphed');
+        previewBadgeEl.style.minWidth = '';
+    }
+}
+
 function renderMorphPreview() {
     const isLight = document.body.classList.contains('theme-frosted');
     previewStyleEl.textContent = buildMorphBadgeCss(config, { darkPage: !isLight, shadowScoped: true });
     const plan = computeBadgeMorphPlan(config);
 
+    // Never attach :hover width expansion directly on preview pill (prevents shrink-swap oscillation!)
     previewBadgeEl.className = 'ls-badge ls-redirected';
-    if (plan.trigger === 'hover_badge' && plan.canMorph) {
-        previewBadgeEl.classList.add('ls-morph-hover-badge');
-    }
-    if (plan.trigger === 'always_expanded' || previewForcedMorphed) {
+    previewBadgeEl.style.minWidth = '';
+    previewBadgeEl.innerHTML = renderMorphBadgeHtml(SAMPLE_PREVIEW_INFO, config, {
+        renderState: 'dual',
+        isHttp: false,
+        formatCountry: (code, raw) => formatCountryName(code, raw, { lang: i18n.locale, nameFormat: config.nameFormat })
+    });
+
+    if (plan.trigger === 'always_expanded' || previewForcedMorphed || (plan.canMorph && previewHoverActive)) {
         previewBadgeEl.classList.add('ls-morphed');
     }
-    previewBadgeEl.innerHTML = renderMorphBadgeHtml(SAMPLE_PREVIEW_INFO, config, {
-        isHttp: false,
-        formatCountry: (code, raw) => formatCountryName(code, raw, { lang: i18n.lang, nameFormat: config.nameFormat })
-    });
 
     const toggleBtn = document.getElementById('btn-preview-morph');
     if (toggleBtn) toggleBtn.classList.toggle('active', previewForcedMorphed);
 }
 
+function syncDeadlockGuard() {
+    const hoverModeSel = document.getElementById('cfg-hoverMode');
+    if (!hoverModeSel) return;
+    const badgeOnlyOpt = hoverModeSel.querySelector('option[value="badge_only"]');
+    if (!config.badgeEnabled) {
+        if (badgeOnlyOpt) badgeOnlyOpt.disabled = true;
+        if (config.hoverMode === 'badge_only') {
+            config.hoverMode = 'always';
+            hoverModeSel.value = 'always';
+        }
+    } else if (badgeOnlyOpt) {
+        badgeOnlyOpt.disabled = false;
+    }
+}
+
 function populateControls() {
+    populateLanguageSelects();
+
     const checkIds = [
         'badgeFlag', 'badgeCountry', 'badgeCity', 'badgeIp', 'badgeCloud', 'badgePing',
         'badgeExpandFlag', 'badgeExpandCountry', 'badgeExpandCity', 'badgeExpandIp', 'badgeExpandCloud', 'badgeExpandPing',
-        'badgeEnabled', 'unwrapRedirects', 'stripTrackers', 'rewriteLinks', 'externalOnly', 'detectPhishing', 'cardShowShodan'
+        'badgeEnabled', 'cardShowHops', 'cardShowCname', 'cardShowIsp', 'cardShowShodan', 'cardShowActions', 'cardShowTips',
+        'unwrapRedirects', 'probeShorteners', 'stripTrackers', 'rewriteLinks', 'filterVisual', 'externalOnly', 'detectPhishing', 'enrichCityOnline'
     ];
     for (const k of checkIds) {
         const el = document.getElementById(`cfg-${k}`);
         if (el) el.checked = Boolean(config[k]);
     }
-    const selectIds = ['badgeMorphTrigger', 'badgeMorphAnim', 'badgeMorphStyle', 'uiTheme', 'badgeTheme', 'hoverMode', 'dohProvider'];
+    const selectIds = [
+        'badgeMorphTrigger', 'badgeMorphAnim', 'badgeMorphStyle', 'badgePosition', 'cardDensity',
+        'uiTheme', 'badgeTheme', 'hoverMode', 'dohProvider', 'lang', 'nameFormat'
+    ];
     for (const k of selectIds) {
         const el = document.getElementById(`cfg-${k}`);
         if (el) el.value = config[k];
@@ -110,16 +195,33 @@ function populateControls() {
     const ql = document.getElementById('quick-lang');
     if (ql) ql.value = config.lang || 'auto';
 
+    const delayInp = document.getElementById('cfg-hoverDelay');
+    if (delayInp) {
+        delayInp.value = String(config.hoverDelay ?? 160);
+        document.getElementById('val-delay').textContent = String(config.hoverDelay ?? 160);
+    }
     const fontInp = document.getElementById('cfg-badgeFontSize');
-    const radInp = document.getElementById('cfg-badgeRadius');
     if (fontInp) {
-        fontInp.value = config.badgeFontSize;
+        fontInp.value = String(config.badgeFontSize);
         document.getElementById('val-font').textContent = String(config.badgeFontSize);
     }
+    const radInp = document.getElementById('cfg-badgeRadius');
     if (radInp) {
-        radInp.value = config.badgeRadius;
+        radInp.value = String(config.badgeRadius);
         document.getElementById('val-radius').textContent = String(config.badgeRadius);
     }
+    const opInp = document.getElementById('cfg-badgeOpacity');
+    if (opInp) {
+        const pct = Math.round((config.badgeOpacity ?? 0.95) * 100);
+        opInp.value = String(pct);
+        document.getElementById('val-opacity').textContent = String(pct);
+    }
+    const blEl = document.getElementById('cfg-blacklist');
+    if (blEl && document.activeElement !== blEl) {
+        blEl.value = config.blacklist || '';
+    }
+
+    syncDeadlockGuard();
 
     // Highlight matching morph preset button
     document.querySelectorAll('.preset-btn').forEach(btn => {
@@ -130,7 +232,7 @@ function populateControls() {
 
     // Mount accent swatches ONCE so native color picker never gets destroyed mid-drag
     const swWrap = document.getElementById('accent-swatches');
-    if (!swatchesMounted) {
+    if (!swatchesMounted && swWrap) {
         swatchesMounted = true;
         swWrap.innerHTML = ACCENT_SWATCHES.map(c =>
             `<button type="button" class="swatch" data-color="${c}" style="background:${c};" aria-label="${c}"></button>`
@@ -147,24 +249,30 @@ function populateControls() {
             persistAndRefresh(true);
         });
     }
-    swWrap.querySelectorAll('.swatch').forEach(btn => {
+    swWrap?.querySelectorAll('.swatch').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.color.toLowerCase() === String(config.accentColor || '').toLowerCase());
     });
-    const picker = swWrap.querySelector('#cfg-accent-picker');
+    const picker = swWrap?.querySelector('#cfg-accent-picker');
     if (picker && picker.value.toLowerCase() !== String(config.accentColor || '').toLowerCase()) {
         picker.value = config.accentColor;
     }
 
-    // Exclude site button state
+    applyTheme();
+    applyI18n();
+
+    // Exclude site button states (after applyI18n so translated strings are fresh)
+    const excluded = Boolean(currentHost && isBlacklistedDomain(currentHost, config.blacklist));
     const exBtn = document.getElementById('btn-toggle-site');
-    if (exBtn && currentHost) {
-        const excluded = isBlacklistedDomain(currentHost, config.blacklist);
+    if (exBtn) {
         exBtn.classList.toggle('active-excluded', excluded);
         exBtn.title = excluded ? i18n.t('siteExcluded') : i18n.t('toggleSiteExclude');
     }
+    const inlineExBtn = document.getElementById('btn-exclude-current-inline');
+    if (inlineExBtn) {
+        inlineExBtn.textContent = excluded ? i18n.t('btnEnableCurrent') : i18n.t('btnExcludeCurrent');
+        inlineExBtn.disabled = !currentHost;
+    }
 
-    applyTheme();
-    applyI18n();
     renderMorphPreview();
 }
 
@@ -197,11 +305,25 @@ function renderTabStats(intel) {
     if (intel?.dbStats?.rangeCount) {
         const k = Math.round(intel.dbStats.rangeCount / 1000);
         document.getElementById('db-pill').textContent = `⚡ 0ms · ${k}K BGP`;
+        const dbStatEl = document.getElementById('stat-db-count');
+        if (dbStatEl) dbStatEl.textContent = `${k}K BGP`;
     }
 }
 
+function toggleCurrentSiteExcluded() {
+    if (!currentHost) return;
+    const lines = String(config.blacklist || '').split('\n').map(s => s.trim()).filter(Boolean);
+    const idx = lines.findIndex(l => l.toLowerCase() === currentHost.toLowerCase());
+    if (idx >= 0) lines.splice(idx, 1);
+    else lines.push(currentHost);
+    config.blacklist = lines.join('\n');
+    const blEl = document.getElementById('cfg-blacklist');
+    if (blEl) blEl.value = config.blacklist;
+    return persistAndRefresh(false);
+}
+
 function bindEvents() {
-    // Tabs
+    // 4 Tabs
     document.querySelectorAll('.tab-btn').forEach(btn => {
         btn.addEventListener('click', () => {
             const target = btn.dataset.tab;
@@ -210,35 +332,43 @@ function bindEvents() {
         });
     });
 
-    // Live morph preview toggle & stage hover
+    // Zero-oscillation Live Morph Preview: hover driven by the fixed-geometry outer stage wrapper
     document.getElementById('btn-preview-morph').addEventListener('click', () => {
         previewForcedMorphed = !previewForcedMorphed;
         renderMorphPreview();
     });
     const stageCanvas = document.getElementById('morph-preview-stage');
     stageCanvas.addEventListener('mouseenter', (e) => {
-        if (config.badgeMorphTrigger === 'hover_link' || (config.badgeMorphTrigger === 'alt_hover' && e.altKey)) {
-            previewBadgeEl.classList.add('ls-morphed');
+        clearTimeout(previewCollapseTimer);
+        const trig = config.badgeMorphTrigger;
+        if (trig === 'hover_badge' || trig === 'hover_link' || (trig === 'alt_hover' && e.altKey)) {
+            previewHoverActive = true;
+            syncPreviewMorphedClass();
         }
     });
     stageCanvas.addEventListener('mouseleave', () => {
-        if ((config.badgeMorphTrigger === 'hover_link' || config.badgeMorphTrigger === 'alt_hover') && !previewForcedMorphed) {
-            previewBadgeEl.classList.remove('ls-morphed');
-        }
+        clearTimeout(previewCollapseTimer);
+        previewCollapseTimer = setTimeout(() => {
+            previewHoverActive = false;
+            syncPreviewMorphedClass();
+        }, 120);
     });
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Alt' && config.badgeMorphTrigger === 'alt_hover') {
-            previewBadgeEl.classList.add('ls-morphed');
+            previewHoverActive = true;
+            syncPreviewMorphedClass();
         }
     });
     document.addEventListener('keyup', (e) => {
-        if (e.key === 'Alt' && config.badgeMorphTrigger === 'alt_hover' && !previewForcedMorphed) {
-            previewBadgeEl.classList.remove('ls-morphed');
+        if (e.key === 'Alt' && config.badgeMorphTrigger === 'alt_hover') {
+            previewHoverActive = false;
+            syncPreviewMorphedClass();
         }
     });
     window.addEventListener('blur', () => {
-        if (config.badgeMorphTrigger === 'alt_hover' && !previewForcedMorphed) {
-            previewBadgeEl.classList.remove('ls-morphed');
+        if (config.badgeMorphTrigger === 'alt_hover') {
+            previewHoverActive = false;
+            syncPreviewMorphedClass();
         }
     });
     previewBadgeEl.addEventListener('click', () => {
@@ -257,22 +387,30 @@ function bindEvents() {
         });
     });
 
-    // All checkboxes & selects
+    // All checkboxes, selects & range sliders
     document.querySelectorAll('input[id^="cfg-"], select[id^="cfg-"]').forEach(el => {
         const key = el.id.replace(/^cfg-/, '');
+        if (key === 'accent-picker') return;
         const isRange = el.type === 'range';
         const ev = isRange ? 'input' : 'change';
         el.addEventListener(ev, () => {
             if (el.type === 'checkbox') config[key] = el.checked;
+            else if (key === 'badgeOpacity') config.badgeOpacity = Number(el.value) / 100;
             else if (isRange) config[key] = Number(el.value);
             else config[key] = el.value;
             persistAndRefresh(isRange);
         });
     });
 
+    // Blacklist textarea (debounced live save)
+    document.getElementById('cfg-blacklist')?.addEventListener('input', (e) => {
+        config.blacklist = e.target.value;
+        persistAndRefresh(true);
+    });
+
     document.getElementById('quick-lang').addEventListener('change', (e) => {
         config.lang = e.target.value;
-        persistAndRefresh();
+        persistAndRefresh(false);
     });
 
     // Open Side Panel War-Room
@@ -295,21 +433,65 @@ function bindEvents() {
     // Rescan
     document.getElementById('btn-rescan').addEventListener('click', async () => {
         await sendBg({ type: 'LS_RESCAN_TAB', tabId: currentTab?.id });
+        showToast(`🔄 ${i18n.t('toastRescanning')}`);
         setTimeout(async () => {
             const intelRes = await sendBg({ type: 'LS_GET_TAB_INTEL', tabId: currentTab?.id });
             if (intelRes?.ok) renderTabStats(intelRes.intel);
         }, 400);
     });
 
-    // Exclude current site
-    document.getElementById('btn-toggle-site').addEventListener('click', async () => {
-        if (!currentHost) return;
-        const lines = String(config.blacklist || '').split('\n').map(s => s.trim()).filter(Boolean);
-        const idx = lines.findIndex(l => l.toLowerCase() === currentHost.toLowerCase());
-        if (idx >= 0) lines.splice(idx, 1);
-        else lines.push(currentHost);
-        config.blacklist = lines.join('\n');
-        await persistAndRefresh();
+    // Exclude current site (header icon + security tab button)
+    document.getElementById('btn-toggle-site').addEventListener('click', toggleCurrentSiteExcluded);
+    document.getElementById('btn-exclude-current-inline')?.addEventListener('click', toggleCurrentSiteExcluded);
+
+    // Tab 4 Data Management: Clear Cache / Export JSON / Import JSON / Reset Defaults
+    document.getElementById('btn-clear-cache')?.addEventListener('click', async () => {
+        const res = await sendBg({ type: 'LS_CLEAR_CACHE' });
+        const el = document.getElementById('stat-cache-count');
+        if (el) el.textContent = String(res?.cacheCount ?? 0);
+        showToast(`🧹 ${i18n.t('toastCacheCleared')}`);
+    });
+
+    document.getElementById('btn-export-cfg')?.addEventListener('click', () => {
+        const json = JSON.stringify(config, null, 2);
+        const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `linkscope-config-${new Date().toISOString().slice(0, 10)}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 2500);
+        showToast(`📤 ${i18n.t('toastConfigExported')}`);
+    });
+
+    const importFileInput = document.getElementById('import-file-input');
+    document.getElementById('btn-import-cfg')?.addEventListener('click', () => {
+        importFileInput?.click();
+    });
+    importFileInput?.addEventListener('change', async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        try {
+            const txt = await file.text();
+            const parsed = JSON.parse(txt);
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Invalid object');
+            config = normalizeExtensionConfig(parsed);
+            await persistAndRefresh(false);
+            showToast(`📥 ${i18n.t('toastConfigImported')}`);
+        } catch (err) {
+            showToast(`⚠️ ${i18n.t('toastConfigInvalid')}`);
+        } finally {
+            importFileInput.value = '';
+        }
+    });
+
+    document.getElementById('btn-reset-cfg')?.addEventListener('click', async () => {
+        config = normalizeExtensionConfig({ ...DEFAULT_EXTENSION_CONFIG });
+        previewForcedMorphed = false;
+        await persistAndRefresh(false);
+        showToast(`🔄 ${i18n.t('toastConfigReset')}`);
     });
 }
 
@@ -330,6 +512,12 @@ async function init() {
         if (cfgRes.dbStats?.rangeCount) {
             const k = Math.round(cfgRes.dbStats.rangeCount / 1000);
             document.getElementById('db-pill').textContent = `⚡ 0ms · ${k}K BGP`;
+            const dbStatEl = document.getElementById('stat-db-count');
+            if (dbStatEl) dbStatEl.textContent = `${k}K BGP`;
+        }
+        const cacheEl = document.getElementById('stat-cache-count');
+        if (cacheEl && typeof cfgRes.cacheCount === 'number') {
+            cacheEl.textContent = String(cfgRes.cacheCount);
         }
     }
     populateControls();

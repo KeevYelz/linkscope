@@ -105,11 +105,15 @@ function startFixtureServer() {
 <body>
   <h1>LinkScope MV3 Strict-CSP Test Page</h1>
   <p><a id="ext-cf" href="https://1.1.1.1/">Cloudflare Literal IP Link</a></p>
+  <p><a id="ext-cf-dup" href="https://1.1.1.1/second-link">Cloudflare Duplicate Domain Link</a></p>
   <p><a id="ext-tw" href="https://168.95.1.1/">HiNet Taiwan Literal IP Link</a></p>
   <p><a id="ext-gg" href="https://8.8.8.8/">Google DNS Literal IP Link</a></p>
   <p><a id="ext-redir" href="https://www.google.com/url?q=https%3A%2F%2F1.1.1.1%2Fdocs%3Futm_source%3De2e%26fbclid%3Dabc">Google Redirect With Trackers</a></p>
   <p><a id="ext-oauth" href="https://github.com/login/oauth/authorize?client_id=xyz&redirect_url=https%3A%2F%2Fapp.example.com%2Fcb">Protected OAuth Flow</a></p>
   <p><a id="ext-http" href="http://140.82.121.4/insecure">Plaintext HTTP GitHub IP</a></p>
+  <div id="ext-narrow-box" style="width:195px; border:1px dashed #64748b; padding:6px; line-height:1.9;">
+    Edge wrap test <a id="ext-narrow" href="https://1.1.1.1/narrow-boundary">Wrap Link</a>
+  </div>
 </body>
 </html>`;
     return new Promise((resolve) => {
@@ -154,9 +158,14 @@ function verifyZipUsesPosixPaths(zipPath) {
 async function main() {
     assert(chromePath, 'Chrome executable not found');
     assert(fs.existsSync(path.join(EXT_PATH, 'manifest.json')), 'dist/chrome missing — run `npm run build:extension` first');
+    // Verify Firefox AMO manifest requirements (strict_min_version >= 140.0 + data_collection_permissions + default_locale)
+    const ffManifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'dist', 'firefox', 'manifest.json'), 'utf8'));
+    assert(parseFloat(ffManifest?.browser_specific_settings?.gecko?.strict_min_version || '0') >= 140.0, `Firefox strict_min_version must be >= 140.0, got ${ffManifest?.browser_specific_settings?.gecko?.strict_min_version}`);
+    assert.deepStrictEqual(ffManifest?.browser_specific_settings?.gecko?.data_collection_permissions?.required, ['none'], 'Firefox AMO data_collection_permissions must declare ["none"]');
+    assert.strictEqual(ffManifest.default_locale, 'en', 'Extension manifest must set default_locale');
     const chromeZipEntries = verifyZipUsesPosixPaths(path.join(ROOT, 'dist', 'linkscope-chrome-mv3.zip'));
     const ffZipEntries = verifyZipUsesPosixPaths(path.join(ROOT, 'dist', 'linkscope-firefox-mv3.zip'));
-    console.log(`✓ Verified POSIX-slash ZIP integrity: Chrome (${chromeZipEntries} entries), Firefox (${ffZipEntries} entries)`);
+    console.log(`✓ Verified Firefox AMO manifest (>=140.0) & POSIX-slash ZIP integrity: Chrome (${chromeZipEntries} entries), Firefox (${ffZipEntries} entries)`);
 
     const { server, url: fixtureUrl } = await startFixtureServer();
     const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ls-mv3-e2e-'));
@@ -220,12 +229,12 @@ async function main() {
                 awaitPromise: true,
                 expression: `(async () => {
                     const hosts = Array.from(document.querySelectorAll('.ls-ext-badge-host'));
-                    if (hosts.length < 4) return {
+                    if (hosts.length < 6) return {
                         ready: false,
                         count: hosts.length,
                         overlay: Boolean(document.getElementById('linkscope-ext-overlay')),
-                        observed: document.querySelectorAll('a[data-ls-observed]').length,
-                        processed: document.querySelectorAll('a[data-ls-processed]').length,
+                        observed: document.querySelectorAll('a[data-ls-ext-observed]').length,
+                        processed: document.querySelectorAll('a[data-ls-ext-processed]').length,
                         url: location.href
                     };
                     const cfHost = document.getElementById('ext-cf')._lsBadgeHost || hosts.find(h => h.dataset.lsDomain === '1.1.1.1');
@@ -234,22 +243,23 @@ async function main() {
                     const flagSvg = cfHost?.shadowRoot?.querySelector('svg.ls-flag-svg');
                     const flagRect = flagSvg ? flagSvg.getBoundingClientRect() : { width: 0, height: 0 };
                     const flagCS = flagSvg ? window.getComputedStyle(flagSvg) : null;
-                    const normalW = badgeEl ? badgeEl.getBoundingClientRect().width : 0;
-                    if (badgeEl) badgeEl.classList.add('ls-morphed');
-                    await new Promise(r => setTimeout(r, 320));
-                    const morphedW = badgeEl ? badgeEl.getBoundingClientRect().width : 0;
-                    if (badgeEl) badgeEl.classList.remove('ls-morphed');
+                    const narrowLink = document.getElementById('ext-narrow');
+                    narrowLink.scrollIntoView({ block: 'center' });
+                    await new Promise(r => setTimeout(r, 30));
+                    const narrowHost = narrowLink.nextElementSibling?.classList?.contains('ls-ext-badge-host') ? narrowLink.nextElementSibling : null;
+                    const narrowBadge = narrowHost?.shadowRoot?.querySelector('.ls-badge');
+                    const narrowRect = narrowBadge ? narrowBadge.getBoundingClientRect() : { x: 0, y: 0, width: 0, height: 0 };
 
                     return {
                         ready: true,
                         badgeCount: hosts.length,
+                        sentinelActive: document.documentElement.dataset.linkscopeExt === 'active',
                         cfText: badgeEl ? badgeEl.textContent : '',
                         twFlagAria: twHost?.shadowRoot?.querySelector('svg.ls-flag-svg')?.getAttribute('aria-label') || '',
                         cfGeoSource: badgeEl?.dataset?.geoSource || '',
                         flagRect: { w: Math.round(flagRect.width * 10) / 10, h: Math.round(flagRect.height * 10) / 10 },
                         flagImmuneToHostCss: Boolean(flagCS && Math.abs(flagRect.width - 16) <= 0.6 && Math.abs(flagRect.height - 11) <= 0.6 && flagCS.transform === 'none'),
-                        morphWidths: { normal: Math.round(normalW), morphed: Math.round(morphedW) },
-                        morphExpanded: morphedW > normalW + 35,
+                        narrowRect: { x: narrowRect.x, y: narrowRect.y, width: narrowRect.width, height: narrowRect.height },
                         redirHref: document.getElementById('ext-redir').href,
                         oauthHref: document.getElementById('ext-oauth').href,
                         overlayExists: Boolean(document.getElementById('linkscope-ext-overlay')?.shadowRoot)
@@ -263,14 +273,106 @@ async function main() {
 
         console.log('MV3 Content Script Strict-CSP Audit:', JSON.stringify(pageAudit, null, 2));
         assert(pageAudit && pageAudit.ready, `MV3 content script badges did not mount within timeout: ${JSON.stringify(pageAudit)}`);
-        assert(pageAudit.badgeCount >= 4, `Expected >=4 Shadow DOM badges, got ${pageAudit.badgeCount}`);
+        assert(pageAudit.badgeCount >= 6, `Expected >=6 Shadow DOM badges, got ${pageAudit.badgeCount}`);
+        assert.strictEqual(pageAudit.sentinelActive, true, 'Cross-world DOM sentinel data-linkscope-ext="active" must be set');
         assert.strictEqual(pageAudit.flagImmuneToHostCss, true, `Shadow DOM SVG flag must render at exact 16x11 under hostile host CSS, got ${JSON.stringify(pageAudit.flagRect)}`);
         assert.strictEqual(pageAudit.twFlagAria, 'TW', `168.95.1.1 must resolve offline to Taiwan (TW), got ${pageAudit.twFlagAria}`);
         assert(pageAudit.cfGeoSource.startsWith('offline'), `Expected offline GeoIP source for 1.1.1.1, got ${pageAudit.cfGeoSource}`);
-        assert.strictEqual(pageAudit.morphExpanded, true, `Shadow DOM Kinetic Morphing Badge must expand smoothly, got ${JSON.stringify(pageAudit.morphWidths)}`);
         assert.strictEqual(pageAudit.redirHref, 'https://1.1.1.1/docs', 'Google redirect must unwrap & strip trackers cleanly');
         assert(pageAudit.oauthHref.includes('/login/oauth/authorize'), 'OAuth URL must remain 100% untouched');
         assert.strictEqual(pageAudit.overlayExists, true, 'Shadow DOM Hover Card overlay must exist');
+
+        // 1a. REAL CDP Pointer Hover Test on Narrow Line-Wrap Boundary — Zero Reflow (0px) + Zero Oscillation over 500ms!
+        const cx = Math.round(pageAudit.narrowRect.x + pageAudit.narrowRect.width / 2);
+        const cy = Math.round(pageAudit.narrowRect.y + pageAudit.narrowRect.height / 2);
+        await browserCdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: cx, y: cy }, pageSid);
+        const morphAuditRes = await browserCdp.send('Runtime.evaluate', {
+            returnByValue: true,
+            awaitPromise: true,
+            expression: `(async () => {
+                const narrowLink = document.getElementById('ext-narrow');
+                const narrowBadge = narrowLink.nextElementSibling?.shadowRoot?.querySelector('.ls-badge');
+                const overlayPill = document.getElementById('linkscope-ext-overlay')?.shadowRoot?.getElementById('ls-morph-overlay-pill');
+                const orig = ${JSON.stringify(pageAudit.narrowRect)};
+                let maxRestingDelta = 0;
+                let oscillations = 0;
+                let lastVis = false;
+                let maxOverlayW = 0;
+                for (let i = 0; i < 12; i++) {
+                    await new Promise(r => setTimeout(r, 42));
+                    const cur = narrowBadge.getBoundingClientRect();
+                    const d = Math.max(Math.abs(cur.x - orig.x), Math.abs(cur.y - orig.y), Math.abs(cur.width - orig.width), Math.abs(cur.height - orig.height));
+                    if (d > maxRestingDelta) maxRestingDelta = d;
+                    const vis = Boolean(overlayPill && !overlayPill.classList.contains('ls-morph-overlay-hidden') && overlayPill.classList.contains('ls-morphed'));
+                    if (i > 1 && vis !== lastVis) oscillations++;
+                    lastVis = vis;
+                    if (vis) maxOverlayW = Math.max(maxOverlayW, overlayPill.getBoundingClientRect().width);
+                }
+                return { normalW: Math.round(orig.width), morphedW: Math.round(maxOverlayW), maxRestingDelta, oscillations, expanded: maxOverlayW > orig.width + 35 };
+            })()`
+        }, pageSid);
+        const morphAudit = morphAuditRes.result?.value;
+        console.log('MV3 Zero-Reflow Detached Overlay Morph Audit (Real CDP Pointer):', JSON.stringify(morphAudit));
+        assert.strictEqual(morphAudit.maxRestingDelta <= 0.1, true, `Resting inline badge MUST move by 0px during morph, moved by ${morphAudit.maxRestingDelta}px`);
+        assert.strictEqual(morphAudit.oscillations, 0, `Morph overlay must have 0 oscillations over 500ms, got ${morphAudit.oscillations}`);
+        assert.strictEqual(morphAudit.expanded, true, `Detached overlay pill must expand cleanly, got ${JSON.stringify(morphAudit)}`);
+        // Move mouse away cleanly
+        await browserCdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 }, pageSid);
+        await new Promise(r => setTimeout(r, 220));
+
+        // 1a-ii. Extension + UserScript Co-Run Auto-Yield E2E Test (executed via CDP Runtime.evaluate, just like Tampermonkey sandbox under strict CSP)
+        const userscriptSrc = fs.readFileSync(path.join(ROOT, 'apps', 'userscript', 'src', 'linkscope.user.js'), 'utf8');
+        await browserCdp.send('Runtime.evaluate', {
+            expression: `(() => {
+                window.__LS_PRE_EXT_COUNT__ = document.querySelectorAll('.ls-ext-badge-host').length;
+                window.GM_getValue = (k, d) => d;
+                window.GM_setValue = () => {};
+                window.GM_setClipboard = () => {};
+                window.GM_registerMenuCommand = () => {};
+                window.GM_xmlhttpRequest = () => ({ abort: () => {} });
+            })()`
+        }, pageSid);
+        // Boot UserScript while MV3 Extension sentinel is active -> MUST yield immediately!
+        await browserCdp.send('Runtime.evaluate', { expression: userscriptSrc }, pageSid);
+        await new Promise(r => setTimeout(r, 120));
+        const guardCheck = (await browserCdp.send('Runtime.evaluate', {
+            returnByValue: true,
+            expression: `({
+                preExtCount: window.__LS_PRE_EXT_COUNT__,
+                usHostAfterGuard: Boolean(document.getElementById('linkscope-host')),
+                usLightBadgesAfterGuard: document.querySelectorAll('.ls-badge').length
+            })`
+        }, pageSid)).result?.value;
+
+        // Reverse-order teardown test: temporarily clear sentinel, boot UserScript, then dispatch linkscope:ext-ready
+        await browserCdp.send('Runtime.evaluate', {
+            expression: `(() => { window.__LS_PREV_SENT__ = document.documentElement.dataset.linkscopeExt; delete document.documentElement.dataset.linkscopeExt; })()`
+        }, pageSid);
+        await browserCdp.send('Runtime.evaluate', { expression: userscriptSrc }, pageSid);
+        await new Promise(r => setTimeout(r, 80));
+        const reverseCheck = (await browserCdp.send('Runtime.evaluate', {
+            returnByValue: true,
+            awaitPromise: true,
+            expression: `(async () => {
+                const usHostBootedWhenSolo = Boolean(document.getElementById('linkscope-host'));
+                document.documentElement.dataset.linkscopeExt = window.__LS_PREV_SENT__ || 'active';
+                window.dispatchEvent(new CustomEvent('linkscope:ext-ready', { detail: { version: '2.2.1' } }));
+                await new Promise(r => setTimeout(r, 80));
+                return {
+                    usHostBootedWhenSolo,
+                    usHostAfterTeardown: Boolean(document.getElementById('linkscope-host')),
+                    postExtCount: document.querySelectorAll('.ls-ext-badge-host').length
+                };
+            })()`
+        }, pageSid)).result?.value;
+        const coRun = { ...guardCheck, ...reverseCheck };
+        console.log('Extension + UserScript Co-Run Auto-Yield Audit:', JSON.stringify(coRun));
+        assert.strictEqual(coRun.usHostAfterGuard, false, 'UserScript must yield immediately when data-linkscope-ext="active" is present');
+        assert.strictEqual(coRun.usLightBadgesAfterGuard, 0, 'UserScript must mount zero duplicate light-DOM badges');
+        assert.strictEqual(coRun.usHostBootedWhenSolo, true, 'UserScript must boot cleanly when Extension is absent');
+        assert.strictEqual(coRun.usHostAfterTeardown, false, 'UserScript must cleanly tear down #linkscope-host upon linkscope:ext-ready');
+        assert.strictEqual(coRun.postExtCount, coRun.preExtCount, 'Extension badges must remain intact after UserScript teardown');
+        console.log('✓ Extension + UserScript Co-Run Auto-Yield verified (both boot orders, zero duplicate badges)');
 
         // 1b. Test SPA href reuse mutation & config toggle link restoration inside real MV3 content script
         const spaEval = await browserCdp.send('Runtime.evaluate', {
@@ -324,7 +426,24 @@ async function main() {
                     shortProbeStripped: shortProbe?.resolved?.strippedCount ?? 0,
                     previewExpanded: w2 > w1 + 30,
                     previewWidths: { w1: Math.round(w1), w2: Math.round(w2) },
-                    hasWarRoomBtn: Boolean(document.getElementById('btn-open-warroom'))
+                    hasWarRoomBtn: Boolean(document.getElementById('btn-open-warroom')),
+                    tabCount: document.querySelectorAll('.tab-btn').length,
+                    langOptionCount: document.querySelectorAll('#cfg-lang option').length,
+                    hasFullParityControls: Boolean(
+                        document.getElementById('cfg-badgePosition') &&
+                        document.getElementById('cfg-cardDensity') &&
+                        document.getElementById('cfg-hoverDelay') &&
+                        document.getElementById('cfg-badgeOpacity') &&
+                        document.getElementById('cfg-blacklist') &&
+                        document.getElementById('cfg-nameFormat') &&
+                        document.getElementById('cfg-probeShorteners') &&
+                        document.getElementById('cfg-filterVisual') &&
+                        document.getElementById('cfg-enrichCityOnline') &&
+                        document.getElementById('btn-clear-cache') &&
+                        document.getElementById('btn-export-cfg') &&
+                        document.getElementById('btn-import-cfg') &&
+                        document.getElementById('btn-reset-cfg')
+                    )
                 };
             })()`
         }, popupSid);
@@ -336,6 +455,95 @@ async function main() {
         assert.strictEqual(popupRes.shortProbeStripped, 2, 'Shortener probe must strip utm_source & fbclid');
         assert.strictEqual(popupRes.previewExpanded, true, `Popup live Morph Preview must expand smoothly, got ${JSON.stringify(popupRes.previewWidths)}`);
         assert.strictEqual(popupRes.hasWarRoomBtn, true);
+        assert.strictEqual(popupRes.tabCount, 4, `Popup Command Deck must have 4 tabs for full parity, got ${popupRes.tabCount}`);
+        assert.strictEqual(popupRes.langOptionCount, 11, `Expected Auto + 10 built-in languages in Popup, got ${popupRes.langOptionCount}`);
+        assert.strictEqual(popupRes.hasFullParityControls, true, 'Popup Command Deck must expose all UserScript-parity settings controls');
+
+        // 2a-ii. Test Smart Hybrid City Enrichment & Domain-Wide Broadcast across ALL badges sharing domain `1.1.1.1`
+        await browserCdp.send('Runtime.evaluate', {
+            returnByValue: true,
+            awaitPromise: true,
+            expression: `(async () => {
+                const cur = await new Promise(res => chrome.runtime.sendMessage({ type: 'LS_GET_CONFIG' }, res));
+                await new Promise(res => chrome.runtime.sendMessage({ type: 'LS_SET_CONFIG', config: { ...cur.config, badgeCity: true } }, res));
+                const tabs = await chrome.tabs.query({});
+                const fixTab = tabs.find(t => t.url && t.url.startsWith('http://127.0.0.1:'));
+                if (fixTab) {
+                    await chrome.tabs.sendMessage(fixTab.id, {
+                        type: 'LS_DOMAIN_ENRICHED',
+                        domain: '1.1.1.1',
+                        info: { domain: '1.1.1.1', rootDomain: '1.1.1.1', ip: '1.1.1.1', code: 'us', rawCountry: 'United States', city: 'Los Angeles', isp: 'Cloudflare, Inc. (AS13335)', provider: { name: 'Cloudflare', icon: '🟧' }, ping: 0, geoSource: 'offline:lsgp+city', isPhish: false }
+                    });
+                }
+            })()`
+        }, popupSid);
+        await new Promise(r => setTimeout(r, 350));
+        const cityBroadcastEval = await browserCdp.send('Runtime.evaluate', {
+            returnByValue: true,
+            expression: `(() => {
+                const matching = Array.from(document.querySelectorAll('.ls-ext-badge-host[data-ls-domain="1.1.1.1"]'));
+                const texts = matching.map(h => h.shadowRoot?.querySelector('.ls-badge')?.textContent || '');
+                return { count: matching.length, allHaveCity: matching.length >= 2 && texts.every(tx => tx.includes('Los Angeles')), texts };
+            })()`
+        }, pageSid);
+        const cityBroadcast = cityBroadcastEval.result?.value;
+        console.log('MV3 Smart Hybrid City Broadcast Audit:', JSON.stringify(cityBroadcast));
+        assert.strictEqual(cityBroadcast.allHaveCity, true, `Enriched city must broadcast to ALL badges sharing domain 1.1.1.1, got ${JSON.stringify(cityBroadcast)}`);
+        // Also test cyber_swap shrink-swap preset via real CDP pointer hover (0px shift, 0 oscillations)
+        await browserCdp.send('Runtime.evaluate', {
+            returnByValue: true,
+            awaitPromise: true,
+            expression: `(async () => {
+                const cur = await new Promise(res => chrome.runtime.sendMessage({ type: 'LS_GET_CONFIG' }, res));
+                await new Promise(res => chrome.runtime.sendMessage({
+                    type: 'LS_SET_CONFIG',
+                    config: {
+                        ...cur.config,
+                        badgeFlag: true, badgeCountry: true, badgeCity: false, badgeIp: false, badgeCloud: false, badgePing: false,
+                        badgeExpandFlag: true, badgeExpandCountry: false, badgeExpandCity: false, badgeExpandIp: true, badgeExpandCloud: true, badgeExpandPing: true,
+                        badgeMorphTrigger: 'hover_badge', badgeMorphAnim: 'snap', badgeMorphStyle: 'neon'
+                    }
+                }, res));
+            })()`
+        }, popupSid);
+        await new Promise(r => setTimeout(r, 300));
+        const swapRectEval = await browserCdp.send('Runtime.evaluate', {
+            returnByValue: true,
+            expression: `(() => {
+                const a = document.getElementById('ext-narrow');
+                a.scrollIntoView({ block: 'center' });
+                const r = a.nextElementSibling?.shadowRoot?.querySelector('.ls-badge')?.getBoundingClientRect();
+                return r ? { x: r.x, y: r.y, width: r.width, height: r.height } : null;
+            })()`
+        }, pageSid);
+        const swapOrig = swapRectEval.result?.value;
+        await browserCdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: Math.round(swapOrig.x + swapOrig.width / 2), y: Math.round(swapOrig.y + swapOrig.height / 2) }, pageSid);
+        const swapAuditRes = await browserCdp.send('Runtime.evaluate', {
+            returnByValue: true,
+            awaitPromise: true,
+            expression: `(async () => {
+                const narrowBadge = document.getElementById('ext-narrow').nextElementSibling?.shadowRoot?.querySelector('.ls-badge');
+                const overlayPill = document.getElementById('linkscope-ext-overlay')?.shadowRoot?.getElementById('ls-morph-overlay-pill');
+                const orig = ${JSON.stringify(swapOrig)};
+                let maxDelta = 0, osc = 0, lastVis = false, maxW = 0;
+                for (let i = 0; i < 12; i++) {
+                    await new Promise(r => setTimeout(r, 42));
+                    const cur = narrowBadge.getBoundingClientRect();
+                    maxDelta = Math.max(maxDelta, Math.abs(cur.x - orig.x), Math.abs(cur.y - orig.y), Math.abs(cur.width - orig.width), Math.abs(cur.height - orig.height));
+                    const vis = Boolean(overlayPill && !overlayPill.classList.contains('ls-morph-overlay-hidden') && overlayPill.classList.contains('ls-morphed'));
+                    if (i > 1 && vis !== lastVis) osc++;
+                    lastVis = vis;
+                    if (vis) maxW = Math.max(maxW, overlayPill.getBoundingClientRect().width);
+                }
+                return { origW: Math.round(orig.width), morphedW: Math.round(maxW), maxDelta, osc, coversResting: maxW >= orig.width - 0.5 };
+            })()`
+        }, pageSid);
+        const swapAudit = swapAuditRes.result?.value;
+        console.log('MV3 Cyber-Swap Zero-Oscillation Audit (Real CDP Pointer):', JSON.stringify(swapAudit));
+        assert.strictEqual(swapAudit.maxDelta <= 0.1, true, `Cyber-swap resting badge moved by ${swapAudit.maxDelta}px`);
+        assert.strictEqual(swapAudit.osc, 0, `Cyber-swap oscillated ${swapAudit.osc} times`);
+        assert.strictEqual(swapAudit.coversResting, true, `Cyber-swap overlay must cover resting badge width, got ${JSON.stringify(swapAudit)}`);
+        await browserCdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 }, pageSid);
 
         // 2b. Verify disabling rewriteLinks in config restores original href on fixture page
         await browserCdp.send('Runtime.evaluate', {

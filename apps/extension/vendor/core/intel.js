@@ -57,6 +57,42 @@ export function parseDnsJsonResponse(json, elapsedMs = 0) {
 }
 
 /**
+ * Lightweight FIFO concurrency limiter (zero dependencies).
+ * Prevents DoH / GeoIP burst stampedes during dense page scans.
+ */
+export function createConcurrencyQueue(maxConcurrent = 6) {
+    const limit = Math.max(1, Number(maxConcurrent) || 6);
+    let active = 0;
+    const queue = [];
+
+    function pump() {
+        while (active < limit && queue.length > 0) {
+            const job = queue.shift();
+            active++;
+            Promise.resolve()
+                .then(job.fn)
+                .then(job.resolve, job.reject)
+                .finally(() => {
+                    active--;
+                    pump();
+                });
+        }
+    }
+
+    return {
+        enqueue(fn) {
+            return new Promise((resolve, reject) => {
+                queue.push({ fn, resolve, reject });
+                pump();
+            });
+        },
+        stats() {
+            return { active, queued: queue.length, limit };
+        }
+    };
+}
+
+/**
  * Default fetch-based HTTP adapter (for MV3 Service Worker / Node 24+).
  * Returns { status, text, finalUrl }.
  */

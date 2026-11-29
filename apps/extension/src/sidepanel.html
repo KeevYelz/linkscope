@@ -17,11 +17,11 @@
             <h1 data-i18n="warRoomTitle">Link Intelligence War-Room</h1>
             <span class="wr-offline-badge" id="wr-db-badge">⚡ 0ms Local</span>
           </div>
-          <div class="wr-host" id="wr-host">Waiting for active webpage...</div>
+          <div class="wr-host" id="wr-host" data-i18n="waitingActivePage">Waiting for active webpage...</div>
         </div>
       </div>
       <div class="wr-head-actions">
-        <button type="button" id="wr-rescan" class="wr-icon-btn" title="Rescan active tab">🔄</button>
+        <button type="button" id="wr-rescan" class="wr-icon-btn" title="Rescan">🔄</button>
       </div>
     </header>
 
@@ -37,7 +37,7 @@
         </div>
         <div class="posture-meta">
           <div class="posture-title" data-i18n="threatPosture">Page Threat Posture</div>
-          <div class="posture-status" id="posture-status">Clean · Zero high-risk signals</div>
+          <div class="posture-status" id="posture-status" data-i18n="postureHealthy">Healthy · Zero critical risks</div>
           <div class="posture-pills" id="posture-pills"></div>
         </div>
       </div>
@@ -63,7 +63,7 @@
       <div class="viz-card">
         <div class="viz-head">
           <span class="viz-title">🌍 <span data-i18n="countryDistTitle">Destination Countries</span></span>
-          <button type="button" id="btn-clear-country" class="viz-clear" style="display:none;">✕ Reset</button>
+          <button type="button" id="btn-clear-country" class="viz-clear" style="display:none;">✕ <span data-i18n="resetFilterBtn">Reset</span></button>
         </div>
         <div id="country-bars" class="country-bars"></div>
       </div>

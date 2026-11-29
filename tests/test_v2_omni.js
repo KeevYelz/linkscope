@@ -175,8 +175,8 @@ const instrumentedCode = code.replace(
 );
 
 (async function runAllUnitTests() {
-  console.log('=== [1/13] Checking v2.2.0 Metadata, Localization & Pure Zero-Antifeature Compliance ===');
-  assert(code.includes('// @version      2.2.0'), 'Version must be 2.2.0');
+  console.log('=== [1/13] Checking v2.2.1 Metadata, Localization & Pure Zero-Antifeature Compliance ===');
+  assert(code.includes('// @version      2.2.1'), 'Version must be 2.2.1');
   assert(code.includes('// @namespace    https://greasyfork.org/scripts/604584'), 'Namespace must match GreasyFork #604584');
   assert(code.includes('// @author       KeevYelz'), 'Author must be KeevYelz');
 
@@ -703,7 +703,7 @@ const instrumentedCode = code.replace(
   const origTheme = T.config.uiTheme;
   const origAccent = T.config.accentColor;
   T.renderSettingsDrawer();
-  assert(!T.drawer.innerHTML.includes('v2.2.0') && !T.drawer.innerHTML.includes('v2.1.1') && !T.drawer.innerHTML.includes('v2.1.0') && !T.drawer.innerHTML.includes('v2.0.0') && !T.drawer.innerHTML.includes('v1.0.0'), 'Drawer UI must display zero version strings');
+  assert(!T.drawer.innerHTML.includes('v2.2.1') && !T.drawer.innerHTML.includes('v2.2.0') && !T.drawer.innerHTML.includes('v2.1.1') && !T.drawer.innerHTML.includes('v2.1.0') && !T.drawer.innerHTML.includes('v2.0.0') && !T.drawer.innerHTML.includes('v1.0.0'), 'Drawer UI must display zero version strings');
   assert(!T.drawer.innerHTML.includes('ad.a-ads.com') && !T.drawer.innerHTML.includes('$200 Cloud Credit'), 'Drawer must contain zero ads or affiliate promos');
   assert(T.drawer.innerHTML.includes('<svg class="ls-flag-svg ls-flag-sm"') && !T.drawer.innerHTML.includes('🇹🇼'), 'Drawer quick-language buttons must use inline SVG vector flags');
   assert(T.drawer.innerHTML.includes(T.PRODUCT_LINKS.extensionWaitlist), 'Drawer must include Native Extension waitlist link');

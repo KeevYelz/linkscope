@@ -54,9 +54,15 @@ export function normalizeExtensionConfig(raw) {
     const merged = Object.assign({}, DEFAULT_EXTENSION_CONFIG, safeRaw);
     Object.assign(merged, normalizeMorphConfig(merged));
     if (merged.dohProvider === 'quad9') merged.dohProvider = 'dohpub';
+    if (!['google', 'cloudflare', 'dohpub'].includes(merged.dohProvider)) merged.dohProvider = 'google';
+    if (!['after', 'before'].includes(merged.badgePosition)) merged.badgePosition = 'after';
+    if (!['always', 'badge_only', 'alt_only', 'disabled'].includes(merged.hoverMode)) merged.hoverMode = 'always';
+    if (!['compact', 'standard', 'wide'].includes(merged.cardDensity)) merged.cardDensity = 'standard';
+    if (!['local', 'bilingual', 'en', 'code'].includes(merged.nameFormat)) merged.nameFormat = 'local';
     if (!merged.badgeEnabled && merged.hoverMode === 'badge_only') merged.hoverMode = 'always';
     if (typeof merged.blacklist !== 'string') merged.blacklist = DEFAULT_EXTENSION_CONFIG.blacklist;
     merged.accentColor = safeAccentColor(merged.accentColor);
+    merged.hoverDelay = Math.min(1000, Math.max(0, Number(merged.hoverDelay) || 160));
     merged.badgeFontSize = Math.min(16, Math.max(9, Number(merged.badgeFontSize) || 11));
     merged.badgeRadius = Math.min(16, Math.max(0, Number(merged.badgeRadius) || 6));
     merged.badgeOpacity = Math.min(1, Math.max(0.4, Number(merged.badgeOpacity) || 0.95));

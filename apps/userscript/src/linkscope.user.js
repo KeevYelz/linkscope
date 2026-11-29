@@ -8,7 +8,7 @@
 // @name:de      LinkScope — Hyperlink-IP-, Geo-, Weiterleitungs- & Sicherheitsinspektor
 // @name:ru      LinkScope — Инспектор IP, гео, редиректов и угроз для ссылок
 // @namespace    https://greasyfork.org/scripts/604584
-// @version      2.2.0
+// @version      2.2.1
 // @description  Inspect destination IP, Kinetic Adaptive Morphing badges (Normal <-> Expanded mode with spring transitions), offline full-color SVG country flags (216+ flags / 251 regions, 100% CSP-immune), ASN/CDN provider, Shodan open ports & CVEs, and multi-hop redirects.
 // @description:en Inspect destination IP, Kinetic Adaptive Morphing badges (Normal <-> Expanded mode with spring transitions), offline full-color SVG country flags (216+ flags / 251 regions, 100% CSP-immune), ASN/CDN provider, Shodan open ports & CVEs, and multi-hop redirects.
 // @description:zh-TW 即時透視連結目標 IP、智慧動態變形徽章（通常模式↔展開模式流暢過渡動畫與可自訂觸發條件）、216+ 離線全彩 SVG 向量國旗（100% CSP 免疫）、34+ 雲端機房、Shodan 埠口與 CVE 漏洞、多層跳轉穿透。內建 Markdown 資安審查卡、互動式 HTML/CSV 戰情室與純淨零廣告 Shadow DOM 介面。
@@ -48,6 +48,9 @@
     if (window.top !== window.self) return;
     if (!document.body) return;
     if (document.contentType && /^(?:image\/svg\+xml|(?:application|text)\/(?:(?:rss|atom)\+)?xml|(?:application|text)\/(?:[a-z0-9.+-]+\+)?json)$/i.test(document.contentType)) return;
+    // Cross-World Auto-Yield: if Native MV3 Extension is active on this page, cleanly yield immediately
+    if (document.documentElement && document.documentElement.dataset.linkscopeExt === 'active') return;
+    let yieldedToExtension = false;
 
     // ---------------------------------------------------------------------------
     // Security Escaping & Safe URL Helpers (100% XSS Elimination)
@@ -1689,6 +1692,7 @@
     // Light-DOM Inline Badge Stylesheet (Driven by CSS Custom Properties)
     // ---------------------------------------------------------------------------
     const badgeStyleEl = document.createElement('style');
+    let morphOverlayStyleEl = null;
     if (document.head || document.documentElement) {
         (document.head || document.documentElement).appendChild(badgeStyleEl);
     }
@@ -1772,11 +1776,11 @@
                 background: ${hoverBg} !important;
                 box-shadow: 0 4px 14px rgba(0,0,0,0.22), 0 0 0 1px ${accent}55, inset 0 1px 0 rgba(255,255,255,0.14) !important;`;
         if (mStyle === 'prism') {
+            // Use inset box-shadow instead of border-left: 3px so border-box geometry never shifts by 2px
             morphedStyleCss = `
                 border-color: ${accent}bb !important;
-                border-left: 3px solid ${accent} !important;
                 background: ${hoverBg} !important;
-                box-shadow: 0 5px 16px rgba(0,0,0,0.24), 0 0 0 1px ${accent}33 !important;`;
+                box-shadow: inset 3px 0 0 ${accent}, 0 5px 16px rgba(0,0,0,0.24), 0 0 0 1px ${accent}33 !important;`;
         } else if (mStyle === 'neon') {
             morphedStyleCss = `
                 border-color: ${accent} !important;
@@ -1842,6 +1846,17 @@
             .ls-badge.ls-morph-hover-badge:hover {
                 opacity: 1 !important;
                 ${morphedStyleCss}
+            }
+            .ls-badge.ls-morph-overlay-pill {
+                position: fixed !important;
+                margin: 0 !important;
+                z-index: 2147483645 !important;
+                pointer-events: auto !important;
+                will-change: transform, opacity !important;
+            }
+            .ls-badge.ls-morph-overlay-pill.ls-morph-overlay-hidden {
+                display: none !important;
+                pointer-events: none !important;
             }
             .ls-badge.ls-redirected {
                 border-left: 2.5px solid ${accent} !important;
@@ -2013,6 +2028,9 @@
                 }
             }
         `;
+        if (morphOverlayStyleEl) {
+            morphOverlayStyleEl.textContent = badgeStyleEl.textContent;
+        }
     }
     syncBadgeCssVariables();
 
@@ -2150,11 +2168,22 @@
             let strippedCount = 0;
             if (config.stripTrackers) {
                 const isYouTube = /(^|\.)(youtube\.com|youtu\.be)$/i.test(u.hostname);
-                for (const key of new Set(u.searchParams.keys())) {
-                    const lowerKey = key.toLowerCase();
-                    if (TRACKING_PARAM_SET.has(lowerKey) || (isYouTube && lowerKey === 'si')) {
-                        u.searchParams.delete(key);
-                        strippedCount++;
+                const rawQuery = u.search ? u.search.slice(1) : '';
+                if (rawQuery) {
+                    const seenKeys = new Set();
+                    for (const pair of rawQuery.split('&')) {
+                        if (!pair) continue;
+                        const eqIdx = pair.indexOf('=');
+                        const rawKey = eqIdx >= 0 ? pair.slice(0, eqIdx) : pair;
+                        let key = rawKey;
+                        try { key = decodeURIComponent(rawKey.replace(/\+/g, ' ')); } catch (e) {}
+                        if (!key || seenKeys.has(key)) continue;
+                        seenKeys.add(key);
+                        const lowerKey = key.toLowerCase();
+                        if (TRACKING_PARAM_SET.has(lowerKey) || (isYouTube && lowerKey === 'si')) {
+                            u.searchParams.delete(key);
+                            strippedCount++;
+                        }
                     }
                 }
             }
@@ -2904,11 +2933,21 @@
 
     const shadow = hostEl.attachShadow({ mode: 'open' });
     const shadowStyle = document.createElement('style');
+    morphOverlayStyleEl = document.createElement('style');
     shadow.appendChild(shadowStyle);
+    shadow.appendChild(morphOverlayStyleEl);
 
     const uiWrap = document.createElement('div');
     uiWrap.id = 'ls-ui-wrap';
     shadow.appendChild(uiWrap);
+
+    // Detached Floating Morph Overlay Pill (0px resting box shift, 0Hz oscillation)
+    const morphOverlayPill = document.createElement('span');
+    morphOverlayPill.id = 'ls-morph-overlay-pill';
+    morphOverlayPill.className = 'ls-badge ls-morph-overlay-pill ls-morph-overlay-hidden';
+    morphOverlayPill.style.setProperty('display', 'none', 'important');
+    uiWrap.appendChild(morphOverlayPill);
+    morphOverlayStyleEl.textContent = badgeStyleEl.textContent;
 
     function getResolvedThemePalette(cfg = config) {
         let theme = cfg.uiTheme;
@@ -3816,6 +3855,7 @@
     }
 
     function handleJustInTimeLinkInteraction(e) {
+        if (yieldedToExtension) return;
         const link = e.target && e.target.closest ? e.target.closest('a[href]') : null;
         if (!link || !link.href) return;
         getLinkHref(link);
@@ -3830,6 +3870,7 @@
     document.addEventListener('contextmenu', handleJustInTimeLinkInteraction, true);
 
     document.addEventListener('mouseover', (e) => {
+        if (yieldedToExtension) return;
         if (config.hoverMode === 'disabled') return;
         if (config.hoverMode === 'alt_only' && !e.altKey) return;
 
@@ -3854,16 +3895,16 @@
     });
 
     document.addEventListener('mouseout', (e) => {
-        if (isCardPinned) return;
+        if (yieldedToExtension || isCardPinned) return;
         const badge = e.target && e.target.closest ? e.target.closest('.ls-badge') : null;
         const link = e.target && e.target.closest ? e.target.closest('a[href]') : null;
         if (!link && !badge) return;
 
         const sourceLink = badge ? (badge._lsLink || badge.closest('a[href]')) : link;
         const rel = e.relatedTarget;
-        // Guard against self-dismissal when cursor moves across child nodes of the same link, between link and its .ls-badge, or onto an open Shadow DOM host card
+        // Guard against self-dismissal when cursor moves across child nodes of the same link, between link and its .ls-badge, or onto the Shadow DOM host (detached morph pill or open card)
         if (rel) {
-            if (rel === hostEl && card.style.display === 'block') return;
+            if (rel === hostEl && (card.style.display === 'block' || morphOverlayPill.style.display !== 'none')) return;
             if (sourceLink && typeof sourceLink.contains === 'function' && sourceLink.contains(rel)) return;
             if (sourceLink && sourceLink._lsBadge && typeof sourceLink._lsBadge.contains === 'function' && sourceLink._lsBadge.contains(rel)) return;
             if (badge && typeof badge.contains === 'function' && badge.contains(rel)) return;
@@ -3875,7 +3916,7 @@
             clearTimeout(transitTimer);
             transitTimer = setTimeout(() => { isTransitLocked = false; }, 420);
             cardHideTimer = setTimeout(() => {
-                if (!isMouseOverCard && !isCardPinned) {
+                if (!isMouseOverCard && !isCardPinned && !isMouseOverMorphOverlay) {
                     hideHoverCard();
                 }
             }, 380);
@@ -3917,8 +3958,243 @@
         return false;
     }
 
+    // ---------------------------------------------------------------------------
+    // Zero-Reflow Detached Floating Morph Overlay Controller (0px Shift, 0Hz Oscillation)
+    // ---------------------------------------------------------------------------
+    let activeMorphBadge = null;
+    let morphPinnedClick = false;
+    let morphCollapseTimer = null;
+    let morphRafId = null;
+    let morphClampTimer = null;
+    let lastHoveredBadgeEl = null;
+    let isMouseOverMorphOverlay = false;
+
+    function hasBadgeMorphDelta(info, cfg = config) {
+        if (!info || !info.code) return false;
+        const plan = computeBadgeMorphPlan(cfg);
+        if (!plan.canMorph) return false;
+        if (plan.states.flag === 'normal' || plan.states.flag === 'expand') return true;
+        const countryStr = formatCountryName(info.code, info.rawCountry);
+        const rawCity = (info.city && info.city !== '-') ? String(info.city).trim() : '';
+        const countryVisibleSame = plan.states.country !== 'none' && (plan.states.country === 'shared' || plan.states.country === plan.states.city);
+        const cityLow = rawCity.toLowerCase();
+        const matchesLocalized = Boolean(countryStr && cityLow === String(countryStr).trim().toLowerCase());
+        const matchesRaw = Boolean(info.rawCountry && cityLow === String(info.rawCountry).trim().toLowerCase());
+        const cityStr = (rawCity && !(countryVisibleSame && (matchesLocalized || matchesRaw))) ? rawCity : '';
+        const values = {
+            country: countryStr,
+            city: cityStr,
+            ip: info.ip || '',
+            cloud: info.provider ? info.provider.name : '',
+            ping: (typeof info.ping === 'number' && info.ping >= 0) ? `${info.ping}ms` : ''
+        };
+        for (const k of ['country', 'city', 'ip', 'cloud', 'ping']) {
+            if ((plan.states[k] === 'normal' || plan.states[k] === 'expand') && values[k]) return true;
+        }
+        return false;
+    }
+
+    function isMorphOverlayVisible() {
+        return !morphOverlayPill.classList.contains('ls-morph-overlay-hidden') && morphOverlayPill.style.display !== 'none';
+    }
+
+    function syncMorphOverlayPosition(fromScroll = false) {
+        if (!activeMorphBadge || !activeMorphBadge.isConnected || !isMorphOverlayVisible()) {
+            closeMorphOverlay(true);
+            return;
+        }
+        const rect = activeMorphBadge.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) {
+            closeMorphOverlay(true);
+            return;
+        }
+        if (fromScroll && (rect.bottom < -10 || rect.top > window.innerHeight + 10)) {
+            closeMorphOverlay(true);
+            return;
+        }
+        morphOverlayPill.style.minWidth = `${Math.ceil(rect.width)}px`;
+        morphOverlayPill.style.minHeight = `${Math.ceil(rect.height)}px`;
+
+        const pillW = Math.max(rect.width, morphOverlayPill.getBoundingClientRect().width || rect.width);
+        const pad = 8;
+        let left = rect.left;
+        if (left + pillW + pad > window.innerWidth) {
+            left = Math.max(pad, window.innerWidth - pillW - pad);
+        }
+        const top = Math.max(4, Math.min(Math.max(4, window.innerHeight - rect.height - 4), rect.top));
+        morphOverlayPill.style.left = `${Math.round(left)}px`;
+        morphOverlayPill.style.top = `${Math.round(top)}px`;
+    }
+
+    function openMorphOverlay(badge, { pinnedClick = false } = {}) {
+        if (yieldedToExtension || !badge || !badge.isConnected) return;
+        const domain = badge._lsDomain;
+        const info = domain ? domainCache.get(domain) : null;
+        if (!info || !info.ip || !info.code) return;
+        const plan = computeBadgeMorphPlan(config);
+        if (!plan.canMorph || !hasBadgeMorphDelta(info, config)) return;
+
+        clearTimeout(morphCollapseTimer);
+        clearTimeout(morphClampTimer);
+        if (morphRafId) { cancelAnimationFrame(morphRafId); morphRafId = null; }
+
+        const alreadySame = activeMorphBadge === badge && morphOverlayPill.style.display !== 'none';
+        activeMorphBadge = badge;
+        morphPinnedClick = pinnedClick || (alreadySame && morphPinnedClick);
+
+        if (alreadySame) {
+            morphOverlayPill.classList.add('ls-morphed');
+            syncMorphOverlayPosition();
+            return;
+        }
+
+        const anchorRect = badge.getBoundingClientRect();
+        if (anchorRect.width === 0 || anchorRect.height === 0) return;
+
+        morphOverlayPill.className = 'ls-badge ls-morph-overlay-pill';
+        if (badge.classList.contains('ls-redirected')) morphOverlayPill.classList.add('ls-redirected');
+        if (info.isPhish) morphOverlayPill.classList.add('ls-phishing');
+        if (morphOverlayPill.dataset) {
+            morphOverlayPill.dataset.morphTrigger = plan.trigger;
+            morphOverlayPill.dataset.morphStyle = plan.style;
+            morphOverlayPill.dataset.lsDomain = domain || '';
+        }
+
+        const { html } = renderBadgeMorphHtml(info, config, { isHttp: Boolean(badge._lsIsHttp), renderState: 'dual' });
+        morphOverlayPill.innerHTML = html;
+
+        morphOverlayPill.style.minWidth = `${Math.ceil(anchorRect.width)}px`;
+        morphOverlayPill.style.minHeight = `${Math.ceil(anchorRect.height)}px`;
+        morphOverlayPill.style.left = `${Math.round(anchorRect.left)}px`;
+        morphOverlayPill.style.top = `${Math.round(anchorRect.top)}px`;
+        morphOverlayPill.classList.remove('ls-morph-overlay-hidden');
+        morphOverlayPill.style.setProperty('display', 'inline-flex', 'important');
+
+        if (plan.anim === 'instant') {
+            morphOverlayPill.classList.add('ls-morphed');
+            syncMorphOverlayPosition();
+        } else {
+            // Force synchronous layout flush of initial 0fr state so CSS Grid transition animates smoothly without rAF throttling
+            void morphOverlayPill.offsetWidth;
+            morphOverlayPill.classList.add('ls-morphed');
+            syncMorphOverlayPosition();
+            morphClampTimer = setTimeout(syncMorphOverlayPosition, 180);
+        }
+    }
+
+    function closeMorphOverlay(immediate = false) {
+        clearTimeout(morphCollapseTimer);
+        clearTimeout(morphClampTimer);
+        if (morphRafId) { cancelAnimationFrame(morphRafId); morphRafId = null; }
+        morphPinnedClick = false;
+        isMouseOverMorphOverlay = false;
+        if (!activeMorphBadge && !isMorphOverlayVisible()) return;
+        const closing = activeMorphBadge;
+        activeMorphBadge = null;
+        if (closing) closing._lsClickExpanded = false;
+        morphOverlayPill.classList.remove('ls-morphed');
+        if (immediate || config.badgeMorphAnim === 'instant') {
+            morphOverlayPill.classList.add('ls-morph-overlay-hidden');
+            morphOverlayPill.style.setProperty('display', 'none', 'important');
+        } else {
+            morphCollapseTimer = setTimeout(() => {
+                if (!activeMorphBadge) {
+                    morphOverlayPill.classList.add('ls-morph-overlay-hidden');
+                    morphOverlayPill.style.setProperty('display', 'none', 'important');
+                }
+            }, 120);
+        }
+    }
+
+    function scheduleMorphOverlayCollapse(badge) {
+        if (morphPinnedClick) return;
+        clearTimeout(morphCollapseTimer);
+        morphCollapseTimer = setTimeout(() => {
+            if (isMouseOverMorphOverlay || morphPinnedClick) return;
+            if (!badge || activeMorphBadge === badge) closeMorphOverlay(false);
+        }, 140);
+    }
+
+    morphOverlayPill.addEventListener('mouseenter', (e) => {
+        isMouseOverMorphOverlay = true;
+        clearTimeout(morphCollapseTimer);
+        const link = activeMorphBadge ? (activeMorphBadge._lsLink || activeMorphBadge.closest('a[href]')) : null;
+        if (link && currentActiveLink === link && card.style.display === 'block') {
+            isTransitLocked = false;
+            clearTimeout(cardHideTimer);
+            clearTimeout(transitTimer);
+            return;
+        }
+        if (link && config.hoverMode !== 'disabled' && !(config.hoverMode === 'alt_only' && !e.altKey)) {
+            if (!isCardPinned && !isMouseOverCard && !isTransitLocked) {
+                const cx = e.clientX, cy = e.clientY;
+                clearTimeout(cardHideTimer);
+                clearTimeout(cardShowTimer);
+                cardShowTimer = setTimeout(() => showHoverCard(cx, cy, link, false), config.hoverDelay);
+            }
+        }
+    });
+
+    morphOverlayPill.addEventListener('mouseleave', (e) => {
+        isMouseOverMorphOverlay = false;
+        const badge = activeMorphBadge;
+        const link = badge ? (badge._lsLink || badge.closest('a[href]')) : null;
+        const rel = e.relatedTarget;
+        const movingIntoOwnZone = Boolean(
+            rel && (
+                (badge && (rel === badge || badge.contains(rel))) ||
+                (link && config.badgeMorphTrigger === 'hover_link' && (rel === link || link.contains(rel)))
+            )
+        );
+        if (!movingIntoOwnZone && !morphPinnedClick) {
+            scheduleMorphOverlayCollapse(badge);
+        }
+        if (!isCardPinned) {
+            const movingToCard = Boolean(rel && (rel === card || card.contains(rel) || rel === hostEl));
+            const movingToLinkOrBadge = Boolean(rel && ((link && link.contains(rel)) || (badge && badge.contains(rel))));
+            if (!movingToCard && !movingToLinkOrBadge) {
+                clearTimeout(cardShowTimer);
+                if (card.style.display === 'block') {
+                    isTransitLocked = true;
+                    clearTimeout(transitTimer);
+                    transitTimer = setTimeout(() => { isTransitLocked = false; }, 420);
+                    cardHideTimer = setTimeout(() => {
+                        if (!isMouseOverCard && !isCardPinned && !isMouseOverMorphOverlay) hideHoverCard();
+                    }, 380);
+                } else {
+                    hoverRequestSeq++;
+                }
+            }
+        }
+    });
+
+    morphOverlayPill.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const badge = activeMorphBadge;
+        const link = badge ? (badge._lsLink || badge.closest('a[href]')) : null;
+        if (!link) return;
+        if (config.badgeMorphTrigger === 'click_toggle') {
+            if (e.shiftKey || e.detail >= 2) {
+                showHoverCard(e.clientX, e.clientY, link, true);
+            } else {
+                closeMorphOverlay(false);
+            }
+        } else {
+            showHoverCard(e.clientX, e.clientY, link, true);
+        }
+    });
+
+    window.addEventListener('scroll', () => {
+        if (activeMorphBadge && isMorphOverlayVisible()) syncMorphOverlayPosition(true);
+    }, { capture: true, passive: true });
+    window.addEventListener('resize', () => {
+        if (activeMorphBadge && isMorphOverlayVisible()) syncMorphOverlayPosition(false);
+    }, { passive: true });
+
     function renderBadgeMorphHtml(info, cfg = config, opts = {}) {
         const plan = computeBadgeMorphPlan(cfg);
+        const isRestingOnly = opts.renderState === 'resting';
         const flagSvg = renderCountryFlagSvg(info.code, { width: 16, height: 11, className: 'ls-flag-svg' });
 
         const countryStr = formatCountryName(info.code, info.rawCountry);
@@ -3939,50 +4215,61 @@
 
         const parts = [];
         const flagState = plan.states.flag;
-        if (flagState === 'shared') {
-            parts.push(`<span class="ls-flag-slot">${flagSvg}</span>`);
-        } else if (flagState === 'normal') {
-            parts.push(`<span class="ls-mtrack ls-mtrack-normal"><span class="ls-mtrack-inner"><span class="ls-flag-slot">${flagSvg}</span></span></span>`);
-        } else if (flagState === 'expand') {
-            parts.push(`<span class="ls-mtrack ls-mtrack-expand"><span class="ls-mtrack-inner"><span class="ls-flag-slot">${flagSvg}</span></span></span>`);
-        }
-
-        if (textEntries.length > 0) {
-            let seenNormalText = false;
-            let seenExpandText = false;
-            const segHtml = [];
-            for (const entry of textEntries) {
-                const st = plan.states[entry.key];
-                const needSepN = seenNormalText;
-                const needSepE = seenExpandText;
-                const escVal = escHtml(entry.val);
-                if (st === 'shared') {
-                    let sepPrefix = '';
-                    if (needSepN && needSepE) sepPrefix = '<span class="ls-sep">·</span>';
-                    else if (!needSepN && needSepE) sepPrefix = '<span class="ls-mtrack ls-mtrack-expand"><span class="ls-mtrack-inner"><span class="ls-sep">·</span></span></span>';
-                    else if (needSepN && !needSepE) sepPrefix = '<span class="ls-mtrack ls-mtrack-normal"><span class="ls-mtrack-inner"><span class="ls-sep">·</span></span></span>';
-                    segHtml.push(`${sepPrefix}<span class="ls-seg ${entry.cls}">${escVal}</span>`);
-                    seenNormalText = true;
-                    seenExpandText = true;
-                } else if (st === 'normal') {
-                    const sep = needSepN ? '<span class="ls-sep">·</span>' : '';
-                    segHtml.push(`<span class="ls-mtrack ls-mtrack-normal"><span class="ls-mtrack-inner">${sep}<span class="ls-seg ${entry.cls}">${escVal}</span></span></span>`);
-                    seenNormalText = true;
-                } else if (st === 'expand') {
-                    const sep = needSepE ? '<span class="ls-sep">·</span>' : '';
-                    segHtml.push(`<span class="ls-mtrack ls-mtrack-expand"><span class="ls-mtrack-inner">${sep}<span class="ls-seg ${entry.cls}">${escVal}</span></span></span>`);
-                    seenExpandText = true;
-                }
+        if (isRestingOnly) {
+            const showFlag = flagState === 'shared' || flagState === 'normal';
+            const restingEntries = textEntries.filter(e => plan.states[e.key] === 'shared' || plan.states[e.key] === 'normal');
+            if (showFlag) parts.push(`<span class="ls-flag-slot">${flagSvg}</span>`);
+            if (restingEntries.length > 0) {
+                const segHtml = restingEntries.map((entry, idx) => `${idx > 0 ? '<span class="ls-sep">·</span>' : ''}<span class="ls-seg ${entry.cls}">${escHtml(entry.val)}</span>`);
+                const textCls = showFlag ? 'ls-badge-text' : 'ls-badge-text ls-badge-text-no-gap';
+                parts.push(`<span class="${textCls}">${segHtml.join('')}</span>`);
             }
-            const hasNormalText = textEntries.some(e => plan.states[e.key] === 'shared' || plan.states[e.key] === 'normal');
-            const hasExpandText = textEntries.some(e => plan.states[e.key] === 'shared' || plan.states[e.key] === 'expand');
-            const gapNormal = hasNormalText && (flagState === 'shared' || flagState === 'normal');
-            const gapExpand = hasExpandText && (flagState === 'shared' || flagState === 'expand');
-            let textCls = 'ls-badge-text';
-            if (gapNormal && !gapExpand) textCls = 'ls-badge-text ls-badge-text-normal-only';
-            else if (!gapNormal && gapExpand) textCls = 'ls-badge-text ls-badge-text-expand-only';
-            else if (!gapNormal && !gapExpand) textCls = 'ls-badge-text ls-badge-text-no-gap';
-            parts.push(`<span class="${textCls}">${segHtml.join('')}</span>`);
+        } else {
+            if (flagState === 'shared') {
+                parts.push(`<span class="ls-flag-slot">${flagSvg}</span>`);
+            } else if (flagState === 'normal') {
+                parts.push(`<span class="ls-mtrack ls-mtrack-normal"><span class="ls-mtrack-inner"><span class="ls-flag-slot">${flagSvg}</span></span></span>`);
+            } else if (flagState === 'expand') {
+                parts.push(`<span class="ls-mtrack ls-mtrack-expand"><span class="ls-mtrack-inner"><span class="ls-flag-slot">${flagSvg}</span></span></span>`);
+            }
+
+            if (textEntries.length > 0) {
+                let seenNormalText = false;
+                let seenExpandText = false;
+                const segHtml = [];
+                for (const entry of textEntries) {
+                    const st = plan.states[entry.key];
+                    const needSepN = seenNormalText;
+                    const needSepE = seenExpandText;
+                    const escVal = escHtml(entry.val);
+                    if (st === 'shared') {
+                        let sepPrefix = '';
+                        if (needSepN && needSepE) sepPrefix = '<span class="ls-sep">·</span>';
+                        else if (!needSepN && needSepE) sepPrefix = '<span class="ls-mtrack ls-mtrack-expand"><span class="ls-mtrack-inner"><span class="ls-sep">·</span></span></span>';
+                        else if (needSepN && !needSepE) sepPrefix = '<span class="ls-mtrack ls-mtrack-normal"><span class="ls-mtrack-inner"><span class="ls-sep">·</span></span></span>';
+                        segHtml.push(`${sepPrefix}<span class="ls-seg ${entry.cls}">${escVal}</span>`);
+                        seenNormalText = true;
+                        seenExpandText = true;
+                    } else if (st === 'normal') {
+                        const sep = needSepN ? '<span class="ls-sep">·</span>' : '';
+                        segHtml.push(`<span class="ls-mtrack ls-mtrack-normal"><span class="ls-mtrack-inner">${sep}<span class="ls-seg ${entry.cls}">${escVal}</span></span></span>`);
+                        seenNormalText = true;
+                    } else if (st === 'expand') {
+                        const sep = needSepE ? '<span class="ls-sep">·</span>' : '';
+                        segHtml.push(`<span class="ls-mtrack ls-mtrack-expand"><span class="ls-mtrack-inner">${sep}<span class="ls-seg ${entry.cls}">${escVal}</span></span></span>`);
+                        seenExpandText = true;
+                    }
+                }
+                const hasNormalText = textEntries.some(e => plan.states[e.key] === 'shared' || plan.states[e.key] === 'normal');
+                const hasExpandText = textEntries.some(e => plan.states[e.key] === 'shared' || plan.states[e.key] === 'expand');
+                const gapNormal = hasNormalText && (flagState === 'shared' || flagState === 'normal');
+                const gapExpand = hasExpandText && (flagState === 'shared' || flagState === 'expand');
+                let textCls = 'ls-badge-text';
+                if (gapNormal && !gapExpand) textCls = 'ls-badge-text ls-badge-text-normal-only';
+                else if (!gapNormal && gapExpand) textCls = 'ls-badge-text ls-badge-text-expand-only';
+                else if (!gapNormal && !gapExpand) textCls = 'ls-badge-text ls-badge-text-no-gap';
+                parts.push(`<span class="${textCls}">${segHtml.join('')}</span>`);
+            }
         }
 
         if (opts.isHttp) {
@@ -4003,9 +4290,9 @@
         if (!badge || !info || !info.ip || !info.code) return;
         badge.classList.toggle('ls-phishing', Boolean(info.isPhish));
         const isHttp = typeof opts.isHttp === 'boolean' ? opts.isHttp : Boolean(badge._lsIsHttp);
-        const { html, plan } = renderBadgeMorphHtml(info, config, { isHttp });
-        badge.classList.toggle('ls-morph-hover-badge', plan.trigger === 'hover_badge' && plan.canMorph);
-        badge.classList.toggle('ls-morphed', plan.trigger === 'always_expanded' || (plan.trigger === 'click_toggle' && Boolean(badge._lsClickExpanded)));
+        // Resting inline badge renders static normal-mode content ONLY (0px reflow; expansion happens in detached overlay)
+        const { html, plan } = renderBadgeMorphHtml(info, config, { isHttp, renderState: 'resting' });
+        badge.classList.remove('ls-morph-hover-badge', 'ls-morphed');
         if (badge.dataset) {
             badge.dataset.morphTrigger = plan.trigger;
             badge.dataset.morphStyle = plan.style;
@@ -4016,16 +4303,17 @@
     let badgeScanGen = 0;
 
     async function processSingleLinkBadge(link) {
-        if (!config.badgeEnabled || !link || !link.isConnected) return;
-        if (link.dataset.lsProcessed) return;
+        if (yieldedToExtension || !config.badgeEnabled || !link || !link.isConnected) return;
+        if (link.dataset.lsUsProcessed) return;
         const myGen = badgeScanGen;
-        link.dataset.lsProcessed = 'true';
+        link.dataset.lsUsProcessed = 'true';
 
         const isStaleMount = () => (
+            yieldedToExtension ||
             myGen !== badgeScanGen ||
             !config.badgeEnabled ||
             !link.isConnected ||
-            link.dataset.lsProcessed !== 'true' ||
+            link.dataset.lsUsProcessed !== 'true' ||
             Boolean(link._lsBadge && link._lsBadge.isConnected)
         );
 
@@ -4069,8 +4357,12 @@
             e.preventDefault();
             e.stopPropagation();
             if (config.badgeMorphTrigger === 'click_toggle') {
-                badge._lsClickExpanded = !badge._lsClickExpanded;
-                badge.classList.toggle('ls-morphed', badge._lsClickExpanded);
+                if (activeMorphBadge === badge && morphOverlayPill.style.display !== 'none') {
+                    closeMorphOverlay(false);
+                } else {
+                    badge._lsClickExpanded = true;
+                    openMorphOverlay(badge, { pinnedClick: true });
+                }
                 if (e.shiftKey || e.detail >= 2) {
                     showHoverCard(e.clientX, e.clientY, link, true);
                 }
@@ -4079,45 +4371,44 @@
             }
         });
 
-        const scheduleBadgeCollapse = (b) => {
-            if (!b) return;
-            clearTimeout(b._lsMorphCollapseTimer);
-            b._lsMorphCollapseTimer = setTimeout(() => {
-                if (config.badgeMorphTrigger === 'hover_link' || config.badgeMorphTrigger === 'alt_hover') {
-                    b.classList.remove('ls-morphed');
-                }
-            }, 90);
-        };
-
         badge.addEventListener('mouseenter', (e) => {
-            clearTimeout(badge._lsMorphCollapseTimer);
-            if (config.badgeMorphTrigger === 'hover_link') {
-                badge.classList.add('ls-morphed');
-            } else if (config.badgeMorphTrigger === 'alt_hover' && e.altKey) {
-                badge.classList.add('ls-morphed');
+            lastHoveredBadgeEl = badge;
+            clearTimeout(morphCollapseTimer);
+            const trig = config.badgeMorphTrigger;
+            if (trig === 'hover_badge' || trig === 'hover_link') {
+                openMorphOverlay(badge);
+            } else if (trig === 'alt_hover' && e.altKey) {
+                openMorphOverlay(badge);
             }
         });
-        badge.addEventListener('mouseleave', () => {
-            if (config.badgeMorphTrigger === 'hover_link' || config.badgeMorphTrigger === 'alt_hover') {
-                scheduleBadgeCollapse(badge);
+        badge.addEventListener('mouseleave', (e) => {
+            if (lastHoveredBadgeEl === badge) lastHoveredBadgeEl = null;
+            const rel = e.relatedTarget;
+            if (rel && (rel === hostEl || rel === morphOverlayPill)) return;
+            if (config.badgeMorphTrigger === 'hover_badge' || config.badgeMorphTrigger === 'hover_link' || config.badgeMorphTrigger === 'alt_hover') {
+                scheduleMorphOverlayCollapse(badge);
             }
         });
 
-        if (!link.dataset.lsMorphBound) {
-            link.dataset.lsMorphBound = 'true';
+        if (!link.dataset.lsUsMorphBound) {
+            link.dataset.lsUsMorphBound = 'true';
             link.addEventListener('mouseenter', (e) => {
-                if (!link._lsBadge) return;
-                clearTimeout(link._lsBadge._lsMorphCollapseTimer);
+                if (!link._lsBadge || !link._lsBadge.isConnected) return;
+                lastHoveredBadgeEl = link._lsBadge;
+                clearTimeout(morphCollapseTimer);
                 if (config.badgeMorphTrigger === 'hover_link') {
-                    link._lsBadge.classList.add('ls-morphed');
+                    openMorphOverlay(link._lsBadge);
                 } else if (config.badgeMorphTrigger === 'alt_hover' && e.altKey) {
-                    link._lsBadge.classList.add('ls-morphed');
+                    openMorphOverlay(link._lsBadge);
                 }
             });
-            link.addEventListener('mouseleave', () => {
+            link.addEventListener('mouseleave', (e) => {
                 if (!link._lsBadge) return;
+                if (lastHoveredBadgeEl === link._lsBadge) lastHoveredBadgeEl = null;
+                const rel = e.relatedTarget;
+                if (rel && (rel === link._lsBadge || link._lsBadge.contains(rel) || rel === hostEl)) return;
                 if (config.badgeMorphTrigger === 'hover_link' || config.badgeMorphTrigger === 'alt_hover') {
-                    scheduleBadgeCollapse(link._lsBadge);
+                    scheduleMorphOverlayCollapse(link._lsBadge);
                 }
             });
         }
@@ -4142,6 +4433,7 @@
     }
 
     const linkObserver = new IntersectionObserver((entries) => {
+        if (yieldedToExtension) return;
         entries.forEach(entry => {
             if (entry.isIntersecting) {
                 linkObserver.unobserve(entry.target);
@@ -4155,7 +4447,7 @@
 
     function flushObservedLinks() {
         idleScheduled = false;
-        if (!config.badgeEnabled) {
+        if (yieldedToExtension || !config.badgeEnabled) {
             pendingObserveLinks.clear();
             return;
         }
@@ -4168,7 +4460,7 @@
     }
 
     function scheduleIdleScan() {
-        if (idleScheduled) return;
+        if (idleScheduled || yieldedToExtension) return;
         idleScheduled = true;
         if (typeof window.requestIdleCallback === 'function') {
             window.requestIdleCallback(flushObservedLinks, { timeout: 300 });
@@ -4178,15 +4470,20 @@
     }
 
     function scanPageLinks() {
-        if (!config.badgeEnabled) return;
-        document.querySelectorAll('a[href]:not([data-ls-observed])').forEach(link => {
-            link.dataset.lsObserved = 'true';
+        if (yieldedToExtension || !config.badgeEnabled) return;
+        if (document.documentElement && document.documentElement.dataset.linkscopeExt === 'active') {
+            teardownForExtension();
+            return;
+        }
+        document.querySelectorAll('a[href]:not([data-ls-us-observed])').forEach(link => {
+            link.dataset.lsUsObserved = 'true';
             pendingObserveLinks.add(link);
         });
         if (pendingObserveLinks.size > 0) scheduleIdleScan();
     }
 
     function refreshAllBadgesInPlace() {
+        closeMorphOverlay(true);
         syncBadgeCssVariables();
         if (!config.badgeEnabled) {
             document.querySelectorAll('.ls-badge').forEach(b => {
@@ -4205,6 +4502,7 @@
 
     function resetAndRescanBadges() {
         badgeScanGen++;
+        closeMorphOverlay(true);
         pendingObserveLinks.clear();
         try { linkObserver.disconnect(); } catch (e) {}
         syncBadgeCssVariables();
@@ -4213,9 +4511,9 @@
             b.remove();
         });
         document.querySelectorAll('.MjjYud, .g, .tF2Cxc, article').forEach(el => delete el._lsSeenUrls);
-        document.querySelectorAll('a[data-ls-observed], a[data-ls-processed]').forEach(a => {
-            delete a.dataset.lsObserved;
-            delete a.dataset.lsProcessed;
+        document.querySelectorAll('a[data-ls-us-observed], a[data-ls-us-processed]').forEach(a => {
+            delete a.dataset.lsUsObserved;
+            delete a.dataset.lsUsProcessed;
             delete a._lsBadge;
         });
         resanitizeAllPageLinks();
@@ -4689,8 +4987,8 @@
                     </select>
                 </div>
 
-                <div id="ls-appearance-preview" class="ls-preview-box" style="display:flex; align-items:center; justify-content:space-between;">
-                    <span style="opacity:0.75;">Live Badge Preview:</span>
+                <div id="ls-appearance-preview" class="ls-preview-box" style="display:flex; align-items:center; gap:8px; flex-wrap:nowrap; overflow-x:auto; min-height:38px;">
+                    <span style="opacity:0.75; flex-shrink:0;">Live Preview:</span>
                     <span id="ls-sandbox-badge"></span>
                 </div>
             </div>
@@ -4888,6 +5186,9 @@
             shadow.appendChild(sandboxMorphStyleEl);
         }
         let sandboxForcedMorphed = false;
+        let sandboxHoverActive = false;
+        let sandboxCollapseTimer = null;
+        const sandboxPreviewBox = drawer.querySelector('#ls-appearance-preview');
         const SAMPLE_SANDBOX_INFO = {
             code: 'us',
             rawCountry: 'United States',
@@ -4897,11 +5198,40 @@
             ping: 14,
             isPhish: false
         };
+        function syncSandboxMorphState() {
+            if (!sandboxBadge) return;
+            const plan = computeBadgeMorphPlan(draftConfig || config);
+            const shouldExpand = plan.trigger === 'always_expanded' || sandboxForcedMorphed || (plan.canMorph && sandboxHoverActive);
+            if (shouldExpand) {
+                const restW = Math.ceil(sandboxBadge.getBoundingClientRect().width || 0);
+                if (restW > 0 && !sandboxBadge.classList.contains('ls-morphed')) {
+                    sandboxBadge.style.minWidth = `${restW}px`;
+                }
+                sandboxBadge.classList.add('ls-morphed');
+            } else {
+                sandboxBadge.classList.remove('ls-morphed');
+                sandboxBadge.style.minWidth = '';
+            }
+        }
         if (sandboxBadge) {
             sandboxBadge.title = 'Hover or click to test Normal ↔ Expanded morph';
             sandboxBadge.onclick = () => {
                 sandboxForcedMorphed = !sandboxForcedMorphed;
-                sandboxBadge.classList.toggle('ls-morphed', sandboxForcedMorphed || draftConfig?.badgeMorphTrigger === 'always_expanded');
+                syncSandboxMorphState();
+            };
+        }
+        if (sandboxPreviewBox) {
+            sandboxPreviewBox.onmouseenter = () => {
+                clearTimeout(sandboxCollapseTimer);
+                sandboxHoverActive = true;
+                syncSandboxMorphState();
+            };
+            sandboxPreviewBox.onmouseleave = () => {
+                clearTimeout(sandboxCollapseTimer);
+                sandboxCollapseTimer = setTimeout(() => {
+                    sandboxHoverActive = false;
+                    syncSandboxMorphState();
+                }, 120);
             };
         }
 
@@ -4933,12 +5263,13 @@
             sandboxMorphStyleEl.textContent = badgeStyleEl.textContent;
 
             if (sandboxBadge) {
-                const { html, plan } = renderBadgeMorphHtml(SAMPLE_SANDBOX_INFO, draftConfig, { isHttp: false });
+                const { html, plan } = renderBadgeMorphHtml(SAMPLE_SANDBOX_INFO, draftConfig, { isHttp: false, renderState: 'dual' });
                 sandboxBadge.className = 'ls-badge ls-redirected';
-                if (plan.canMorph) sandboxBadge.classList.add('ls-morph-hover-badge');
-                if (plan.trigger === 'always_expanded' || sandboxForcedMorphed) sandboxBadge.classList.add('ls-morphed');
                 sandboxBadge.removeAttribute('style');
                 sandboxBadge.innerHTML = html;
+                if (plan.trigger === 'always_expanded' || sandboxForcedMorphed || (plan.canMorph && sandboxHoverActive)) {
+                    sandboxBadge.classList.add('ls-morphed');
+                }
             }
         }
 
@@ -5285,11 +5616,13 @@
     });
 
     window.addEventListener('keydown', (e) => {
-        if (e.key === 'Alt' && config.badgeMorphTrigger === 'alt_hover') {
-            document.querySelectorAll('.ls-badge').forEach(b => b.classList.add('ls-morphed'));
+        if (yieldedToExtension) return;
+        if (e.key === 'Alt' && config.badgeMorphTrigger === 'alt_hover' && lastHoveredBadgeEl) {
+            openMorphOverlay(lastHoveredBadgeEl);
         }
         if (e.key === 'Escape') {
             hideHoverCard();
+            closeMorphOverlay(true);
             if (drawer.style.display === 'flex') closeSettingsDrawer(true);
         }
         if (e.altKey && (e.key === 's' || e.key === 'S')) {
@@ -5300,20 +5633,47 @@
     });
 
     window.addEventListener('keyup', (e) => {
+        if (yieldedToExtension) return;
         if (e.key === 'Alt' && config.badgeMorphTrigger === 'alt_hover') {
-            document.querySelectorAll('.ls-badge').forEach(b => b.classList.remove('ls-morphed'));
+            closeMorphOverlay(false);
         }
     });
     window.addEventListener('blur', () => {
+        if (yieldedToExtension) return;
         if (config.badgeMorphTrigger === 'alt_hover') {
-            document.querySelectorAll('.ls-badge').forEach(b => b.classList.remove('ls-morphed'));
+            closeMorphOverlay(false);
         }
     });
 
+    // Cross-World Auto-Yield Teardown: if MV3 Extension boots after UserScript, cleanly tear down UserScript UI & observers
+    function teardownForExtension() {
+        if (yieldedToExtension) return;
+        yieldedToExtension = true;
+        badgeScanGen++;
+        pendingObserveLinks.clear();
+        try { linkObserver.disconnect(); } catch (e) {}
+        try { domObserver.disconnect(); } catch (e) {}
+        closeMorphOverlay(true);
+        hideHoverCard();
+        document.querySelectorAll('.ls-badge').forEach(b => {
+            if (b._lsLink && b._lsLink._lsBadge === b) delete b._lsLink._lsBadge;
+            b.remove();
+        });
+        document.querySelectorAll('a[data-ls-us-observed], a[data-ls-us-processed]').forEach(a => {
+            delete a.dataset.lsUsObserved;
+            delete a.dataset.lsUsProcessed;
+            delete a._lsBadge;
+        });
+        try { hostEl.remove(); } catch (e) {}
+        try { badgeStyleEl.remove(); } catch (e) {}
+    }
+    window.addEventListener('linkscope:ext-ready', teardownForExtension, { once: true });
+
     if (typeof GM_registerMenuCommand !== 'undefined') {
-        GM_registerMenuCommand('⚙️ LinkScope Settings (Alt+S)', openSettingsDrawer);
-        GM_registerMenuCommand('📄 Export Page HTML War-Room', exportHtmlWarRoomReport);
+        GM_registerMenuCommand('⚙️ LinkScope Settings (Alt+S)', () => { if (!yieldedToExtension) openSettingsDrawer(); });
+        GM_registerMenuCommand('📄 Export Page HTML War-Room', () => { if (!yieldedToExtension) exportHtmlWarRoomReport(); });
         GM_registerMenuCommand('🧹 Clear LinkScope Cache', () => {
+            if (yieldedToExtension) return;
             domainCache.clear();
             redirectCache.clear();
             rdapCache.clear();
@@ -5329,6 +5689,10 @@
     // Initialization & Throttled MutationObserver
     // ---------------------------------------------------------------------------
     getTranslatedUI(getActiveLang()).then(ui => {
+        if (yieldedToExtension || (document.documentElement && document.documentElement.dataset.linkscopeExt === 'active')) {
+            teardownForExtension();
+            return;
+        }
         currentUI = ui;
         updateTriggerElement();
         scanPageLinks();
@@ -5336,7 +5700,11 @@
 
     let mutationQueued = false;
     const domObserver = new MutationObserver(() => {
-        if (!config.badgeEnabled || mutationQueued) return;
+        if (yieldedToExtension || !config.badgeEnabled || mutationQueued) return;
+        if (document.documentElement && document.documentElement.dataset.linkscopeExt === 'active') {
+            teardownForExtension();
+            return;
+        }
         mutationQueued = true;
         setTimeout(() => {
             mutationQueued = false;
