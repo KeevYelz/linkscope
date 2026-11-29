@@ -1,0 +1,15 @@
+{
+  "format": "LSGP-v1-gzip",
+  "source": "https://iptoasn.com/data/ip2asn-v4-u32.tsv.gz",
+  "license": "PDDL-1.0 (Public Domain Dedication and License via iptoasn.com)",
+  "builtAt": "2026-11-29T12:49:19.786Z",
+  "compressedBytes": 1484854,
+  "compressedMB": 1.416,
+  "rawBytes": 2858943,
+  "rangeCount": 405962,
+  "aligned24Count": 404396,
+  "exactSubCount": 1566,
+  "asnCount": 79397,
+  "namedAsnCount": 15000,
+  "countryCount": 242
+}

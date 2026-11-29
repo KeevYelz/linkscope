@@ -159,6 +159,9 @@ const instrumentedCode = code.replace(
       showHoverCard,
       hideHoverCard,
       updateBadgeContent,
+      computeBadgeMorphPlan,
+      renderBadgeMorphHtml,
+      MORPH_PRESETS,
       processSingleLinkBadge,
       resetAndRescanBadges,
       domainCache,
@@ -172,8 +175,8 @@ const instrumentedCode = code.replace(
 );
 
 (async function runAllUnitTests() {
-  console.log('=== [1/12] Checking v2.1.1 Metadata, Localization & Pure Zero-Antifeature Compliance ===');
-  assert(code.includes('// @version      2.1.1'), 'Version must be 2.1.1');
+  console.log('=== [1/13] Checking v2.2.0 Metadata, Localization & Pure Zero-Antifeature Compliance ===');
+  assert(code.includes('// @version      2.2.0'), 'Version must be 2.2.0');
   assert(code.includes('// @namespace    https://greasyfork.org/scripts/604584'), 'Namespace must match GreasyFork #604584');
   assert(code.includes('// @author       KeevYelz'), 'Author must be KeevYelz');
 
@@ -700,7 +703,7 @@ const instrumentedCode = code.replace(
   const origTheme = T.config.uiTheme;
   const origAccent = T.config.accentColor;
   T.renderSettingsDrawer();
-  assert(!T.drawer.innerHTML.includes('v2.1.1') && !T.drawer.innerHTML.includes('v2.1.0') && !T.drawer.innerHTML.includes('v2.0.0') && !T.drawer.innerHTML.includes('v1.0.0'), 'Drawer UI must display zero version strings');
+  assert(!T.drawer.innerHTML.includes('v2.2.0') && !T.drawer.innerHTML.includes('v2.1.1') && !T.drawer.innerHTML.includes('v2.1.0') && !T.drawer.innerHTML.includes('v2.0.0') && !T.drawer.innerHTML.includes('v1.0.0'), 'Drawer UI must display zero version strings');
   assert(!T.drawer.innerHTML.includes('ad.a-ads.com') && !T.drawer.innerHTML.includes('$200 Cloud Credit'), 'Drawer must contain zero ads or affiliate promos');
   assert(T.drawer.innerHTML.includes('<svg class="ls-flag-svg ls-flag-sm"') && !T.drawer.innerHTML.includes('🇹🇼'), 'Drawer quick-language buttons must use inline SVG vector flags');
   assert(T.drawer.innerHTML.includes(T.PRODUCT_LINKS.extensionWaitlist), 'Drawer must include Native Extension waitlist link');
@@ -1043,7 +1046,38 @@ const instrumentedCode = code.replace(
 
   console.log('✓ All edge-case hardening regressions (Shodan 429/500, missing IP MD, SPA reuse, stale badge guard, partial/misaligned translate, shortener error retry, settings link restoration, IPv6 literal, normalizeConfig) verified.');
 
-  console.log('\n🎉 ALL 12 UNIT & REGRESSION SUITES PASSED (100%)!');
+  console.log('=== [13/13] Testing Kinetic Adaptive Morphing Badge Engine (Normal <-> Expanded, Triggers, Animations, Presets) ===');
+  const normMorph = T.normalizeConfig({ badgeMorphTrigger: 'invalid_trig', badgeMorphAnim: 'bad_anim', badgeMorphStyle: 'bad_style' });
+  assert.strictEqual(normMorph.badgeMorphTrigger, 'hover_badge', 'Invalid morph trigger must fallback to hover_badge');
+  assert.strictEqual(normMorph.badgeMorphAnim, 'glide', 'Invalid morph anim must fallback to glide');
+  assert.strictEqual(normMorph.badgeMorphStyle, 'aurora', 'Invalid morph style must fallback to aurora');
+
+  const swapPlan = T.computeBadgeMorphPlan({
+    badgeFlag: true, badgeCountry: true, badgeCity: false, badgeIp: false, badgeCloud: false, badgePing: false,
+    badgeExpandFlag: true, badgeExpandCountry: false, badgeExpandCity: false, badgeExpandIp: true, badgeExpandCloud: true, badgeExpandPing: true,
+    badgeMorphTrigger: 'hover_link', badgeMorphAnim: 'snap', badgeMorphStyle: 'neon'
+  });
+  assert.strictEqual(swapPlan.canMorph, true, 'Asymmetric Normal/Expanded sets must allow morphing');
+  assert.strictEqual(swapPlan.states.flag, 'shared');
+  assert.strictEqual(swapPlan.states.country, 'normal');
+  assert.strictEqual(swapPlan.states.ip, 'expand');
+  assert.strictEqual(swapPlan.states.cloud, 'expand');
+  assert.strictEqual(swapPlan.states.ping, 'expand');
+
+  const swapRendered = T.renderBadgeMorphHtml({
+    ip: '104.21.41.121', code: 'us', rawCountry: 'United States', city: 'San Francisco',
+    provider: { name: 'Cloudflare', icon: '🟧' }, ping: 42
+  }, T.MORPH_PRESETS.cyber_swap);
+  assert(swapRendered.html.includes('ls-mtrack-normal') && swapRendered.html.includes('ls-mtrack-expand'), 'Swap preset must emit both normal-collapsing and expand-unfolding tracks');
+  assert(swapRendered.html.includes('104.21.41.121') && swapRendered.html.includes('Cloudflare') && swapRendered.html.includes('42ms'), 'Expanded telemetry segments must be present in morph markup');
+  assert(swapRendered.html.includes('ls-morph-cue'), 'Morphable badge must render subtle kinetic affordance cue');
+
+  const staticPlan = T.computeBadgeMorphPlan(T.MORPH_PRESETS.classic_static);
+  assert.strictEqual(staticPlan.canMorph, false, 'Static preset with trigger=off must have canMorph=false');
+
+  console.log('✓ Kinetic Adaptive Morphing Badge (Normal/Expanded diff, asymmetric swap, presets & normalization) verified.');
+
+  console.log('\n🎉 ALL 13 UNIT & REGRESSION SUITES PASSED (100%)!');
 })().catch((err) => {
   console.error('\n❌ UNIT TEST FAILED:', err);
   process.exit(1);

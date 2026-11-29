@@ -306,6 +306,15 @@ const htmlContent = `<!DOCTYPE html>
         const preResetHeadingBadgeInsideH3 = Boolean(lnkHeading._lsBadge && lnkHeadingH3.contains(lnkHeading._lsBadge));
         const preResetPhishFlagged = lnkPhish._lsBadge ? lnkPhish._lsBadge.classList.contains('ls-phishing') : false;
 
+        // 5b. Test Kinetic Adaptive Morphing Badge real Chromium width expansion (Normal -> Morphed)
+        const morphBadge = lnkAmazon._lsBadge;
+        const widthNormal = morphBadge ? morphBadge.getBoundingClientRect().width : 0;
+        if (morphBadge) morphBadge.classList.add('ls-morphed');
+        await new Promise(r => setTimeout(r, 320));
+        const widthMorphed = morphBadge ? morphBadge.getBoundingClientRect().width : 0;
+        if (morphBadge) morphBadge.classList.remove('ls-morphed');
+        const morphExpandedWidthCleanly = widthNormal > 0 && widthMorphed > widthNormal + 40;
+
         // 6. Test SPA href reuse on a rewritten redirect link + mousedown must NOT revert to stale URL
         lnkRedir.href = 'https://spa-next.example.org/item?utm_source=nav';
         lnkRedir.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
@@ -366,6 +375,8 @@ const htmlContent = `<!DOCTYPE html>
           nonYtSiPreserved: preRestoreNonYtHref,
           headingStylesPreserved: preResetHeadingBadgeInsideH3 && lnkHeadingH3.style.overflow === 'hidden' && lnkHeadingH3.style.webkitLineClamp === '2',
           phishBadgeFlagged: preResetPhishFlagged,
+          morphExpandedWidthCleanly,
+          morphWidths: { normal: Math.round(widthNormal), morphed: Math.round(widthMorphed) },
           cardHasWhoisOrg: shopeeCardHtml.includes('https://who.is/whois/shopee.tw'),
           cardHasBgpHeNet: shopeeCardHtml.includes('https://bgp.he.net/ip/104.16.132.229'),
           cardHasShodanHostBtn: shopeeCardHtml.includes('https://www.shodan.io/host/104.16.132.229'),
@@ -376,7 +387,7 @@ const htmlContent = `<!DOCTYPE html>
           xssBlockedCompletely: window.__LS_XSS_FIRED === false && xssCardHasImgTag === false,
           raceCardShowsFastOnly,
           drawerDraftPreviewCleanRevert: configUnmutatedDuringPreview && previewAppliedToShadow && revertedAfterClose,
-          drawerPureNoAdsNoVersion: !E.drawer.innerHTML.includes('ad.a-ads.com') && !E.drawer.innerHTML.includes('v2.1.1') && !E.drawer.innerHTML.includes('v2.1.0') && !E.drawer.innerHTML.includes('v2.0.0') && E.drawer.innerHTML.includes('#native-mv3-extension') && E.drawer.innerHTML.includes('原生擴充套件'),
+          drawerPureNoAdsNoVersion: !E.drawer.innerHTML.includes('ad.a-ads.com') && !E.drawer.innerHTML.includes('v2.2.0') && !E.drawer.innerHTML.includes('v2.1.1') && !E.drawer.innerHTML.includes('v2.1.0') && !E.drawer.innerHTML.includes('v2.0.0') && E.drawer.innerHTML.includes('#native-mv3-extension') && E.drawer.innerHTML.includes('原生擴充套件'),
           warRoomPureAndEscaped: !reportHtml.includes('ad.a-ads.com') && !reportHtml.includes('whois365.com') && !reportHtml.includes('flagcdn.com') && !reportHtml.includes('<img src=x onerror') && reportHtml.includes('<svg class="ls-flag-svg ls-flag-md"')
         };
         document.getElementById('e2e-results').textContent = JSON.stringify(report);
@@ -432,6 +443,7 @@ assert.strictEqual(result.ytShortUnwrappedAndSiStripped, 'https://www.youtube.co
 assert.strictEqual(result.nonYtSiPreserved, 'https://docs.example.org/search?si=page2', 'Non-YouTube ?si= param must be preserved while utm_campaign is stripped');
 assert.strictEqual(result.headingStylesPreserved, true, 'Host heading overflow and webkitLineClamp must NOT be mutated');
 assert.strictEqual(result.phishBadgeFlagged, true, 'Punycode domain xn--pple-43d.com must have .ls-phishing class on badge');
+assert.strictEqual(result.morphExpandedWidthCleanly, true, `Kinetic Morphing Badge must smoothly expand width on morph, got ${JSON.stringify(result.morphWidths)}`);
 assert.strictEqual(result.cardHasWhoisOrg, true, 'Hover card must link Domain Whois to who.is/whois/');
 assert.strictEqual(result.cardHasBgpHeNet, true, 'Hover card must link IP Whois to bgp.he.net/ip/');
 assert.strictEqual(result.cardHasShodanHostBtn, true, 'Hover card Shodan button must link to human-readable shodan.io/host/');

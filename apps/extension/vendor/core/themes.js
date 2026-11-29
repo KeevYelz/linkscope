@@ -1,0 +1,152 @@
+// LinkScope Core — 5 Themes, Palette Resolver, Localization Helpers & Default Extension Config
+
+import { safeAccentColor } from './security.js';
+import { DEFAULT_MORPH_CONFIG, normalizeMorphConfig } from './badge-morph.js';
+
+export const ACCENT_SWATCHES = Object.freeze([
+    '#3b82f6', '#10b981', '#8b5cf6', '#f59e0b', '#ec4899', '#06b6d4'
+]);
+
+export const DEFAULT_EXTENSION_CONFIG = Object.freeze({
+    // Inline badge settings + Kinetic Adaptive Morphing Badge
+    badgeEnabled: true,
+    badgePosition: 'after',
+    ...DEFAULT_MORPH_CONFIG,
+
+    // Hover card settings
+    hoverMode: 'always',          // 'always' | 'badge_only' | 'alt_only' | 'disabled'
+    hoverDelay: 160,
+    cardDensity: 'standard',      // 'compact' | 'standard' | 'wide'
+    cardShowHops: true,
+    cardShowCname: true,
+    cardShowIsp: true,
+    cardShowShodan: true,
+    cardShowActions: true,
+    cardShowTips: true,
+
+    // Theme & visual customization
+    uiTheme: 'auto',              // 'auto' | 'obsidian' | 'frosted' | 'cyber' | 'minimal'
+    accentColor: '#3b82f6',
+    badgeTheme: 'auto',           // 'auto' | 'dark' | 'light' | 'glass'
+    badgeFontSize: 11,
+    badgeRadius: 6,
+    badgeOpacity: 0.95,
+
+    // Redirects, network & security
+    dohProvider: 'google',        // 'google' | 'cloudflare' | 'dohpub'
+    unwrapRedirects: true,
+    probeShorteners: true,
+    rewriteLinks: true,
+    stripTrackers: true,
+    filterVisual: true,
+    externalOnly: true,
+    detectPhishing: true,
+    enrichCityOnline: true,       // Offline 0ms first; optional on-hover city/Shodan enrichment
+    blacklist: 'facebook.com',
+
+    // Localization
+    lang: 'auto',
+    nameFormat: 'local'           // 'local' | 'bilingual' | 'en' | 'code'
+});
+
+export function normalizeExtensionConfig(raw) {
+    const safeRaw = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
+    const merged = Object.assign({}, DEFAULT_EXTENSION_CONFIG, safeRaw);
+    Object.assign(merged, normalizeMorphConfig(merged));
+    if (merged.dohProvider === 'quad9') merged.dohProvider = 'dohpub';
+    if (!merged.badgeEnabled && merged.hoverMode === 'badge_only') merged.hoverMode = 'always';
+    if (typeof merged.blacklist !== 'string') merged.blacklist = DEFAULT_EXTENSION_CONFIG.blacklist;
+    merged.accentColor = safeAccentColor(merged.accentColor);
+    merged.badgeFontSize = Math.min(16, Math.max(9, Number(merged.badgeFontSize) || 11));
+    merged.badgeRadius = Math.min(16, Math.max(0, Number(merged.badgeRadius) || 6));
+    merged.badgeOpacity = Math.min(1, Math.max(0.4, Number(merged.badgeOpacity) || 0.95));
+    return merged;
+}
+
+export function getResolvedThemePalette(cfg = {}, isDarkHint = true) {
+    let theme = cfg.uiTheme || 'auto';
+    if (theme === 'auto') {
+        theme = isDarkHint ? 'obsidian' : 'frosted';
+    }
+    const accent = safeAccentColor(cfg.accentColor);
+    if (theme === 'frosted') {
+        return {
+            name: 'frosted',
+            bg: 'rgba(255, 255, 255, 0.96)',
+            bgSub: '#f1f5f9',
+            bgInput: '#ffffff',
+            fg: '#0f172a',
+            fgMuted: '#64748b',
+            border: '#e2e8f0',
+            cardShadow: '0 18px 42px rgba(15, 23, 42, 0.16)',
+            accent,
+            scheme: 'light'
+        };
+    }
+    if (theme === 'cyber') {
+        return {
+            name: 'cyber',
+            bg: 'rgba(10, 11, 26, 0.97)',
+            bgSub: 'rgba(23, 25, 54, 0.92)',
+            bgInput: '#12142b',
+            fg: '#e2e8f0',
+            fgMuted: '#94a3b8',
+            border: 'rgba(139, 92, 246, 0.42)',
+            cardShadow: '0 0 28px rgba(139, 92, 246, 0.25), 0 20px 48px rgba(0,0,0,0.65)',
+            accent,
+            scheme: 'dark'
+        };
+    }
+    if (theme === 'minimal') {
+        return {
+            name: 'minimal',
+            bg: '#18181b',
+            bgSub: '#27272a',
+            bgInput: '#27272a',
+            fg: '#f4f4f5',
+            fgMuted: '#a1a1aa',
+            border: '#3f3f46',
+            cardShadow: '0 16px 36px rgba(0,0,0,0.5)',
+            accent,
+            scheme: 'dark'
+        };
+    }
+    return {
+        name: 'obsidian',
+        bg: 'rgba(15, 23, 42, 0.97)',
+        bgSub: 'rgba(30, 41, 59, 0.88)',
+        bgInput: '#1e293b',
+        fg: '#f8fafc',
+        fgMuted: '#94a3b8',
+        border: 'rgba(255, 255, 255, 0.14)',
+        cardShadow: '0 20px 50px rgba(0, 0, 0, 0.55)',
+        accent,
+        scheme: 'dark'
+    };
+}
+
+const regionMemo = new Map();
+export function getRegionDisplayName(lang, upperCode) {
+    const key = String(lang || 'en');
+    let resolver = regionMemo.get(key);
+    if (resolver === undefined) {
+        try { resolver = new Intl.DisplayNames([key], { type: 'region' }); } catch (e) { resolver = null; }
+        regionMemo.set(key, resolver);
+    }
+    if (!resolver) return '';
+    try { return resolver.of(upperCode) || ''; } catch (e) { return ''; }
+}
+
+export function formatCountryName(code, rawCountryEn = '', { lang = 'en', nameFormat = 'local', unknownLabel = 'Unknown' } = {}) {
+    if (!code) return rawCountryEn || unknownLabel;
+    const upper = String(code).trim().toUpperCase();
+    if (!/^[A-Z]{2}$/.test(upper)) return rawCountryEn || unknownLabel;
+    if (nameFormat === 'code') return upper;
+    const enName = getRegionDisplayName('en', upper) || rawCountryEn || upper;
+    if (nameFormat === 'en') return enName;
+    const localName = getRegionDisplayName(lang, upper) || enName;
+    if (nameFormat === 'bilingual' && enName && enName.toLowerCase() !== localName.toLowerCase()) {
+        return `${localName} (${enName})`;
+    }
+    return localName;
+}

@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LinkScope Command Deck</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body class="theme-obsidian">
+  <div id="app" class="popup-shell">
+    <!-- Top Brand Header -->
+    <header class="brand-header">
+      <div class="brand-left">
+        <img src="../icons/icon-48.png" alt="LinkScope" class="brand-icon" width="28" height="28" />
+        <div>
+          <div class="brand-title-row">
+            <h1 class="brand-title">LinkScope</h1>
+            <span class="offline-pill" id="db-pill">⚡ 0ms Offline</span>
+          </div>
+          <div class="brand-sub" id="current-host">Active Tab</div>
+        </div>
+      </div>
+      <div class="lang-quick">
+        <select id="quick-lang" class="mini-select" aria-label="Language">
+          <option value="auto">Auto</option>
+          <option value="en">EN</option>
+          <option value="zh-TW">繁中</option>
+          <option value="zh-CN">简中</option>
+        </select>
+      </div>
+    </header>
+
+    <!-- Live Tab Telemetry KPI Strip -->
+    <section class="kpi-strip">
+      <div class="kpi-tile">
+        <div class="kpi-val" id="stat-links">0</div>
+        <div class="kpi-lbl" data-i18n="statLinks">Links</div>
+      </div>
+      <div class="kpi-tile">
+        <div class="kpi-val" id="stat-countries">0</div>
+        <div class="kpi-lbl" data-i18n="statCountries">Countries</div>
+      </div>
+      <div class="kpi-tile">
+        <div class="kpi-val" id="stat-cloud">0</div>
+        <div class="kpi-lbl" data-i18n="statCloud">Cloud/CDN</div>
+      </div>
+      <div class="kpi-tile kpi-risk">
+        <div class="kpi-val" id="stat-risks">0</div>
+        <div class="kpi-lbl" data-i18n="statRisks">Risk Alerts</div>
+      </div>
+    </section>
+
+    <!-- Primary CTA Bar -->
+    <section class="cta-bar">
+      <button type="button" id="btn-open-warroom" class="btn-hero">
+        <span>🛡️</span>
+        <span data-i18n="openWarRoom">Open War-Room Side Panel</span>
+      </button>
+      <button type="button" id="btn-rescan" class="btn-icon" title="Rescan Page">🔄</button>
+      <button type="button" id="btn-toggle-site" class="btn-icon" title="Exclude Site">🚫</button>
+    </section>
+
+    <!-- Navigation Tabs -->
+    <nav class="tabs" role="tablist">
+      <button type="button" class="tab-btn active" data-tab="morph" data-i18n="tabMorph">Morph Badge</button>
+      <button type="button" class="tab-btn" data-tab="style" data-i18n="tabStyle">Themes</button>
+      <button type="button" class="tab-btn" data-tab="security" data-i18n="tabSecurity">Security</button>
+    </nav>
+
+    <!-- TAB 1: KINETIC ADAPTIVE MORPHING BADGE STUDIO -->
+    <main class="tab-body">
+      <section class="tab-panel active" id="panel-morph">
+        <!-- Interactive Live Morph Sandbox -->
+        <div class="morph-stage">
+          <div class="morph-stage-top">
+            <span class="stage-label" data-i18n="liveMorphPreview">Live Interactive Morph Preview</span>
+            <button type="button" id="btn-preview-morph" class="stage-toggle" data-i18n="previewToggleBtn">Test Morph</button>
+          </div>
+          <div class="morph-stage-canvas" id="morph-preview-stage">
+            <span class="mock-link">cloudflare.com</span>
+            <span id="morph-preview-host"></span>
+          </div>
+          <div class="stage-hint" id="morph-stage-hint" data-i18n="hoverToTestMorph">Hover pill or click toggle</div>
+        </div>
+
+        <!-- Quick Presets -->
+        <div class="field-group">
+          <label class="field-label" data-i18n="morphPresetLabel">Kinetic Morph Preset</label>
+          <div class="preset-grid">
+            <button type="button" class="preset-btn" data-preset="stealth_full" data-i18n="presetStealthFull">Stealth Flag → Full</button>
+            <button type="button" class="preset-btn" data-preset="country_telemetry" data-i18n="presetCountryTelemetry">Country → Full</button>
+            <button type="button" class="preset-btn" data-preset="cyber_swap" data-i18n="presetCyberSwap">Country ⇄ IP & Cloud</button>
+            <button type="button" class="preset-btn" data-preset="classic_static" data-i18n="presetClassicStatic">Classic Static</button>
+          </div>
+        </div>
+
+        <!-- Normal Mode Fields -->
+        <div class="matrix-card">
+          <div class="matrix-title"><span class="dot dot-normal"></span><span data-i18n="normalModeFields">Normal Mode (Resting)</span></div>
+          <div class="chip-grid">
+            <label class="chip"><input type="checkbox" id="cfg-badgeFlag" /> <span data-i18n="fldFlag">Flag</span></label>
+            <label class="chip"><input type="checkbox" id="cfg-badgeCountry" /> <span data-i18n="fldCountry">Country</span></label>
+            <label class="chip"><input type="checkbox" id="cfg-badgeCity" /> <span data-i18n="fldCity">City</span></label>
+            <label class="chip"><input type="checkbox" id="cfg-badgeIp" /> <span data-i18n="fldIp">IP</span></label>
+            <label class="chip"><input type="checkbox" id="cfg-badgeCloud" /> <span data-i18n="fldCloud">Cloud</span></label>
+            <label class="chip"><input type="checkbox" id="cfg-badgePing" /> <span data-i18n="fldPing">Ping</span></label>
+          </div>
+        </div>
+
+        <!-- Expanded Mode Fields -->
+        <div class="matrix-card matrix-expand">
+          <div class="matrix-title"><span class="dot dot-expand"></span><span data-i18n="expandedModeFields">Expanded Mode (Morphed)</span></div>
+          <div class="chip-grid">
+            <label class="chip"><input type="checkbox" id="cfg-badgeExpandFlag" /> <span data-i18n="fldFlag">Flag</span></label>
+            <label class="chip"><input type="checkbox" id="cfg-badgeExpandCountry" /> <span data-i18n="fldCountry">Country</span></label>
+            <label class="chip"><input type="checkbox" id="cfg-badgeExpandCity" /> <span data-i18n="fldCity">City</span></label>
+            <label class="chip"><input type="checkbox" id="cfg-badgeExpandIp" /> <span data-i18n="fldIp">IP</span></label>
+            <label class="chip"><input type="checkbox" id="cfg-badgeExpandCloud" /> <span data-i18n="fldCloud">Cloud</span></label>
+            <label class="chip"><input type="checkbox" id="cfg-badgeExpandPing" /> <span data-i18n="fldPing">Ping</span></label>
+          </div>
+        </div>
+
+        <!-- Trigger, Motion & Aesthetic -->
+        <div class="field-group">
+          <label class="field-label" data-i18n="morphTriggerLabel">Morph Trigger Condition</label>
+          <select id="cfg-badgeMorphTrigger" class="select-input">
+            <option value="hover_badge" data-i18n="trigHoverBadge">Hover on Badge (Recommended)</option>
+            <option value="hover_link" data-i18n="trigHoverLink">Hover on Link or Badge</option>
+            <option value="alt_hover" data-i18n="trigAltHover">Hold Alt + Hover</option>
+            <option value="click_toggle" data-i18n="trigClickToggle">Click Badge to Toggle</option>
+            <option value="always_expanded" data-i18n="trigAlwaysExpanded">Always Expanded</option>
+            <option value="off" data-i18n="trigOff">Disabled (Normal Only)</option>
+          </select>
+        </div>
+
+        <div class="two-col">
+          <div class="field-group">
+            <label class="field-label" data-i18n="morphAnimLabel">Transition Motion</label>
+            <select id="cfg-badgeMorphAnim" class="select-input">
+              <option value="glide" data-i18n="animGlide">Spring Glide</option>
+              <option value="snap" data-i18n="animSnap">Elastic Snap</option>
+              <option value="cinematic" data-i18n="animCinematic">Cinematic Unfold</option>
+              <option value="instant" data-i18n="animInstant">Instant</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label class="field-label" data-i18n="morphStyleLabel">Morph Aesthetic</label>
+            <select id="cfg-badgeMorphStyle" class="select-input">
+              <option value="aurora" data-i18n="styleAurora">Aurora Glow</option>
+              <option value="prism" data-i18n="stylePrism">Prism Rail</option>
+              <option value="neon" data-i18n="styleNeon">Cyber Neon</option>
+              <option value="minimal" data-i18n="styleMinimal">Minimal</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: THEMES & VISUALS -->
+      <section class="tab-panel" id="panel-style">
+        <div class="two-col">
+          <div class="field-group">
+            <label class="field-label" data-i18n="uiThemeLabel">UI Theme</label>
+            <select id="cfg-uiTheme" class="select-input">
+              <option value="auto" data-i18n="optThemeAuto">Auto</option>
+              <option value="obsidian" data-i18n="optThemeObsidian">Obsidian Dark</option>
+              <option value="frosted" data-i18n="optThemeFrosted">Frosted Light</option>
+              <option value="cyber" data-i18n="optThemeCyber">Cyber Neon</option>
+              <option value="minimal" data-i18n="optThemeMinimal">Minimal Mono</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label class="field-label" data-i18n="badgeThemeLabel">Badge Surface</label>
+            <select id="cfg-badgeTheme" class="select-input">
+              <option value="auto" data-i18n="optBadgeAuto">Auto-Adapt</option>
+              <option value="dark" data-i18n="optBadgeDark">Dark Slate</option>
+              <option value="light" data-i18n="optBadgeLight">Light Crisp</option>
+              <option value="glass" data-i18n="optBadgeGlass">Frosted Glass</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" data-i18n="accentLabel">Accent Color</label>
+          <div class="swatch-row" id="accent-swatches"></div>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" data-i18n="hoverModeLabel">Hover Card Trigger</label>
+          <select id="cfg-hoverMode" class="select-input">
+            <option value="always" data-i18n="optHoverAlways">Hover Link or Badge</option>
+            <option value="badge_only" data-i18n="optHoverBadge">Hover/Click Badge Only</option>
+            <option value="alt_only" data-i18n="optHoverAlt">Hold Alt + Hover</option>
+            <option value="disabled" data-i18n="optHoverDisabled">Disabled</option>
+          </select>
+        </div>
+
+        <div class="two-col">
+          <div class="field-group">
+            <label class="field-label">Font Size: <span id="val-font">11</span>px</label>
+            <input type="range" id="cfg-badgeFontSize" min="10" max="14" step="0.5" value="11" />
+          </div>
+          <div class="field-group">
+            <label class="field-label">Radius: <span id="val-radius">6</span>px</label>
+            <input type="range" id="cfg-badgeRadius" min="2" max="14" step="1" value="6" />
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: SECURITY & REDIRECTS -->
+      <section class="tab-panel" id="panel-security">
+        <label class="check-row"><input type="checkbox" id="cfg-badgeEnabled" /> <span data-i18n="chkBadgeEnable">Show inline Shadow DOM badges</span></label>
+        <label class="check-row"><input type="checkbox" id="cfg-unwrapRedirects" /> <span data-i18n="chkUnwrap">Unwrap redirects (OAuth/Login/Share safe)</span></label>
+        <label class="check-row"><input type="checkbox" id="cfg-stripTrackers" /> <span data-i18n="chkStripTrackers">Strip tracking parameters</span></label>
+        <label class="check-row"><input type="checkbox" id="cfg-rewriteLinks" /> <span data-i18n="chkRewrite">Rewrite page links to clean URLs</span></label>
+        <label class="check-row"><input type="checkbox" id="cfg-externalOnly" /> <span data-i18n="chkExternal">External links only (eTLD+1)</span></label>
+        <label class="check-row"><input type="checkbox" id="cfg-detectPhishing" /> <span data-i18n="chkPhish">Flag Punycode homograph phishing</span></label>
+        <label class="check-row"><input type="checkbox" id="cfg-cardShowShodan" /> <span data-i18n="chkShodan">Auto-fetch Shodan ports & CVEs</span></label>
+
+        <div class="field-group" style="margin-top:8px;">
+          <label class="field-label" data-i18n="dohLabel">DNS-over-HTTPS Engine</label>
+          <select id="cfg-dohProvider" class="select-input">
+            <option value="google">Google Public DoH (dns.google)</option>
+            <option value="cloudflare">Cloudflare 1.1.1.1 (cloudflare-dns.com)</option>
+            <option value="dohpub">DNSPod Public DoH (doh.pub)</option>
+          </select>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

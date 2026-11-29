@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LinkScope — Live Intelligence War-Room</title>
+  <link rel="stylesheet" href="sidepanel.css" />
+</head>
+<body class="theme-obsidian">
+  <div class="warroom-shell">
+    <!-- Sticky Header -->
+    <header class="wr-header">
+      <div class="wr-brand">
+        <img src="../icons/icon-48.png" alt="LinkScope" width="26" height="26" class="wr-logo" />
+        <div class="wr-title-block">
+          <div class="wr-title-row">
+            <h1 data-i18n="warRoomTitle">Link Intelligence War-Room</h1>
+            <span class="wr-offline-badge" id="wr-db-badge">⚡ 0ms Local</span>
+          </div>
+          <div class="wr-host" id="wr-host">Waiting for active webpage...</div>
+        </div>
+      </div>
+      <div class="wr-head-actions">
+        <button type="button" id="wr-rescan" class="wr-icon-btn" title="Rescan active tab">🔄</button>
+      </div>
+    </header>
+
+    <!-- Threat Posture + KPI Grid -->
+    <section class="wr-overview">
+      <div class="posture-card">
+        <div class="posture-ring-wrap">
+          <svg class="posture-ring" viewBox="0 0 64 64" width="60" height="60" aria-label="Threat Posture">
+            <circle cx="32" cy="32" r="26" fill="none" stroke="rgba(148,163,184,0.18)" stroke-width="6"/>
+            <circle id="posture-arc" cx="32" cy="32" r="26" fill="none" stroke="#10b981" stroke-width="6" stroke-linecap="round" stroke-dasharray="163.36" stroke-dashoffset="0" transform="rotate(-90 32 32)"/>
+          </svg>
+          <div class="posture-score" id="posture-score">100</div>
+        </div>
+        <div class="posture-meta">
+          <div class="posture-title" data-i18n="threatPosture">Page Threat Posture</div>
+          <div class="posture-status" id="posture-status">Clean · Zero high-risk signals</div>
+          <div class="posture-pills" id="posture-pills"></div>
+        </div>
+      </div>
+
+      <div class="wr-kpi-grid">
+        <div class="wr-kpi"><div class="wr-kpi-val" id="kpi-total">0</div><div class="wr-kpi-lbl" data-i18n="statLinks">Links</div></div>
+        <div class="wr-kpi"><div class="wr-kpi-val" id="kpi-countries">0</div><div class="wr-kpi-lbl" data-i18n="statCountries">Countries</div></div>
+        <div class="wr-kpi"><div class="wr-kpi-val" id="kpi-clouds">0</div><div class="wr-kpi-lbl" data-i18n="statCloud">Cloud/CDN</div></div>
+        <div class="wr-kpi"><div class="wr-kpi-val" id="kpi-risks">0</div><div class="wr-kpi-lbl" data-i18n="statRisks">Risk Alerts</div></div>
+      </div>
+    </section>
+
+    <!-- Pure-SVG Visual Analytics (Topology Map + Country Distribution) -->
+    <section class="wr-viz-grid">
+      <div class="viz-card">
+        <div class="viz-head">
+          <span class="viz-title">🕸️ <span data-i18n="topologyTitle">Infrastructure Topology Map</span></span>
+          <span class="viz-sub" id="topo-summary">0 nodes</span>
+        </div>
+        <div id="topology-container" class="topology-box"></div>
+      </div>
+
+      <div class="viz-card">
+        <div class="viz-head">
+          <span class="viz-title">🌍 <span data-i18n="countryDistTitle">Destination Countries</span></span>
+          <button type="button" id="btn-clear-country" class="viz-clear" style="display:none;">✕ Reset</button>
+        </div>
+        <div id="country-bars" class="country-bars"></div>
+      </div>
+    </section>
+
+    <!-- Search & Risk Filter Bar -->
+    <section class="wr-controls">
+      <input type="search" id="wr-search" class="wr-search" placeholder="Filter domains, IPs, ASNs, countries, CVEs..." />
+      <div class="filter-pills" id="filter-pills">
+        <button type="button" class="fpill active" data-filter="all" data-i18n="filterAll">All</button>
+        <button type="button" class="fpill" data-filter="risk">🚨 <span data-i18n="filterRisk">High Risk</span></button>
+        <button type="button" class="fpill" data-filter="http">🔓 <span data-i18n="filterHttp">HTTP</span></button>
+        <button type="button" class="fpill" data-filter="redirect">🔀 <span data-i18n="filterRedirect">Redirects</span></button>
+        <button type="button" class="fpill" data-filter="cloud">☁️ <span data-i18n="filterCloud">Cloud/CDN</span></button>
+      </div>
+    </section>
+
+    <!-- Live Link Intelligence Feed -->
+    <main class="wr-feed" id="wr-feed">
+      <div class="wr-empty" data-i18n="noLinksYet">Navigate or scroll a webpage to populate real-time link telemetry.</div>
+    </main>
+
+    <!-- Transparent Resources Disclosure (Compliant Layer 1 Owned Surface) -->
+    <details class="wr-resources">
+      <summary data-i18n="resourcesTab">Recommended Infrastructure & Security Tools (Partner Links)</summary>
+      <p class="res-note" data-i18n="partnerDisclosure">Transparent Disclosure: Some links below support independent open-source development. Zero ads are ever injected into webpages.</p>
+      <div class="res-links">
+        <a href="https://www.digitalocean.com/" target="_blank" rel="noopener">🌊 DigitalOcean Cloud</a>
+        <a href="https://www.vultr.com/" target="_blank" rel="noopener">🦅 Vultr Edge VPS</a>
+        <a href="https://protonvpn.com/" target="_blank" rel="noopener">🛡️ ProtonVPN Privacy</a>
+        <a href="https://nextdns.io/" target="_blank" rel="noopener">⚡ NextDNS Security</a>
+      </div>
+    </details>
+
+    <!-- Sticky Multi-Format Export Footer -->
+    <footer class="wr-footer">
+      <button type="button" id="exp-html" class="exp-btn exp-primary">📄 <span data-i18n="exportHtml">HTML War-Room</span></button>
+      <button type="button" id="exp-csv" class="exp-btn">📊 <span data-i18n="exportCsv">CSV</span></button>
+      <button type="button" id="exp-md" class="exp-btn">📝 <span data-i18n="exportMd">Markdown</span></button>
+    </footer>
+
+    <div id="wr-toast" class="wr-toast"></div>
+  </div>
+
+  <script type="module" src="sidepanel.js"></script>
+</body>
+</html>

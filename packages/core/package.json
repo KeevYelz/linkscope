@@ -1,0 +1,21 @@
+{
+  "name": "@linkscope/core",
+  "version": "2.2.0",
+  "type": "module",
+  "description": "Shared zero-dependency pure JS core engine for LinkScope (UserScript, MV3 Extension, Cloud War-Room)",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./security": "./src/security.js",
+    "./flags": "./src/flags.js",
+    "./cloud": "./src/cloud.js",
+    "./redirects": "./src/redirects.js",
+    "./intel": "./src/intel.js",
+    "./reports": "./src/reports.js",
+    "./badge-morph": "./src/badge-morph.js",
+    "./geoip-binary": "./src/geoip-binary.js",
+    "./themes": "./src/themes.js"
+  },
+  "license": "MIT",
+  "author": "KeevYelz"
+}

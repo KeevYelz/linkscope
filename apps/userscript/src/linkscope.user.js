@@ -8,11 +8,11 @@
 // @name:de      LinkScope — Hyperlink-IP-, Geo-, Weiterleitungs- & Sicherheitsinspektor
 // @name:ru      LinkScope — Инспектор IP, гео, редиректов и угроз для ссылок
 // @namespace    https://greasyfork.org/scripts/604584
-// @version      2.1.1
-// @description  Inspect destination IP, offline full-color SVG country flags (200+ regions, 100% CSP-immune), ASN/CDN provider, Shodan open ports & CVEs, and multi-hop redirects inline or on hover. Features Markdown security cards, HTML/CSV war-room export, 196+ languages, and zero-ad Shadow DOM UI.
-// @description:en Inspect destination IP, offline full-color SVG country flags (200+ regions, 100% CSP-immune), ASN/CDN provider, Shodan open ports & CVEs, and multi-hop redirects inline or on hover. Features Markdown security cards, HTML/CSV war-room export, 196+ languages, and zero-ad Shadow DOM UI.
-// @description:zh-TW 即時透視連結目標伺服器 IP、200+ 離線全彩 SVG 向量國旗（Windows/macOS/Linux 跨平台清晰且 100% CSP 免疫）、34+ 雲端機房、Shodan 開放埠口與 CVE 漏洞、多層跳轉終點。內建 Markdown 資安審查卡、互動式 HTML/CSV 戰情室匯出、196+ 語種切換與純淨零廣告 Shadow DOM 介面。
-// @description:zh-CN 即时透视链接目标服务器 IP、200+ 离线全彩 SVG 矢量国旗（跨平台高清且 100% CSP 免疫）、34+ 云端机房、Shodan 开放端口与 CVE 漏洞、多层跳转终点。内置 Markdown 安全审查卡、交互式 HTML/CSV 战情室导出、196+ 语种切换与纯净零广告 Shadow DOM 界面。
+// @version      2.2.0
+// @description  Inspect destination IP, Kinetic Adaptive Morphing badges (Normal <-> Expanded mode with spring transitions), offline full-color SVG country flags (216+ flags / 251 regions, 100% CSP-immune), ASN/CDN provider, Shodan open ports & CVEs, and multi-hop redirects.
+// @description:en Inspect destination IP, Kinetic Adaptive Morphing badges (Normal <-> Expanded mode with spring transitions), offline full-color SVG country flags (216+ flags / 251 regions, 100% CSP-immune), ASN/CDN provider, Shodan open ports & CVEs, and multi-hop redirects.
+// @description:zh-TW 即時透視連結目標 IP、智慧動態變形徽章（通常模式↔展開模式流暢過渡動畫與可自訂觸發條件）、216+ 離線全彩 SVG 向量國旗（100% CSP 免疫）、34+ 雲端機房、Shodan 埠口與 CVE 漏洞、多層跳轉穿透。內建 Markdown 資安審查卡、互動式 HTML/CSV 戰情室與純淨零廣告 Shadow DOM 介面。
+// @description:zh-CN 即时透视链接目标 IP、智能动态变形徽章（通常模式↔展开模式流畅过渡动画与可自定义触发条件）、216+ 离线全彩 SVG 矢量国旗（100% CSP 免疫）、34+ 云端机房、Shodan 端口与 CVE 漏洞、多层跳转穿透。内置 Markdown 安全审查卡、交互式 HTML/CSV 战情室与纯净零广告 Shadow DOM 界面。
 // @description:ja リンク先のサーバーIP、200以上のオフラインSVGベクター国旗（CSP完全対応）、34以上のクラウド/CDN、Shodan開放ポート・CVE、多段階リダイレクト終点を表示。Markdownセキュリティカード、HTML/CSVレポート、196以上の言語、広告ゼロのShadow DOM UI搭載。
 // @description:es Muestra la IP del servidor, banderas vectoriales SVG sin conexión (200+ países, inmunes a CSP), proveedor ASN/CDN, puertos abiertos y CVEs de Shodan, y redirecciones. Incluye tarjetas Markdown de seguridad, exportación HTML/CSV, más de 196 idiomas y UI Shadow DOM sin anuncios.
 // @description:de Zeigt Ziel-IP, offline Vollfarb-SVG-Länderflaggen (200+ Länder, 100% CSP-immun), ASN/CDN-Anbieter, offene Shodan-Ports & CVEs sowie Weiterleitungsketten inline oder per Hover. Mit Markdown-Sicherheitskarten, HTML/CSV-Export, 196+ Sprachen und werbefreier Shadow-DOM-UI.
@@ -794,8 +794,34 @@
         'Namecheap': 'https://www.namecheap.com/'
     };
 
+    const MORPH_TRIGGERS = ['hover_badge', 'hover_link', 'alt_hover', 'click_toggle', 'always_expanded', 'off'];
+    const MORPH_ANIMS = ['glide', 'snap', 'cinematic', 'instant'];
+    const MORPH_STYLES = ['aurora', 'prism', 'neon', 'minimal'];
+    const MORPH_PRESETS = {
+        stealth_full: {
+            badgeFlag: true, badgeCountry: false, badgeCity: false, badgeIp: false, badgeCloud: false, badgePing: false,
+            badgeExpandFlag: true, badgeExpandCountry: true, badgeExpandCity: true, badgeExpandIp: true, badgeExpandCloud: true, badgeExpandPing: true,
+            badgeMorphTrigger: 'hover_badge', badgeMorphAnim: 'glide', badgeMorphStyle: 'aurora'
+        },
+        country_telemetry: {
+            badgeFlag: true, badgeCountry: true, badgeCity: false, badgeIp: false, badgeCloud: false, badgePing: false,
+            badgeExpandFlag: true, badgeExpandCountry: true, badgeExpandCity: true, badgeExpandIp: true, badgeExpandCloud: true, badgeExpandPing: true,
+            badgeMorphTrigger: 'hover_badge', badgeMorphAnim: 'glide', badgeMorphStyle: 'prism'
+        },
+        cyber_swap: {
+            badgeFlag: true, badgeCountry: true, badgeCity: false, badgeIp: false, badgeCloud: false, badgePing: false,
+            badgeExpandFlag: true, badgeExpandCountry: false, badgeExpandCity: false, badgeExpandIp: true, badgeExpandCloud: true, badgeExpandPing: true,
+            badgeMorphTrigger: 'hover_link', badgeMorphAnim: 'snap', badgeMorphStyle: 'neon'
+        },
+        classic_static: {
+            badgeFlag: true, badgeCountry: true, badgeCity: false, badgeIp: false, badgeCloud: false, badgePing: false,
+            badgeExpandFlag: true, badgeExpandCountry: true, badgeExpandCity: false, badgeExpandIp: false, badgeExpandCloud: false, badgeExpandPing: false,
+            badgeMorphTrigger: 'off', badgeMorphAnim: 'instant', badgeMorphStyle: 'minimal'
+        }
+    };
+
     const DEFAULT_CONFIG = {
-        // Inline badge settings
+        // Inline badge settings — Normal (resting) mode
         badgeEnabled: true,
         badgePosition: 'after',       // 'after' | 'before'
         badgeFlag: true,
@@ -804,6 +830,17 @@
         badgeIp: false,
         badgeCloud: false,
         badgePing: false,
+
+        // Kinetic Adaptive Morphing Badge — Expanded mode + trigger + motion + aesthetic
+        badgeExpandFlag: true,
+        badgeExpandCountry: true,
+        badgeExpandCity: true,
+        badgeExpandIp: true,
+        badgeExpandCloud: true,
+        badgeExpandPing: true,
+        badgeMorphTrigger: 'hover_badge', // 'hover_badge' | 'hover_link' | 'alt_hover' | 'click_toggle' | 'always_expanded' | 'off'
+        badgeMorphAnim: 'glide',          // 'glide' | 'snap' | 'cinematic' | 'instant'
+        badgeMorphStyle: 'aurora',        // 'aurora' | 'prism' | 'neon' | 'minimal'
 
         // Hover card settings
         hoverMode: 'always',          // 'always' | 'badge_only' | 'alt_only' | 'disabled'
@@ -852,6 +889,15 @@
         // Prevent unreachable state where inline badges are off but hover requires a badge
         if (!merged.badgeEnabled && merged.hoverMode === 'badge_only') {
             merged.hoverMode = 'always';
+        }
+        if (!MORPH_TRIGGERS.includes(merged.badgeMorphTrigger)) {
+            merged.badgeMorphTrigger = DEFAULT_CONFIG.badgeMorphTrigger;
+        }
+        if (!MORPH_ANIMS.includes(merged.badgeMorphAnim)) {
+            merged.badgeMorphAnim = DEFAULT_CONFIG.badgeMorphAnim;
+        }
+        if (!MORPH_STYLES.includes(merged.badgeMorphStyle)) {
+            merged.badgeMorphStyle = DEFAULT_CONFIG.badgeMorphStyle;
         }
         if (typeof merged.blacklist !== 'string') {
             merged.blacklist = DEFAULT_CONFIG.blacklist;
@@ -968,7 +1014,30 @@
             lblBadgePos: '徽章插入位置',
             optPosAfter: '連結文字後方 (預設)',
             optPosBefore: '連結文字前方',
-            lblBadgeFields: '徽章顯示欄位組合 (可自由多選)',
+            lblBadgeFields: '通常模式欄位 (一般瀏覽時顯示)',
+            lblBadgeExpandFields: '展開模式欄位 (觸發變形時顯示)',
+            lblMorphTrigger: '變形觸發條件 (通常 ↔ 展開)',
+            optMorphHoverBadge: '滑鼠懸停於徽章時展開 (推薦)',
+            optMorphHoverLink: '懸停於連結或徽章時展開',
+            optMorphAltHover: '按住 Alt 鍵並懸停 (或長按 Alt 全頁預覽)',
+            optMorphClickToggle: '點擊徽章切換展開/收合',
+            optMorphAlways: '永遠保持展開模式',
+            optMorphOff: '停用變形 (僅顯示通常模式)',
+            lblMorphAnim: '變形過渡動畫曲線',
+            optAnimGlide: '流暢彈性展開 (260ms)',
+            optAnimSnap: '俐落回彈 (185ms)',
+            optAnimCinematic: '劇院柔滑展開 (380ms)',
+            optAnimInstant: '瞬時無動畫 (0ms)',
+            lblMorphStyle: '展開變形美術風格',
+            optStyleAurora: '極光玻璃輝光 (Aurora)',
+            optStylePrism: '稜鏡側邊光軌 (Prism)',
+            optStyleNeon: '賽博霓虹光環 (Neon)',
+            optStyleMinimal: '極簡細線 (Minimal)',
+            lblMorphPresets: '一鍵變形美術預設',
+            presetStealthFull: '極簡國旗 → 完整情報',
+            presetCountryFull: '國別 → 完整情報',
+            presetCyberSwap: '國別 ⇄ IP 雲端切換',
+            presetStatic: '經典靜態',
             fldFlag: '國旗',
             fldCountry: '國家名稱',
             fldCity: '城市',
@@ -1108,7 +1177,30 @@
             lblBadgePos: '徽章插入位置',
             optPosAfter: '链接文字后方 (默认)',
             optPosBefore: '链接文字前方',
-            lblBadgeFields: '徽章显示字段组合 (可自由多选)',
+            lblBadgeFields: '通常模式字段 (一般浏览时显示)',
+            lblBadgeExpandFields: '展开模式字段 (触发变形时显示)',
+            lblMorphTrigger: '变形触发条件 (通常 ↔ 展开)',
+            optMorphHoverBadge: '鼠标悬停于徽章时展开 (推荐)',
+            optMorphHoverLink: '悬停于链接或徽章时展开',
+            optMorphAltHover: '按住 Alt 键并悬停 (或长按 Alt 全页预览)',
+            optMorphClickToggle: '点击徽章切换展开/收起',
+            optMorphAlways: '始终保持展开模式',
+            optMorphOff: '停用变形 (仅显示通常模式)',
+            lblMorphAnim: '变形过渡动画曲线',
+            optAnimGlide: '流畅弹性展开 (260ms)',
+            optAnimSnap: '利落回弹 (185ms)',
+            optAnimCinematic: '影院柔滑展开 (380ms)',
+            optAnimInstant: '瞬时无动画 (0ms)',
+            lblMorphStyle: '展开变形视觉风格',
+            optStyleAurora: '极光玻璃辉光 (Aurora)',
+            optStylePrism: '棱镜侧边光轨 (Prism)',
+            optStyleNeon: '赛博霓虹光环 (Neon)',
+            optStyleMinimal: '极简细线 (Minimal)',
+            lblMorphPresets: '一键变形美学预设',
+            presetStealthFull: '极简国旗 → 完整情报',
+            presetCountryFull: '国别 → 完整情报',
+            presetCyberSwap: '国别 ⇄ IP 云端切换',
+            presetStatic: '经典静态',
             fldFlag: '国旗',
             fldCountry: '国家名称',
             fldCity: '城市',
@@ -1248,7 +1340,30 @@
             lblBadgePos: 'Badge placement',
             optPosAfter: 'After link text (Default)',
             optPosBefore: 'Before link text',
-            lblBadgeFields: 'Badge segments (Combine freely)',
+            lblBadgeFields: 'Normal mode segments (Resting)',
+            lblBadgeExpandFields: 'Expanded mode segments (Morphed)',
+            lblMorphTrigger: 'Morph trigger condition (Normal ↔ Expanded)',
+            optMorphHoverBadge: 'Hover on badge (Recommended)',
+            optMorphHoverLink: 'Hover on link or badge',
+            optMorphAltHover: 'Hold Alt + hover (or hold Alt to peek all)',
+            optMorphClickToggle: 'Click badge to toggle expand',
+            optMorphAlways: 'Always show expanded mode',
+            optMorphOff: 'Disabled (Normal mode only)',
+            lblMorphAnim: 'Morph transition motion',
+            optAnimGlide: 'Spring Glide (260ms)',
+            optAnimSnap: 'Elastic Snap (185ms)',
+            optAnimCinematic: 'Cinematic Unfold (380ms)',
+            optAnimInstant: 'Instant (0ms)',
+            lblMorphStyle: 'Morph visual aesthetic',
+            optStyleAurora: 'Aurora Glass Glow',
+            optStylePrism: 'Prism Accent Rail',
+            optStyleNeon: 'Cyber Neon Halo',
+            optStyleMinimal: 'Minimal Hairline',
+            lblMorphPresets: 'Quick morph presets',
+            presetStealthFull: 'Stealth Flag → Full',
+            presetCountryFull: 'Country → Full',
+            presetCyberSwap: 'Country ⇄ IP+Cloud',
+            presetStatic: 'Classic Static',
             fldFlag: 'Flag',
             fldCountry: 'Country',
             fldCity: 'City',
@@ -1578,6 +1693,57 @@
         (document.head || document.documentElement).appendChild(badgeStyleEl);
     }
 
+    function getMorphAnimTokens(animName) {
+        switch (animName) {
+            case 'snap': return { dur: '185ms', ease: 'cubic-bezier(0.34, 1.48, 0.64, 1)', opDur: '140ms' };
+            case 'cinematic': return { dur: '380ms', ease: 'cubic-bezier(0.16, 1, 0.3, 1)', opDur: '280ms' };
+            case 'instant': return { dur: '0ms', ease: 'linear', opDur: '0ms' };
+            case 'glide':
+            default: return { dur: '260ms', ease: 'cubic-bezier(0.22, 1, 0.36, 1)', opDur: '200ms' };
+        }
+    }
+
+    function computeBadgeMorphPlan(cfg = config) {
+        const trigger = MORPH_TRIGGERS.includes(cfg.badgeMorphTrigger) ? cfg.badgeMorphTrigger : 'hover_badge';
+        const normalSet = {
+            flag: Boolean(cfg.badgeFlag),
+            country: Boolean(cfg.badgeCountry),
+            city: Boolean(cfg.badgeCity),
+            ip: Boolean(cfg.badgeIp),
+            cloud: Boolean(cfg.badgeCloud),
+            ping: Boolean(cfg.badgePing)
+        };
+        const expandSet = {
+            flag: Boolean(cfg.badgeExpandFlag),
+            country: Boolean(cfg.badgeExpandCountry),
+            city: Boolean(cfg.badgeExpandCity),
+            ip: Boolean(cfg.badgeExpandIp),
+            cloud: Boolean(cfg.badgeExpandCloud),
+            ping: Boolean(cfg.badgeExpandPing)
+        };
+        const keys = ['flag', 'country', 'city', 'ip', 'cloud', 'ping'];
+        if (!keys.some(k => normalSet[k])) normalSet.flag = true;
+        if (!keys.some(k => expandSet[k])) expandSet.flag = true;
+
+        const activeNormal = trigger === 'always_expanded' ? expandSet : normalSet;
+        const activeExpand = trigger === 'off' ? normalSet : expandSet;
+        const states = {};
+        let hasDelta = false;
+        for (const k of keys) {
+            if (activeNormal[k] && activeExpand[k]) states[k] = 'shared';
+            else if (activeNormal[k] && !activeExpand[k]) { states[k] = 'normal'; hasDelta = true; }
+            else if (!activeNormal[k] && activeExpand[k]) { states[k] = 'expand'; hasDelta = true; }
+            else states[k] = 'none';
+        }
+        return {
+            trigger,
+            anim: MORPH_ANIMS.includes(cfg.badgeMorphAnim) ? cfg.badgeMorphAnim : 'glide',
+            style: MORPH_STYLES.includes(cfg.badgeMorphStyle) ? cfg.badgeMorphStyle : 'aurora',
+            canMorph: trigger !== 'off' && trigger !== 'always_expanded' && hasDelta,
+            states
+        };
+    }
+
     function syncBadgeCssVariables(cfg = config) {
         const darkPage = isHostPageDark();
         const mode = cfg.badgeTheme === 'auto' ? (darkPage ? 'dark' : 'light') : cfg.badgeTheme;
@@ -1585,18 +1751,42 @@
         const fontSize = Math.min(16, Math.max(9, Number(cfg.badgeFontSize) || 11));
         const radius = Math.min(16, Math.max(0, Number(cfg.badgeRadius) || 5));
         const opacity = Math.min(1, Math.max(0.4, Number(cfg.badgeOpacity) || 0.95));
+        const anim = getMorphAnimTokens(cfg.badgeMorphAnim);
+        const mStyle = cfg.badgeMorphStyle || 'aurora';
 
         let bg = '#f8fafc', fg = '#1e293b', border = '#cbd5e1', hoverBg = '#e2e8f0';
         if (mode === 'dark') {
             bg = '#1e293b';
             fg = '#e2e8f0';
             border = '#334155';
-            hoverBg = '#334155';
+            hoverBg = '#283548';
         } else if (mode === 'glass') {
             bg = darkPage ? 'rgba(30, 41, 59, 0.65)' : 'rgba(248, 250, 252, 0.72)';
             fg = darkPage ? '#f1f5f9' : '#0f172a';
             border = darkPage ? 'rgba(148, 163, 184, 0.3)' : 'rgba(100, 116, 139, 0.3)';
-            hoverBg = darkPage ? 'rgba(51, 65, 85, 0.85)' : 'rgba(226, 232, 240, 0.9)';
+            hoverBg = darkPage ? 'rgba(51, 65, 85, 0.9)' : 'rgba(255, 255, 255, 0.94)';
+        }
+
+        let morphedStyleCss = `
+                border-color: ${accent} !important;
+                background: ${hoverBg} !important;
+                box-shadow: 0 4px 14px rgba(0,0,0,0.22), 0 0 0 1px ${accent}55, inset 0 1px 0 rgba(255,255,255,0.14) !important;`;
+        if (mStyle === 'prism') {
+            morphedStyleCss = `
+                border-color: ${accent}bb !important;
+                border-left: 3px solid ${accent} !important;
+                background: ${hoverBg} !important;
+                box-shadow: 0 5px 16px rgba(0,0,0,0.24), 0 0 0 1px ${accent}33 !important;`;
+        } else if (mStyle === 'neon') {
+            morphedStyleCss = `
+                border-color: ${accent} !important;
+                background: ${mode === 'light' ? '#ffffff' : '#0f172a'} !important;
+                box-shadow: 0 0 12px ${accent}66, 0 0 0 1px ${accent}aa, 0 4px 12px rgba(0,0,0,0.28) !important;`;
+        } else if (mStyle === 'minimal') {
+            morphedStyleCss = `
+                border-color: ${accent}99 !important;
+                background: ${hoverBg} !important;
+                box-shadow: 0 2px 6px rgba(0,0,0,0.12) !important;`;
         }
 
         badgeStyleEl.textContent = `
@@ -1608,7 +1798,7 @@
                 width: auto !important;
                 height: auto !important;
                 max-height: 28px !important;
-                gap: 5px !important;
+                gap: 0px !important;
                 font-size: ${fontSize}px !important;
                 font-weight: 500 !important;
                 font-style: normal !important;
@@ -1636,7 +1826,7 @@
                 box-sizing: border-box !important;
                 box-shadow: 0 1px 2px rgba(0,0,0,0.08) !important;
                 backdrop-filter: ${mode === 'glass' ? 'blur(6px)' : 'none'} !important;
-                transition: opacity 0.15s ease, background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease !important;
+                transition: opacity 0.15s ease, background 0.18s ease, border-color 0.18s ease, box-shadow 0.2s ease, padding ${anim.dur} ${anim.ease} !important;
                 text-decoration: none !important;
                 position: static !important;
                 float: none !important;
@@ -1648,6 +1838,11 @@
                 border-color: ${accent} !important;
                 box-shadow: 0 3px 8px rgba(0,0,0,0.18), 0 0 0 1px ${accent}44 !important;
             }
+            .ls-badge.ls-morphed,
+            .ls-badge.ls-morph-hover-badge:hover {
+                opacity: 1 !important;
+                ${morphedStyleCss}
+            }
             .ls-badge.ls-redirected {
                 border-left: 2.5px solid ${accent} !important;
             }
@@ -1656,6 +1851,12 @@
                 border-color: #ef4444 !important;
                 color: #b91c1c !important;
                 font-weight: 700 !important;
+            }
+            .ls-badge .ls-flag-slot {
+                display: inline-flex !important;
+                align-items: center !important;
+                margin: 0 !important;
+                padding: 0 !important;
             }
             .ls-badge .ls-flag-svg {
                 display: inline-block !important;
@@ -1695,16 +1896,97 @@
             .ls-badge .ls-badge-text {
                 display: inline-flex !important;
                 align-items: center !important;
-                gap: 3px !important;
+                gap: 0px !important;
                 font-variant-numeric: tabular-nums !important;
                 line-height: 1.25 !important;
+                margin: 0 0 0 5px !important;
+                padding: 0 !important;
+                transition: margin ${anim.dur} ${anim.ease} !important;
+            }
+            .ls-badge .ls-badge-text.ls-badge-text-expand-only {
+                margin: 0 !important;
+            }
+            .ls-badge.ls-morphed .ls-badge-text.ls-badge-text-expand-only,
+            .ls-badge.ls-morph-hover-badge:hover .ls-badge-text.ls-badge-text-expand-only {
+                margin: 0 0 0 5px !important;
+            }
+            .ls-badge .ls-seg {
+                display: inline-flex !important;
+                align-items: center !important;
+                white-space: nowrap !important;
+            }
+            .ls-badge .ls-seg-ip {
+                font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace !important;
+                font-size: 0.94em !important;
+            }
+            .ls-badge .ls-sep {
+                display: inline-block !important;
+                opacity: 0.45 !important;
+                font-size: 0.9em !important;
+                margin: 0 3.5px !important;
+            }
+            .ls-badge .ls-mtrack {
+                display: inline-grid !important;
+                grid-template-columns: 0fr !important;
+                align-items: center !important;
+                opacity: 0 !important;
+                transition: grid-template-columns ${anim.dur} ${anim.ease}, opacity ${anim.opDur} ease !important;
                 margin: 0 !important;
                 padding: 0 !important;
             }
-            .ls-badge .ls-sep {
-                opacity: 0.45 !important;
-                font-size: 0.9em !important;
-                margin: 0 1px !important;
+            .ls-badge .ls-mtrack-inner {
+                overflow: hidden !important;
+                min-width: 0 !important;
+                display: inline-flex !important;
+                align-items: center !important;
+                white-space: nowrap !important;
+                transform: translateX(-3px) !important;
+                transition: transform ${anim.dur} ${anim.ease} !important;
+            }
+            .ls-badge .ls-mtrack-normal {
+                grid-template-columns: 1fr !important;
+                opacity: 1 !important;
+            }
+            .ls-badge .ls-mtrack-normal > .ls-mtrack-inner {
+                transform: translateX(0) !important;
+            }
+            .ls-badge.ls-morphed .ls-mtrack-expand,
+            .ls-badge.ls-morph-hover-badge:hover .ls-mtrack-expand {
+                grid-template-columns: 1fr !important;
+                opacity: 1 !important;
+            }
+            .ls-badge.ls-morphed .ls-mtrack-expand > .ls-mtrack-inner,
+            .ls-badge.ls-morph-hover-badge:hover .ls-mtrack-expand > .ls-mtrack-inner {
+                transform: translateX(0) !important;
+            }
+            .ls-badge.ls-morphed .ls-mtrack-normal,
+            .ls-badge.ls-morph-hover-badge:hover .ls-mtrack-normal {
+                grid-template-columns: 0fr !important;
+                opacity: 0 !important;
+            }
+            .ls-badge.ls-morphed .ls-mtrack-normal > .ls-mtrack-inner,
+            .ls-badge.ls-morph-hover-badge:hover .ls-mtrack-normal > .ls-mtrack-inner {
+                transform: translateX(-3px) !important;
+            }
+            .ls-badge .ls-morph-cue {
+                display: inline-flex !important;
+                align-items: center !important;
+                justify-content: center !important;
+                font-size: 0.95em !important;
+                font-weight: 700 !important;
+                color: ${accent} !important;
+                opacity: 0.65 !important;
+                margin-left: 4px !important;
+                width: 6px !important;
+                overflow: hidden !important;
+                transition: opacity 0.16s ease, width ${anim.dur} ${anim.ease}, margin ${anim.dur} ${anim.ease}, transform ${anim.dur} ${anim.ease} !important;
+            }
+            .ls-badge.ls-morphed .ls-morph-cue,
+            .ls-badge.ls-morph-hover-badge:hover .ls-morph-cue {
+                opacity: 0 !important;
+                width: 0px !important;
+                margin-left: 0px !important;
+                transform: translateX(3px) !important;
             }
             .ls-badge .ls-http-warn {
                 display: inline-flex !important;
@@ -1712,8 +1994,13 @@
                 font-size: 0.88em !important;
                 color: #f59e0b !important;
                 line-height: 1 !important;
-                margin: 0 !important;
+                margin: 0 0 0 4px !important;
                 padding: 0 !important;
+            }
+            @media (prefers-reduced-motion: reduce) {
+                .ls-badge, .ls-badge .ls-mtrack, .ls-badge .ls-mtrack-inner, .ls-badge .ls-morph-cue, .ls-badge .ls-badge-text {
+                    transition-duration: 0ms !important;
+                }
             }
         `;
     }
@@ -3620,39 +3907,89 @@
         return false;
     }
 
+    function renderBadgeMorphHtml(info, cfg = config, opts = {}) {
+        const plan = computeBadgeMorphPlan(cfg);
+        const flagSvg = renderCountryFlagSvg(info.code, { width: 16, height: 11, className: 'ls-flag-svg' });
+
+        const countryStr = formatCountryName(info.code, info.rawCountry);
+        const rawCity = (info.city && info.city !== '-') ? String(info.city).trim() : '';
+        const countryVisibleSame = plan.states.country !== 'none' && (plan.states.country === 'shared' || plan.states.country === plan.states.city);
+        const cityStr = (rawCity && !(countryVisibleSame && countryStr && rawCity.toLowerCase() === String(countryStr).trim().toLowerCase())) ? rawCity : '';
+
+        const textEntries = [
+            { key: 'country', val: countryStr, cls: 'ls-seg-country' },
+            { key: 'city', val: cityStr, cls: 'ls-seg-city' },
+            { key: 'ip', val: info.ip || '', cls: 'ls-seg-ip' },
+            { key: 'cloud', val: info.provider ? info.provider.name : '', cls: 'ls-seg-cloud' },
+            { key: 'ping', val: (typeof info.ping === 'number' && info.ping >= 0) ? `${info.ping}ms` : '', cls: 'ls-seg-ping' }
+        ].filter(entry => entry.val && plan.states[entry.key] !== 'none');
+
+        const parts = [];
+        const flagState = plan.states.flag;
+        if (flagState === 'shared') {
+            parts.push(`<span class="ls-flag-slot">${flagSvg}</span>`);
+        } else if (flagState === 'normal') {
+            parts.push(`<span class="ls-mtrack ls-mtrack-normal"><span class="ls-mtrack-inner"><span class="ls-flag-slot">${flagSvg}</span></span></span>`);
+        } else if (flagState === 'expand') {
+            parts.push(`<span class="ls-mtrack ls-mtrack-expand"><span class="ls-mtrack-inner"><span class="ls-flag-slot">${flagSvg}</span></span></span>`);
+        }
+
+        if (textEntries.length > 0) {
+            let seenNormalText = false;
+            let seenExpandText = false;
+            const segHtml = [];
+            for (const entry of textEntries) {
+                const st = plan.states[entry.key];
+                const needSepN = seenNormalText;
+                const needSepE = seenExpandText;
+                const escVal = escHtml(entry.val);
+                if (st === 'shared') {
+                    let sepPrefix = '';
+                    if (needSepN && needSepE) sepPrefix = '<span class="ls-sep">·</span>';
+                    else if (!needSepN && needSepE) sepPrefix = '<span class="ls-mtrack ls-mtrack-expand"><span class="ls-mtrack-inner"><span class="ls-sep">·</span></span></span>';
+                    else if (needSepN && !needSepE) sepPrefix = '<span class="ls-mtrack ls-mtrack-normal"><span class="ls-mtrack-inner"><span class="ls-sep">·</span></span></span>';
+                    segHtml.push(`${sepPrefix}<span class="ls-seg ${entry.cls}">${escVal}</span>`);
+                    seenNormalText = true;
+                    seenExpandText = true;
+                } else if (st === 'normal') {
+                    const sep = needSepN ? '<span class="ls-sep">·</span>' : '';
+                    segHtml.push(`<span class="ls-mtrack ls-mtrack-normal"><span class="ls-mtrack-inner">${sep}<span class="ls-seg ${entry.cls}">${escVal}</span></span></span>`);
+                    seenNormalText = true;
+                } else if (st === 'expand') {
+                    const sep = needSepE ? '<span class="ls-sep">·</span>' : '';
+                    segHtml.push(`<span class="ls-mtrack ls-mtrack-expand"><span class="ls-mtrack-inner">${sep}<span class="ls-seg ${entry.cls}">${escVal}</span></span></span>`);
+                    seenExpandText = true;
+                }
+            }
+            const hasNormalText = textEntries.some(e => plan.states[e.key] === 'shared' || plan.states[e.key] === 'normal');
+            const textCls = hasNormalText ? 'ls-badge-text' : 'ls-badge-text ls-badge-text-expand-only';
+            parts.push(`<span class="${textCls}">${segHtml.join('')}</span>`);
+        }
+
+        if (opts.isHttp) {
+            parts.push(`<span class="ls-http-warn" title="${escHtml(t('encryptTip'))}">🔓</span>`);
+        }
+        if (plan.canMorph && !opts.hideMorphAffordance) {
+            parts.push('<span class="ls-morph-cue" aria-hidden="true">›</span>');
+        }
+        if (parts.length === 0) {
+            parts.push(`<span class="ls-flag-slot">${flagSvg}</span>`);
+        }
+        return { html: parts.join(''), plan };
+    }
+
     function updateBadgeContent(badge, info, opts = {}) {
         if (!badge || !info || !info.ip || !info.code) return;
         badge.classList.toggle('ls-phishing', Boolean(info.isPhish));
-
-        const flagSvg = renderCountryFlagSvg(info.code, { width: 16, height: 11, className: 'ls-flag-svg' });
-
-        const parts = [];
-        if (config.badgeFlag) {
-            parts.push(flagSvg);
-        }
-
-        const textSegments = [];
-        if (config.badgeCountry) textSegments.push(escHtml(formatCountryName(info.code, info.rawCountry)));
-        if (config.badgeCity && info.city && info.city !== '-') textSegments.push(escHtml(info.city));
-        if (config.badgeIp) textSegments.push(escHtml(info.ip));
-        if (config.badgeCloud && info.provider) textSegments.push(escHtml(info.provider.name));
-        if (config.badgePing && typeof info.ping === 'number' && info.ping >= 0) textSegments.push(`${escHtml(info.ping)}ms`);
-
-        if (textSegments.length > 0) {
-            parts.push(`<span class="ls-badge-text">${textSegments.join('<span class="ls-sep">·</span>')}</span>`);
-        }
-
         const isHttp = typeof opts.isHttp === 'boolean' ? opts.isHttp : Boolean(badge._lsIsHttp);
-        if (isHttp) {
-            parts.push(`<span class="ls-http-warn" title="${escHtml(t('encryptTip'))}">🔓</span>`);
+        const { html, plan } = renderBadgeMorphHtml(info, config, { isHttp });
+        badge.classList.toggle('ls-morph-hover-badge', plan.trigger === 'hover_badge' && plan.canMorph);
+        badge.classList.toggle('ls-morphed', plan.trigger === 'always_expanded' || (plan.trigger === 'click_toggle' && Boolean(badge._lsClickExpanded)));
+        if (badge.dataset) {
+            badge.dataset.morphTrigger = plan.trigger;
+            badge.dataset.morphStyle = plan.style;
         }
-
-        // Fallback if user unchecked every segment while badgeEnabled is true
-        if (parts.length === 0) {
-            parts.push(flagSvg);
-        }
-
-        badge.innerHTML = parts.join('');
+        badge.innerHTML = html;
     }
 
     let badgeScanGen = 0;
@@ -3704,13 +4041,53 @@
         badge._lsLink = link;
         badge._lsDomain = resolved.finalDomain;
         badge._lsIsHttp = isHttpUrl;
+        badge._lsClickExpanded = false;
         link._lsBadge = badge;
 
         badge.addEventListener('click', (e) => {
             e.preventDefault();
             e.stopPropagation();
-            showHoverCard(e.clientX, e.clientY, link, true);
+            if (config.badgeMorphTrigger === 'click_toggle') {
+                badge._lsClickExpanded = !badge._lsClickExpanded;
+                badge.classList.toggle('ls-morphed', badge._lsClickExpanded);
+                if (e.shiftKey || e.detail >= 2) {
+                    showHoverCard(e.clientX, e.clientY, link, true);
+                }
+            } else {
+                showHoverCard(e.clientX, e.clientY, link, true);
+            }
         });
+
+        badge.addEventListener('mouseenter', (e) => {
+            if (config.badgeMorphTrigger === 'hover_link') {
+                badge.classList.add('ls-morphed');
+            } else if (config.badgeMorphTrigger === 'alt_hover' && e.altKey) {
+                badge.classList.add('ls-morphed');
+            }
+        });
+        badge.addEventListener('mouseleave', () => {
+            if (config.badgeMorphTrigger === 'hover_link' || config.badgeMorphTrigger === 'alt_hover') {
+                badge.classList.remove('ls-morphed');
+            }
+        });
+
+        if (!link.dataset.lsMorphBound) {
+            link.dataset.lsMorphBound = 'true';
+            link.addEventListener('mouseenter', (e) => {
+                if (!link._lsBadge) return;
+                if (config.badgeMorphTrigger === 'hover_link') {
+                    link._lsBadge.classList.add('ls-morphed');
+                } else if (config.badgeMorphTrigger === 'alt_hover' && e.altKey) {
+                    link._lsBadge.classList.add('ls-morphed');
+                }
+            });
+            link.addEventListener('mouseleave', () => {
+                if (!link._lsBadge) return;
+                if (config.badgeMorphTrigger === 'hover_link' || config.badgeMorphTrigger === 'alt_hover') {
+                    link._lsBadge.classList.remove('ls-morphed');
+                }
+            });
+        }
 
         updateBadgeContent(badge, info, { isHttp: isHttpUrl });
 
@@ -4102,6 +4479,16 @@
                 </label>
 
                 <div class="ls-field" style="margin-top:6px;">
+                    <label class="ls-label">${escHtml(t('lblMorphPresets'))}</label>
+                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:5px; margin-bottom:8px;">
+                        <button type="button" class="ls-btn ls-morph-preset" data-preset="stealth_full">✨ ${escHtml(t('presetStealthFull'))}</button>
+                        <button type="button" class="ls-btn ls-morph-preset" data-preset="country_telemetry">🌍 ${escHtml(t('presetCountryFull'))}</button>
+                        <button type="button" class="ls-btn ls-morph-preset" data-preset="cyber_swap">⚡ ${escHtml(t('presetCyberSwap'))}</button>
+                        <button type="button" class="ls-btn ls-morph-preset" data-preset="classic_static">📌 ${escHtml(t('presetStatic'))}</button>
+                    </div>
+                </div>
+
+                <div class="ls-field">
                     <label class="ls-label">${escHtml(t('lblBadgeFields'))}</label>
                     <div class="ls-chip-grid">
                         <label class="ls-chip"><input type="checkbox" id="cfg-bf-flag" /> 🏳️ ${escHtml(t('fldFlag'))}</label>
@@ -4110,6 +4497,51 @@
                         <label class="ls-chip"><input type="checkbox" id="cfg-bf-ip" /> 🔢 ${escHtml(t('fldIp'))}</label>
                         <label class="ls-chip"><input type="checkbox" id="cfg-bf-cloud" /> ☁️ ${escHtml(t('fldCloud'))}</label>
                         <label class="ls-chip"><input type="checkbox" id="cfg-bf-ping" /> ⚡ ${escHtml(t('fldPing'))}</label>
+                    </div>
+                </div>
+
+                <div class="ls-field">
+                    <label class="ls-label" style="color:${p.accent};">✦ ${escHtml(t('lblBadgeExpandFields'))}</label>
+                    <div class="ls-chip-grid">
+                        <label class="ls-chip"><input type="checkbox" id="cfg-bef-flag" /> 🏳️ ${escHtml(t('fldFlag'))}</label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-bef-country" /> 🌍 ${escHtml(t('fldCountry'))}</label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-bef-city" /> 🏙️ ${escHtml(t('fldCity'))}</label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-bef-ip" /> 🔢 ${escHtml(t('fldIp'))}</label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-bef-cloud" /> ☁️ ${escHtml(t('fldCloud'))}</label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-bef-ping" /> ⚡ ${escHtml(t('fldPing'))}</label>
+                    </div>
+                </div>
+
+                <div class="ls-field">
+                    <label class="ls-label">${escHtml(t('lblMorphTrigger'))}</label>
+                    <select class="ls-select" id="cfg-morph-trigger">
+                        <option value="hover_badge">${escHtml(t('optMorphHoverBadge'))}</option>
+                        <option value="hover_link">${escHtml(t('optMorphHoverLink'))}</option>
+                        <option value="alt_hover">${escHtml(t('optMorphAltHover'))}</option>
+                        <option value="click_toggle">${escHtml(t('optMorphClickToggle'))}</option>
+                        <option value="always_expanded">${escHtml(t('optMorphAlways'))}</option>
+                        <option value="off">${escHtml(t('optMorphOff'))}</option>
+                    </select>
+                </div>
+
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+                    <div class="ls-field">
+                        <label class="ls-label">${escHtml(t('lblMorphAnim'))}</label>
+                        <select class="ls-select" id="cfg-morph-anim">
+                            <option value="glide">${escHtml(t('optAnimGlide'))}</option>
+                            <option value="snap">${escHtml(t('optAnimSnap'))}</option>
+                            <option value="cinematic">${escHtml(t('optAnimCinematic'))}</option>
+                            <option value="instant">${escHtml(t('optAnimInstant'))}</option>
+                        </select>
+                    </div>
+                    <div class="ls-field">
+                        <label class="ls-label">${escHtml(t('lblMorphStyle'))}</label>
+                        <select class="ls-select" id="cfg-morph-style">
+                            <option value="aurora">${escHtml(t('optStyleAurora'))}</option>
+                            <option value="prism">${escHtml(t('optStylePrism'))}</option>
+                            <option value="neon">${escHtml(t('optStyleNeon'))}</option>
+                            <option value="minimal">${escHtml(t('optStyleMinimal'))}</option>
+                        </select>
                     </div>
                 </div>
 
@@ -4336,7 +4768,40 @@
         drawer.querySelector('#cfg-bf-ip').checked = draftConfig.badgeIp;
         drawer.querySelector('#cfg-bf-cloud').checked = draftConfig.badgeCloud;
         drawer.querySelector('#cfg-bf-ping').checked = draftConfig.badgePing;
+        drawer.querySelector('#cfg-bef-flag').checked = draftConfig.badgeExpandFlag;
+        drawer.querySelector('#cfg-bef-country').checked = draftConfig.badgeExpandCountry;
+        drawer.querySelector('#cfg-bef-city').checked = draftConfig.badgeExpandCity;
+        drawer.querySelector('#cfg-bef-ip').checked = draftConfig.badgeExpandIp;
+        drawer.querySelector('#cfg-bef-cloud').checked = draftConfig.badgeExpandCloud;
+        drawer.querySelector('#cfg-bef-ping').checked = draftConfig.badgeExpandPing;
+        drawer.querySelector('#cfg-morph-trigger').value = draftConfig.badgeMorphTrigger;
+        drawer.querySelector('#cfg-morph-anim').value = draftConfig.badgeMorphAnim;
+        drawer.querySelector('#cfg-morph-style').value = draftConfig.badgeMorphStyle;
         drawer.querySelector('#cfg-badge-pos').value = draftConfig.badgePosition;
+
+        drawer.querySelectorAll('.ls-morph-preset').forEach(btn => {
+            btn.onclick = () => {
+                const preset = MORPH_PRESETS[btn.dataset.preset];
+                if (!preset) return;
+                Object.assign(draftConfig, preset);
+                drawer.querySelector('#cfg-bf-flag').checked = draftConfig.badgeFlag;
+                drawer.querySelector('#cfg-bf-country').checked = draftConfig.badgeCountry;
+                drawer.querySelector('#cfg-bf-city').checked = draftConfig.badgeCity;
+                drawer.querySelector('#cfg-bf-ip').checked = draftConfig.badgeIp;
+                drawer.querySelector('#cfg-bf-cloud').checked = draftConfig.badgeCloud;
+                drawer.querySelector('#cfg-bf-ping').checked = draftConfig.badgePing;
+                drawer.querySelector('#cfg-bef-flag').checked = draftConfig.badgeExpandFlag;
+                drawer.querySelector('#cfg-bef-country').checked = draftConfig.badgeExpandCountry;
+                drawer.querySelector('#cfg-bef-city').checked = draftConfig.badgeExpandCity;
+                drawer.querySelector('#cfg-bef-ip').checked = draftConfig.badgeExpandIp;
+                drawer.querySelector('#cfg-bef-cloud').checked = draftConfig.badgeExpandCloud;
+                drawer.querySelector('#cfg-bef-ping').checked = draftConfig.badgeExpandPing;
+                drawer.querySelector('#cfg-morph-trigger').value = draftConfig.badgeMorphTrigger;
+                drawer.querySelector('#cfg-morph-anim').value = draftConfig.badgeMorphAnim;
+                drawer.querySelector('#cfg-morph-style').value = draftConfig.badgeMorphStyle;
+                updateLiveVisualPreview();
+            };
+        });
 
         hoverModeSel.value = draftConfig.hoverMode;
         drawer.querySelector('#cfg-card-density').value = draftConfig.cardDensity;
@@ -4392,6 +4857,9 @@
             draftConfig.badgeFontSize = parseFloat(drawer.querySelector('#cfg-badge-size').value) || 11;
             draftConfig.badgeRadius = parseInt(drawer.querySelector('#cfg-badge-radius').value, 10) || 5;
             draftConfig.badgeOpacity = (parseInt(drawer.querySelector('#cfg-badge-opacity').value, 10) || 95) / 100;
+            draftConfig.badgeMorphTrigger = drawer.querySelector('#cfg-morph-trigger').value;
+            draftConfig.badgeMorphAnim = drawer.querySelector('#cfg-morph-anim').value;
+            draftConfig.badgeMorphStyle = drawer.querySelector('#cfg-morph-style').value;
             syncShadowStyles(draftConfig);
             syncBadgeCssVariables(draftConfig);
 
@@ -4425,6 +4893,9 @@
 
         drawer.querySelector('#cfg-ui-theme').addEventListener('change', updateLiveVisualPreview);
         drawer.querySelector('#cfg-badge-theme').addEventListener('change', updateLiveVisualPreview);
+        drawer.querySelector('#cfg-morph-trigger').addEventListener('change', updateLiveVisualPreview);
+        drawer.querySelector('#cfg-morph-anim').addEventListener('change', updateLiveVisualPreview);
+        drawer.querySelector('#cfg-morph-style').addEventListener('change', updateLiveVisualPreview);
         customColorInput.addEventListener('input', updateLiveVisualPreview);
 
         // Accent color swatches
@@ -4605,6 +5076,15 @@
             config.badgeIp = drawer.querySelector('#cfg-bf-ip').checked;
             config.badgeCloud = drawer.querySelector('#cfg-bf-cloud').checked;
             config.badgePing = drawer.querySelector('#cfg-bf-ping').checked;
+            config.badgeExpandFlag = drawer.querySelector('#cfg-bef-flag').checked;
+            config.badgeExpandCountry = drawer.querySelector('#cfg-bef-country').checked;
+            config.badgeExpandCity = drawer.querySelector('#cfg-bef-city').checked;
+            config.badgeExpandIp = drawer.querySelector('#cfg-bef-ip').checked;
+            config.badgeExpandCloud = drawer.querySelector('#cfg-bef-cloud').checked;
+            config.badgeExpandPing = drawer.querySelector('#cfg-bef-ping').checked;
+            config.badgeMorphTrigger = drawer.querySelector('#cfg-morph-trigger').value;
+            config.badgeMorphAnim = drawer.querySelector('#cfg-morph-anim').value;
+            config.badgeMorphStyle = drawer.querySelector('#cfg-morph-style').value;
             config.badgePosition = drawer.querySelector('#cfg-badge-pos').value;
 
             config.hoverMode = hoverModeSel.value;
@@ -4736,6 +5216,9 @@
     });
 
     window.addEventListener('keydown', (e) => {
+        if (e.key === 'Alt' && config.badgeMorphTrigger === 'alt_hover') {
+            document.querySelectorAll('.ls-badge').forEach(b => b.classList.add('ls-morphed'));
+        }
         if (e.key === 'Escape') {
             hideHoverCard();
             if (drawer.style.display === 'flex') closeSettingsDrawer(true);
@@ -4744,6 +5227,12 @@
             e.preventDefault();
             if (drawer.style.display === 'flex') closeSettingsDrawer(true);
             else openSettingsDrawer();
+        }
+    });
+
+    window.addEventListener('keyup', (e) => {
+        if (e.key === 'Alt' && config.badgeMorphTrigger === 'alt_hover') {
+            document.querySelectorAll('.ls-badge').forEach(b => b.classList.remove('ls-morphed'));
         }
     });
 

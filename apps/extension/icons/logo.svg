@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="lsBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="55%" stop-color="#132245"/>
+      <stop offset="100%" stop-color="#0b1120"/>
+    </linearGradient>
+    <linearGradient id="lsRing" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="50%" stop-color="#3b82f6"/>
+      <stop offset="100%" stop-color="#8b5cf6"/>
+    </linearGradient>
+    <linearGradient id="lsLink" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#e0f2fe"/>
+      <stop offset="100%" stop-color="#38bdf8"/>
+    </linearGradient>
+  </defs>
+  <!-- Squircle container -->
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#lsBg)" stroke="url(#lsRing)" stroke-width="4"/>
+  <!-- Outer radar scope reticle -->
+  <circle cx="64" cy="64" r="39" fill="none" stroke="#38bdf8" stroke-opacity="0.28" stroke-width="2.5"/>
+  <circle cx="64" cy="64" r="27" fill="none" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="2" stroke-dasharray="6 5"/>
+  <!-- Globe meridians -->
+  <ellipse cx="64" cy="64" rx="18" ry="39" fill="none" stroke="#60a5fa" stroke-opacity="0.28" stroke-width="2"/>
+  <line x1="25" y1="64" x2="103" y2="64" stroke="#60a5fa" stroke-opacity="0.28" stroke-width="2"/>
+  <!-- Reticle ticks -->
+  <line x1="64" y1="16" x2="64" y2="27" stroke="#38bdf8" stroke-width="4" stroke-linecap="round"/>
+  <line x1="64" y1="101" x2="64" y2="112" stroke="#38bdf8" stroke-width="4" stroke-linecap="round"/>
+  <line x1="16" y1="64" x2="27" y2="64" stroke="#38bdf8" stroke-width="4" stroke-linecap="round"/>
+  <line x1="101" y1="64" x2="112" y2="64" stroke="#38bdf8" stroke-width="4" stroke-linecap="round"/>
+  <!-- Stylized Hyperlink Chain Emblem (tilted -45deg) -->
+  <g transform="rotate(-45 64 64)">
+    <rect x="38" y="54" width="28" height="20" rx="10" fill="none" stroke="url(#lsLink)" stroke-width="6.5"/>
+    <rect x="62" y="54" width="28" height="20" rx="10" fill="none" stroke="#ffffff" stroke-width="6.5"/>
+  </g>
+  <!-- Telemetry emerald pulse dot -->
+  <circle cx="94" cy="34" r="9" fill="#0b1120"/>
+  <circle cx="94" cy="34" r="6" fill="#10b981"/>
+</svg>

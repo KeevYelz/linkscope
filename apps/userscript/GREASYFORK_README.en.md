@@ -68,11 +68,16 @@ See the uploaded gallery below showcasing:
 
 ---
 
-### 🧩 Coming Soon: LinkScope Native MV3 Extension
-Want **0ms offline GeoIP/ASN resolution** (zero rate limits), a **Chrome/Edge/Firefox Side Panel War-Room**, and background Service Worker networking? Follow development and join the waitlist on GitHub:
+### 🧩 Now Available: LinkScope Native MV3 Extension (Chrome / Edge / Firefox)
+Want **0ms local offline GeoIP/ASN resolution** (1.4 MB global BGP database, zero API rate limits), a **Native Side Panel War-Room** with an interactive SVG Topology Map, and 100% CSP-immune Background Service Worker networking? Build or grab the MV3 extension on GitHub:
 👉 **[github.com/KeevYelz/linkscope](https://github.com/KeevYelz/linkscope#native-mv3-extension)**
 
 ---
+
+### 📋 Changelog — `v2.2.0` (Kinetic Adaptive Morphing Badges)
+- **NEW**: **Kinetic Adaptive Morphing Inline Badges (Normal Mode ↔ Expanded Mode)** — keep dense pages clean with a compact resting badge (e.g., flag-only or country) that smoothly unfolds into full telemetry (Country · City · IP · Cloud/CDN · Ping) with GPU-accelerated CSS Grid `0fr ↔ 1fr` spring animations!
+- **NEW**: Independent **Normal Mode** vs **Expanded Mode** field matrices, **6 configurable morph triggers** (`Hover Badge`, `Hover Link`, `Hold Alt + Hover`, `Click Toggle`, `Always Expanded`, `Off`), **4 transition motions** (`Spring Glide`, `Elastic Snap`, `Cinematic Unfold`, `Instant`), **4 visual aesthetics** (`Aurora Glass Glow`, `Prism Accent Rail`, `Cyber Neon Halo`, `Minimal Hairline`), and **4 one-click presets** inside the Settings Drawer.
+- **POLISH**: Smart city-state deduplication (prevents redundant `Singapore · Singapore` / `Hong Kong · Hong Kong`) and mathematically zero-orphan `·` separator diffing across all field combinations.
 
 ### 📋 Changelog — `v2.1.1` (Offline Inline SVG Vector Flag Engine & Visual Craft Polish)
 - **NEW**: Built a **zero-network, 100% CSP-immune full-color inline `<svg>` Vector Flag Engine** covering **216+ custom flag geometries (251 ISO regions)** plus deterministic ISO fallback badges and a vector Globe fallback — permanently fixing Windows monochrome `SG`/`US`/`TW` emoji fallback without external `flagcdn` requests or `<img>` tags.
