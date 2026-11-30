@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" translate="no" class="notranslate">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>LinkScope Command Deck</title>
   <link rel="stylesheet" href="popup.css" />
 </head>
-<body class="theme-obsidian">
+<body class="theme-obsidian notranslate" translate="no">
   <div id="app" class="popup-shell">
     <!-- Top Brand Header -->
     <header class="brand-header">
@@ -24,6 +24,20 @@
         <select id="quick-lang" class="mini-select" aria-label="Language"></select>
       </div>
     </header>
+
+    <!-- One-Time Dismissible Quick Onboarding Tip -->
+    <section class="onboard-banner" id="popup-onboard" style="display:none;">
+      <div class="onboard-head">
+        <span>✨ <span data-i18n="onboardTitle">Quick Start — 3 LinkScope Superpowers</span></span>
+        <button type="button" id="btn-onboard-close" class="onboard-x" aria-label="Close">✕</button>
+      </div>
+      <ol class="onboard-list">
+        <li data-i18n="onboardTip1">Zero-Reflow Morph Badges: Hover any flag pill to expand IP, City, Cloud &amp; Ping with 0px shift.</li>
+        <li data-i18n="onboardTip2">In-Page Studio: Press Alt+S or click the edge-docked tab on any webpage to customize live.</li>
+        <li data-i18n="onboardTip3">Live War-Room: Open the Side Panel for threat posture, topology map &amp; HTML/CSV/MD exports.</li>
+      </ol>
+      <button type="button" id="btn-onboard-ok" class="onboard-ok" data-i18n="onboardDismiss">Got it</button>
+    </section>
 
     <!-- Live Tab Telemetry KPI Strip -->
     <section class="kpi-strip">
@@ -51,11 +65,12 @@
         <span>🛡️</span>
         <span data-i18n="openWarRoom">Open War-Room Side Panel</span>
       </button>
+      <button type="button" id="btn-open-studio" class="btn-icon" title="In-Page Studio (Alt+S)">⚙️</button>
       <button type="button" id="btn-rescan" class="btn-icon" title="Rescan">🔄</button>
       <button type="button" id="btn-toggle-site" class="btn-icon" title="Exclude Site">🚫</button>
     </section>
 
-    <!-- 4-Tab Navigation (Full Feature Parity with UserScript Studio) -->
+    <!-- 4-Tab Navigation -->
     <nav class="tabs" role="tablist">
       <button type="button" class="tab-btn active" data-tab="morph" data-i18n="tabMorph">Display</button>
       <button type="button" class="tab-btn" data-tab="style" data-i18n="tabStyle">Themes</button>
@@ -63,22 +78,22 @@
       <button type="button" class="tab-btn" data-tab="lang" data-i18n="tabLangData">Lang &amp; Data</button>
     </nav>
 
+    <!-- Shared Interactive Zero-Reflow Live Morph Sandbox (Visible on BOTH Tab 1 Display & Tab 2 Themes!) -->
+    <div class="morph-stage" id="shared-morph-stage">
+      <div class="morph-stage-top">
+        <span class="stage-label" data-i18n="liveMorphPreview">Live Zero-Reflow Morph Preview</span>
+        <button type="button" id="btn-preview-morph" class="stage-toggle" data-i18n="previewToggleBtn">Test Morph</button>
+      </div>
+      <div class="morph-stage-canvas" id="morph-preview-stage">
+        <span class="mock-link">cloudflare.com</span>
+        <span id="morph-preview-host"></span>
+      </div>
+      <div class="stage-hint" id="morph-stage-hint" data-i18n="hoverToTestMorph">Hover pill or click toggle — 0px layout shift</div>
+    </div>
+
     <main class="tab-body">
       <!-- TAB 1: DISPLAY, KINETIC MORPH STUDIO & HOVER CARD -->
       <section class="tab-panel active" id="panel-morph">
-        <!-- Interactive Zero-Reflow Live Morph Sandbox -->
-        <div class="morph-stage">
-          <div class="morph-stage-top">
-            <span class="stage-label" data-i18n="liveMorphPreview">Live Zero-Reflow Morph Preview</span>
-            <button type="button" id="btn-preview-morph" class="stage-toggle" data-i18n="previewToggleBtn">Test Morph</button>
-          </div>
-          <div class="morph-stage-canvas" id="morph-preview-stage">
-            <span class="mock-link">cloudflare.com</span>
-            <span id="morph-preview-host"></span>
-          </div>
-          <div class="stage-hint" id="morph-stage-hint" data-i18n="hoverToTestMorph">Hover pill or click toggle — 0px layout shift</div>
-        </div>
-
         <!-- Quick Presets -->
         <div class="field-group">
           <label class="field-label" data-i18n="morphPresetLabel">Kinetic Morph Preset</label>
@@ -201,7 +216,7 @@
         </div>
       </section>
 
-      <!-- TAB 2: THEMES & VISUALS -->
+      <!-- TAB 2: THEMES & VISUALS (Shared Morph Preview stays visible above!) -->
       <section class="tab-panel" id="panel-style">
         <div class="two-col">
           <div class="field-group">
@@ -237,13 +252,24 @@
           </div>
           <div class="field-group">
             <label class="field-label"><span data-i18n="radiusLabel">Border Radius</span>: <span id="val-radius">6</span>px</label>
-            <input type="range" id="cfg-badgeRadius" min="2" max="14" step="1" value="6" />
+            <input type="range" id="cfg-badgeRadius" min="0" max="14" step="1" value="6" />
           </div>
         </div>
 
-        <div class="field-group">
-          <label class="field-label"><span data-i18n="opacityLabel">Badge Opacity</span>: <span id="val-opacity">95</span>%</label>
-          <input type="range" id="cfg-badgeOpacity" min="40" max="100" step="5" value="95" />
+        <div class="two-col">
+          <div class="field-group">
+            <label class="field-label"><span data-i18n="opacityLabel">Badge Opacity</span>: <span id="val-opacity">95</span>%</label>
+            <input type="range" id="cfg-badgeOpacity" min="40" max="100" step="5" value="95" />
+          </div>
+          <div class="field-group">
+            <label class="field-label" data-i18n="triggerStyleLabel">Floating Studio Trigger</label>
+            <select id="cfg-triggerStyle" class="select-input">
+              <option value="dock" data-i18n="optTrigDock">Edge-Docked Tab (Default)</option>
+              <option value="pill" data-i18n="optTrigPill">Draggable Pill Button</option>
+              <option value="dot" data-i18n="optTrigDot">Minimal Draggable Dot</option>
+              <option value="hidden" data-i18n="optTrigHidden">Hidden (Alt+S / Toolbar)</option>
+            </select>
+          </div>
         </div>
       </section>
 
@@ -276,27 +302,40 @@
         </div>
       </section>
 
-      <!-- TAB 4: LANGUAGE, LOCALE & DATA MANAGEMENT -->
+      <!-- TAB 4: 196+ LANGUAGE, LOCALE & DATA MANAGEMENT -->
       <section class="tab-panel" id="panel-lang">
         <div class="field-group">
-          <label class="field-label" data-i18n="langLabel">Interface Language</label>
-          <select id="cfg-lang" class="select-input"></select>
+          <label class="field-label" data-i18n="langLabel">Interface Language (196+ Languages)</label>
+          <div class="quick-lang-chips" id="popup-quick-langs"></div>
+          <input type="search" id="cfg-lang-search" class="text-input" placeholder="Search 196+ languages or ISO code..." />
+          <select id="cfg-lang" class="select-input lang-listbox" size="5"></select>
         </div>
 
-        <div class="field-group">
-          <label class="field-label" data-i18n="nameFormatLabel">Country Name Format</label>
-          <select id="cfg-nameFormat" class="select-input">
-            <option value="local" data-i18n="optFmtLocal">Localized Native Name</option>
-            <option value="bilingual" data-i18n="optFmtBilingual">Localized + English</option>
-            <option value="en" data-i18n="optFmtEn">English Only</option>
-            <option value="code" data-i18n="optFmtCode">ISO Code (US / TW / JP)</option>
-          </select>
+        <div class="two-col">
+          <div class="field-group">
+            <label class="field-label" data-i18n="customLangLabel">Custom ISO / BCP-47 Tag</label>
+            <input type="text" id="cfg-customLangInput" class="text-input" placeholder="e.g. zh-HK, ar-EG, is" />
+          </div>
+          <div class="field-group">
+            <label class="field-label" data-i18n="nameFormatLabel">Country Name Format</label>
+            <select id="cfg-nameFormat" class="select-input">
+              <option value="local" data-i18n="optFmtLocal">Localized Native Name</option>
+              <option value="bilingual" data-i18n="optFmtBilingual">Localized + English</option>
+              <option value="en" data-i18n="optFmtEn">English Only</option>
+              <option value="code" data-i18n="optFmtCode">ISO Code (US / TW / JP)</option>
+            </select>
+          </div>
         </div>
 
         <div class="locale-preview-card">
           <div class="field-label" id="locale-preview-label" data-i18n="localePreviewLabel">Country Name Preview</div>
           <div class="locale-preview-row" id="locale-preview-row"></div>
         </div>
+
+        <details class="relay-details">
+          <summary data-i18n="i18nRelayLabel">Optional Custom Translation Relay (HTTPS)</summary>
+          <input type="url" id="cfg-i18nRelayUrl" class="text-input" style="margin-top:5px;" placeholder="https://your-relay.workers.dev/translate" />
+        </details>
 
         <div class="section-divider" data-i18n="dataMgmtLabel">Cache &amp; Configuration</div>
         <div class="stats-pair">
@@ -316,7 +355,16 @@
           <button type="button" id="btn-import-cfg" class="action-btn">📥 <span data-i18n="btnImportCfg">Import JSON</span></button>
           <button type="button" id="btn-reset-cfg" class="action-btn action-danger">🔄 <span data-i18n="btnResetCfg">Reset Defaults</span></button>
         </div>
-        <input type="file" id="import-file-input" accept="application/json,.json" style="display:none;" />
+
+        <!-- Reliable Focus-Safe JSON Paste Import Modal (Never closes popup!) -->
+        <div id="import-modal" class="import-modal" style="display:none;">
+          <div class="import-modal-head" data-i18n="importModalTitle">Paste LinkScope JSON Configuration</div>
+          <textarea id="import-json-textarea" class="textarea-input" rows="4" placeholder="Paste exported JSON configuration here..."></textarea>
+          <div class="import-modal-actions">
+            <button type="button" id="btn-import-apply" class="action-btn import-apply-btn" data-i18n="importApplyBtn">Apply JSON</button>
+            <button type="button" id="btn-import-cancel" class="action-btn" data-i18n="importCancelBtn">Cancel</button>
+          </div>
+        </div>
       </section>
     </main>
   </div>

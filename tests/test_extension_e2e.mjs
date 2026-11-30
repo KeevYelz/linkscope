@@ -111,14 +111,17 @@ function startFixtureServer() {
   <p><a id="ext-redir" href="https://www.google.com/url?q=https%3A%2F%2F1.1.1.1%2Fdocs%3Futm_source%3De2e%26fbclid%3Dabc">Google Redirect With Trackers</a></p>
   <p><a id="ext-oauth" href="https://github.com/login/oauth/authorize?client_id=xyz&redirect_url=https%3A%2F%2Fapp.example.com%2Fcb">Protected OAuth Flow</a></p>
   <p><a id="ext-http" href="http://140.82.121.4/insecure">Plaintext HTTP GitHub IP</a></p>
+  <p><input id="ext-text-input" type="text" placeholder="Type here (Alt+S must be ignored)" /></p>
   <div id="ext-narrow-box" style="width:195px; border:1px dashed #64748b; padding:6px; line-height:1.9;">
     Edge wrap test <a id="ext-narrow" href="https://1.1.1.1/narrow-boundary">Wrap Link</a>
   </div>
 </body>
 </html>`;
+    const short302Requests = [];
     return new Promise((resolve) => {
         const srv = http.createServer((req, res) => {
             if (req.url === '/short-302') {
+                short302Requests.push({ method: req.method, range: req.headers['range'] || '' });
                 res.writeHead(302, { 'Location': 'http://127.0.0.1:' + srv.address().port + '/landed?utm_source=short302&fbclid=xyz' });
                 res.end();
                 return;
@@ -133,7 +136,7 @@ function startFixtureServer() {
         });
         srv.listen(0, '127.0.0.1', () => {
             const addr = srv.address();
-            resolve({ server: srv, url: `http://127.0.0.1:${addr.port}/` });
+            resolve({ server: srv, url: `http://127.0.0.1:${addr.port}/`, short302Requests });
         });
     });
 }
@@ -142,32 +145,48 @@ function verifyZipUsesPosixPaths(zipPath) {
     const buf = fs.readFileSync(zipPath);
     let pos = 0;
     let entryCount = 0;
+    const names = [];
     while (pos + 30 <= buf.length && buf.readUInt32LE(pos) === 0x04034b50) {
         const compSize = buf.readUInt32LE(pos + 18);
         const nameLen = buf.readUInt16LE(pos + 26);
         const extraLen = buf.readUInt16LE(pos + 28);
         const name = buf.subarray(pos + 30, pos + 30 + nameLen).toString('utf8');
         assert(!name.includes('\\'), `ZIP ${path.basename(zipPath)} contains illegal Windows backslash path: ${name}`);
+        names.push(name);
         entryCount++;
         pos += 30 + nameLen + extraLen + compSize;
     }
     assert(entryCount >= 20, `Expected >=20 entries in ${path.basename(zipPath)}, got ${entryCount}`);
+    assert(names.includes('assets/geoip.lsgp.gz'), `ZIP ${path.basename(zipPath)} missing assets/geoip.lsgp.gz`);
+    assert(names.includes('assets/i18n/packs.json.gz'), `ZIP ${path.basename(zipPath)} missing assets/i18n/packs.json.gz`);
     return entryCount;
 }
 
 async function main() {
     assert(chromePath, 'Chrome executable not found');
     assert(fs.existsSync(path.join(EXT_PATH, 'manifest.json')), 'dist/chrome missing — run `npm run build:extension` first');
-    // Verify Firefox AMO manifest requirements (strict_min_version >= 140.0 + data_collection_permissions + default_locale)
+    // Verify v2.3.0 manifest, Firefox AMO data_collection_permissions, commands, content.bundle.js budget, & SW sync gesture ordering
+    const chManifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'dist', 'chrome', 'manifest.json'), 'utf8'));
     const ffManifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'dist', 'firefox', 'manifest.json'), 'utf8'));
+    assert.strictEqual(chManifest.version, '2.3.0', `Expected Chrome manifest version 2.3.0, got ${chManifest.version}`);
+    assert.strictEqual(ffManifest.version, '2.3.0', `Expected Firefox manifest version 2.3.0, got ${ffManifest.version}`);
+    assert(chManifest.commands && chManifest.commands['toggle-studio'], 'Manifest must register toggle-studio command');
     assert(parseFloat(ffManifest?.browser_specific_settings?.gecko?.strict_min_version || '0') >= 140.0, `Firefox strict_min_version must be >= 140.0, got ${ffManifest?.browser_specific_settings?.gecko?.strict_min_version}`);
-    assert.deepStrictEqual(ffManifest?.browser_specific_settings?.gecko?.data_collection_permissions?.required, ['none'], 'Firefox AMO data_collection_permissions must declare ["none"]');
+    assert.deepStrictEqual(ffManifest?.browser_specific_settings?.gecko?.data_collection_permissions?.required, ['browsingActivity'], 'Firefox AMO data_collection_permissions must declare ["browsingActivity"]');
     assert.strictEqual(ffManifest.default_locale, 'en', 'Extension manifest must set default_locale');
+    const contentBundleBytes = fs.statSync(path.join(ROOT, 'dist', 'chrome', 'src', 'content.bundle.js')).size;
+    assert(contentBundleBytes < 312_000, `content.bundle.js (${(contentBundleBytes / 1024).toFixed(1)} KB) must remain smaller than v2.2.1 (311.6 KB)`);
+    // Security isolation static proof: content.bundle.js MUST have ZERO inbound webpage window.postMessage / CustomEvent listeners
+    const contentBundleSrc = fs.readFileSync(path.join(ROOT, 'dist', 'chrome', 'src', 'content.bundle.js'), 'utf8');
+    assert(!/window\.addEventListener\s*\(\s*['"](?:message|linkscope:)/i.test(contentBundleSrc), 'SECURITY: content.bundle.js must NEVER listen to webpage-spoofable window message/linkscope:* events');
+    // Bug #1 static proof: openWarRoomPanelSync() invoked synchronously before await in LS_OPEN_WAR_ROOM and ls-inspect-warroom
+    const bgSrc = fs.readFileSync(path.join(ROOT, 'dist', 'chrome', 'src', 'background.js'), 'utf8');
+    assert(bgSrc.includes("if (msg.type === 'LS_OPEN_WAR_ROOM') {\n            const tabId = msg.tabId || sender.tab?.id;\n            const winId = msg.windowId || sender.tab?.windowId;\n            const openPromise = openWarRoomPanelSync(tabId, winId, Boolean(msg.forceTabFallback));") || /if\s*\(msg\.type\s*===\s*'LS_OPEN_WAR_ROOM'\)\s*\{[\s\S]{0,220}openWarRoomPanelSync\(/.test(bgSrc), 'Bug #1: LS_OPEN_WAR_ROOM must call openWarRoomPanelSync() synchronously before any await');
     const chromeZipEntries = verifyZipUsesPosixPaths(path.join(ROOT, 'dist', 'linkscope-chrome-mv3.zip'));
     const ffZipEntries = verifyZipUsesPosixPaths(path.join(ROOT, 'dist', 'linkscope-firefox-mv3.zip'));
-    console.log(`✓ Verified Firefox AMO manifest (>=140.0) & POSIX-slash ZIP integrity: Chrome (${chromeZipEntries} entries), Firefox (${ffZipEntries} entries)`);
+    console.log(`✓ Verified v2.3.0 Manifest/AMO/Security/Bundle (${(contentBundleBytes / 1024).toFixed(1)} KB) & POSIX ZIPs: Chrome (${chromeZipEntries}), Firefox (${ffZipEntries})`);
 
-    const { server, url: fixtureUrl } = await startFixtureServer();
+    const { server, url: fixtureUrl, short302Requests } = await startFixtureServer();
     const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ls-mv3-e2e-'));
     const debugPort = 19222 + Math.floor(Math.random() * 1000);
 
@@ -250,10 +269,25 @@ async function main() {
                     const narrowBadge = narrowHost?.shadowRoot?.querySelector('.ls-badge');
                     const narrowRect = narrowBadge ? narrowBadge.getBoundingClientRect() : { x: 0, y: 0, width: 0, height: 0 };
 
+                    const overlayShadow = document.getElementById('linkscope-ext-overlay')?.shadowRoot;
+                    const triggerEl = overlayShadow?.getElementById('ls-trigger');
+                    const cardEl = overlayShadow?.getElementById('ls-card');
+                    const drawerEl = overlayShadow?.getElementById('ls-drawer');
+
                     return {
                         ready: true,
                         badgeCount: hosts.length,
                         sentinelActive: document.documentElement.dataset.linkscopeExt === 'active',
+                        sentinelCaps: document.documentElement.dataset.linkscopeExtCaps || '',
+                        triggerDockDefault: Boolean(triggerEl && triggerEl.classList.contains('style-dock')),
+                        noTranslateShield: Boolean(
+                            cfHost?.getAttribute('translate') === 'no' &&
+                            cfHost?.classList?.contains('notranslate') &&
+                            badgeEl?.getAttribute('translate') === 'no' &&
+                            badgeEl?.classList?.contains('notranslate') &&
+                            cardEl?.getAttribute('translate') === 'no' &&
+                            drawerEl?.getAttribute('translate') === 'no'
+                        ),
                         cfText: badgeEl ? badgeEl.textContent : '',
                         twFlagAria: twHost?.shadowRoot?.querySelector('svg.ls-flag-svg')?.getAttribute('aria-label') || '',
                         cfGeoSource: badgeEl?.dataset?.geoSource || '',
@@ -262,7 +296,7 @@ async function main() {
                         narrowRect: { x: narrowRect.x, y: narrowRect.y, width: narrowRect.width, height: narrowRect.height },
                         redirHref: document.getElementById('ext-redir').href,
                         oauthHref: document.getElementById('ext-oauth').href,
-                        overlayExists: Boolean(document.getElementById('linkscope-ext-overlay')?.shadowRoot)
+                        overlayExists: Boolean(overlayShadow)
                     };
                 })()`
             }, pageSid);
@@ -275,6 +309,11 @@ async function main() {
         assert(pageAudit && pageAudit.ready, `MV3 content script badges did not mount within timeout: ${JSON.stringify(pageAudit)}`);
         assert(pageAudit.badgeCount >= 6, `Expected >=6 Shadow DOM badges, got ${pageAudit.badgeCount}`);
         assert.strictEqual(pageAudit.sentinelActive, true, 'Cross-world DOM sentinel data-linkscope-ext="active" must be set');
+        for (const cap of ['badges', 'card', 'drawer', 'i18n-196', 'jit-sanitize', 'warroom', 'offline-geoip']) {
+            assert(pageAudit.sentinelCaps.includes(cap), `Missing capability "${cap}" in data-linkscope-ext-caps: ${pageAudit.sentinelCaps}`);
+        }
+        assert.strictEqual(pageAudit.triggerDockDefault, true, 'Floating In-Page Studio trigger must default to dock style');
+        assert.strictEqual(pageAudit.noTranslateShield, true, 'All Extension UI elements must carry Translator-Exclusion Shield (translate="no" + notranslate)');
         assert.strictEqual(pageAudit.flagImmuneToHostCss, true, `Shadow DOM SVG flag must render at exact 16x11 under hostile host CSS, got ${JSON.stringify(pageAudit.flagRect)}`);
         assert.strictEqual(pageAudit.twFlagAria, 'TW', `168.95.1.1 must resolve offline to Taiwan (TW), got ${pageAudit.twFlagAria}`);
         assert(pageAudit.cfGeoSource.startsWith('offline'), `Expected offline GeoIP source for 1.1.1.1, got ${pageAudit.cfGeoSource}`);
@@ -282,9 +321,154 @@ async function main() {
         assert(pageAudit.oauthHref.includes('/login/oauth/authorize'), 'OAuth URL must remain 100% untouched');
         assert.strictEqual(pageAudit.overlayExists, true, 'Shadow DOM Hover Card overlay must exist');
 
+        // 1a-0. Hover Card Full Parity Audit (Direct Open, 3rd Contextual Utility button, HTTP encryptTip, color-coded latency, 0 overflow)
+        const cardAudit = (await browserCdp.send('Runtime.evaluate', {
+            returnByValue: true,
+            awaitPromise: true,
+            expression: `(async () => {
+                const httpLink = document.getElementById('ext-http');
+                const httpBadge = httpLink.nextElementSibling?.shadowRoot?.querySelector('.ls-badge');
+                httpBadge.click();
+                const sr = document.getElementById('linkscope-ext-overlay')?.shadowRoot;
+                const card = sr?.getElementById('ls-card');
+                const t0 = Date.now();
+                while (Date.now() - t0 < 4000) {
+                    if (card && card.querySelector('#ls-open-warroom')) break;
+                    await new Promise(r => setTimeout(r, 80));
+                }
+                const directBtn = card?.querySelector('.ls-btn-direct');
+                const primaryBtns = card ? Array.from(card.querySelectorAll('.ls-actions-primary .ls-btn')) : [];
+                const allBtns = card ? Array.from(card.querySelectorAll('.ls-btn')) : [];
+                const noOverflow = allBtns.length >= 10 && allBtns.every(b => b.scrollWidth <= b.clientWidth + 1.5);
+                const sslPill = card?.querySelector('.ls-ssl-pill');
+                const pingPill = card?.querySelector('.ls-ping-pill');
+                card?.querySelector('#ls-card-close')?.click();
+                return {
+                    hasWarRoomBtn: Boolean(card?.querySelector('#ls-open-warroom')),
+                    hasDirectOpenBtn: Boolean(directBtn && directBtn.getAttribute('href')?.includes('140.82.121.4')),
+                    primaryBtnCount: primaryBtns.length,
+                    thirdBtnHref: primaryBtns[2]?.getAttribute('href') || '',
+                    httpHasTitle: Boolean(sslPill && sslPill.getAttribute('title')),
+                    hasPingPill: Boolean(pingPill && pingPill.textContent.includes('ms')),
+                    totalBtnCount: allBtns.length,
+                    noOverflow
+                };
+            })()`
+        }, pageSid)).result?.value;
+        console.log('MV3 Hover Card Full Parity Audit:', JSON.stringify(cardAudit));
+        assert.strictEqual(cardAudit.hasWarRoomBtn, true, 'Hover Card must render War-Room button');
+        assert.strictEqual(cardAudit.hasDirectOpenBtn, true, 'Hover Card must render Direct Open button');
+        assert.strictEqual(cardAudit.primaryBtnCount, 3, 'Hover Card primary row must have 3 buttons (Whois + BGP/IP + Contextual Utility)');
+        assert(cardAudit.thirdBtnHref.includes('ssllabs.com'), `HTTP link 3rd contextual button must link to SSL Labs, got ${cardAudit.thirdBtnHref}`);
+        assert.strictEqual(cardAudit.httpHasTitle, true, 'HTTP warning pill in Hover Card must have encryptTip title');
+        assert.strictEqual(cardAudit.hasPingPill, true, 'Hover Card must render color-coded latency pill');
+        assert.strictEqual(cardAudit.noOverflow, true, 'All Hover Card buttons must have zero horizontal overflow');
+
+        // 1a-0b. In-Page Shadow DOM 4-Tab Studio Drawer E2E (Trigger, Onboarding Tip, Editable Alt+S Guard, Staged Draft Revert, Tab 1+2 Morph Previews, 196+ Lang Search & RTL)
+        const studioAudit = (await browserCdp.send('Runtime.evaluate', {
+            returnByValue: true,
+            awaitPromise: true,
+            expression: `(async () => {
+                const sr = document.getElementById('linkscope-ext-overlay')?.shadowRoot;
+                const trigger = sr.getElementById('ls-trigger');
+                const drawer = sr.getElementById('ls-drawer');
+                const overlayStyle = sr.querySelector('style');
+
+                // Alt+S inside <input> MUST NOT open drawer!
+                const inp = document.getElementById('ext-text-input');
+                inp.focus();
+                inp.dispatchEvent(new KeyboardEvent('keydown', { key: 's', altKey: true, bubbles: true, cancelable: true }));
+                await new Promise(r => setTimeout(r, 80));
+                const openedFromInput = drawer.style.display === 'flex';
+
+                // Click docked trigger -> opens drawer & displays one-time Onboarding Tip
+                trigger.click();
+                await new Promise(r => setTimeout(r, 150));
+                const openedFromTrigger = drawer.style.display === 'flex';
+                const onboardVisibleBefore = Boolean(drawer.querySelector('#ls-onboard-banner'));
+                drawer.querySelector('#ls-onboard-ok')?.click();
+                await new Promise(r => setTimeout(r, 100));
+                const onboardVisibleAfter = Boolean(drawer.querySelector('#ls-onboard-banner'));
+
+                // Both Tab 1 and Tab 2 must contain live Morph Preview stages
+                const stageBadgeCount = drawer.querySelectorAll('[data-stage-badge]').length;
+
+                // Staged draftConfig live preview + Escape clean revert
+                drawer.querySelector('.ls-tab-btn[data-tab="appearance"]')?.click();
+                const accentInp = drawer.querySelector('#cfg-accent-custom');
+                accentInp.value = '#ec4899';
+                accentInp.dispatchEvent(new Event('input', { bubbles: true }));
+                await new Promise(r => setTimeout(r, 80));
+                const previewApplied = overlayStyle.textContent.includes('#ec4899');
+                document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+                await new Promise(r => setTimeout(r, 100));
+                const closedByEsc = drawer.style.display === 'none';
+                const revertedAfterEsc = !overlayStyle.textContent.includes('#ec4899');
+
+                // Re-open with Alt+S on body, check Tab 4 196+ Language Search & Arabic RTL
+                document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 's', altKey: true, bubbles: true }));
+                await new Promise(r => setTimeout(r, 140));
+                const reopenedByAltS = drawer.style.display === 'flex';
+                drawer.querySelector('.ls-tab-btn[data-tab="lang"]')?.click();
+                const totalLangOpts = drawer.querySelectorAll('#cfg-lang option').length;
+                const searchInp = drawer.querySelector('#cfg-lang-search');
+                searchInp.value = 'arabic';
+                searchInp.dispatchEvent(new Event('input', { bubbles: true }));
+                const arabicMatchCount = drawer.querySelectorAll('#cfg-lang option').length;
+                const langSel = drawer.querySelector('#cfg-lang');
+                langSel.value = 'ar';
+                langSel.dispatchEvent(new Event('change', { bubbles: true }));
+                const previewHasRtlTag = (drawer.querySelector('#ls-lang-preview')?.textContent || '').includes('RTL');
+                drawer.querySelector('#ls-save-btn')?.click();
+                await new Promise(r => setTimeout(r, 320));
+                const drawerDirAfterArabic = drawer.getAttribute('dir');
+                // Close & switch back to auto
+                drawer.querySelector('#ls-close-drawer')?.click();
+                return {
+                    openedFromInput,
+                    openedFromTrigger,
+                    onboardVisibleBefore,
+                    onboardVisibleAfter,
+                    stageBadgeCount,
+                    previewApplied,
+                    closedByEsc,
+                    revertedAfterEsc,
+                    reopenedByAltS,
+                    totalLangOpts,
+                    arabicMatchCount,
+                    previewHasRtlTag,
+                    drawerDirAfterArabic
+                };
+            })()`
+        }, pageSid)).result?.value;
+        console.log('MV3 In-Page Shadow DOM 4-Tab Studio Audit:', JSON.stringify(studioAudit));
+        assert.strictEqual(studioAudit.openedFromInput, false, 'Alt+S inside <input> must NOT open Studio Drawer');
+        assert.strictEqual(studioAudit.openedFromTrigger, true, 'Clicking docked trigger must open Studio Drawer');
+        assert.strictEqual(studioAudit.onboardVisibleBefore, true, 'One-time Onboarding Tip must display on first open');
+        assert.strictEqual(studioAudit.onboardVisibleAfter, false, 'Clicking Got it must dismiss Onboarding Tip');
+        assert.strictEqual(studioAudit.stageBadgeCount, 2, 'Live Morph Preview must exist on BOTH Tab 1 and Tab 2');
+        assert.strictEqual(studioAudit.previewApplied, true, 'Staged draftConfig must live-preview accent color');
+        assert.strictEqual(studioAudit.closedByEsc, true, 'Escape must close Studio Drawer');
+        assert.strictEqual(studioAudit.revertedAfterEsc, true, 'Closing Studio without Save must cleanly revert live preview');
+        assert.strictEqual(studioAudit.reopenedByAltS, true, 'Alt+S outside editable inputs must open Studio Drawer');
+        assert(studioAudit.totalLangOpts >= 197, `Expected >=197 languages in Studio Drawer, got ${studioAudit.totalLangOpts}`);
+        assert(studioAudit.arabicMatchCount >= 1 && studioAudit.arabicMatchCount <= 10, `Searching "arabic" must filter list cleanly, got ${studioAudit.arabicMatchCount}`);
+        assert.strictEqual(studioAudit.previewHasRtlTag, true, 'Selecting Arabic must flag RTL in preview');
+        assert.strictEqual(studioAudit.drawerDirAfterArabic, 'rtl', 'Saving Arabic must switch In-Page Studio Drawer to dir="rtl"');
+
         // 1a. REAL CDP Pointer Hover Test on Narrow Line-Wrap Boundary — Zero Reflow (0px) + Zero Oscillation over 500ms!
-        const cx = Math.round(pageAudit.narrowRect.x + pageAudit.narrowRect.width / 2);
-        const cy = Math.round(pageAudit.narrowRect.y + pageAudit.narrowRect.height / 2);
+        // Re-measure narrowRect AFTER Studio language change (so orig reflects current rendered badge width)
+        const freshNarrowRect = (await browserCdp.send('Runtime.evaluate', {
+            returnByValue: true,
+            expression: `(() => {
+                const a = document.getElementById('ext-narrow');
+                a.scrollIntoView({ block: 'center' });
+                const r = a.nextElementSibling?.shadowRoot?.querySelector('.ls-badge')?.getBoundingClientRect();
+                return r ? { x: r.x, y: r.y, width: r.width, height: r.height } : null;
+            })()`
+        }, pageSid)).result?.value;
+        const cx = Math.round(freshNarrowRect.x + freshNarrowRect.width / 2);
+        const cy = Math.round(freshNarrowRect.y + freshNarrowRect.height / 2);
         await browserCdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: cx, y: cy }, pageSid);
         const morphAuditRes = await browserCdp.send('Runtime.evaluate', {
             returnByValue: true,
@@ -293,7 +477,7 @@ async function main() {
                 const narrowLink = document.getElementById('ext-narrow');
                 const narrowBadge = narrowLink.nextElementSibling?.shadowRoot?.querySelector('.ls-badge');
                 const overlayPill = document.getElementById('linkscope-ext-overlay')?.shadowRoot?.getElementById('ls-morph-overlay-pill');
-                const orig = ${JSON.stringify(pageAudit.narrowRect)};
+                const orig = ${JSON.stringify(freshNarrowRect)};
                 let maxRestingDelta = 0;
                 let oscillations = 0;
                 let lastVis = false;
@@ -320,11 +504,13 @@ async function main() {
         await browserCdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 }, pageSid);
         await new Promise(r => setTimeout(r, 220));
 
-        // 1a-ii. Extension + UserScript Co-Run Auto-Yield E2E Test (executed via CDP Runtime.evaluate, just like Tampermonkey sandbox under strict CSP)
+        // 1a-ii. Extension + UserScript Capability-Negotiated Mutual-DLC Co-Run & Webpage Spoofing Security Isolation E2E
         const userscriptSrc = fs.readFileSync(path.join(ROOT, 'apps', 'userscript', 'src', 'linkscope.user.js'), 'utf8');
         await browserCdp.send('Runtime.evaluate', {
             expression: `(() => {
                 window.__LS_PRE_EXT_COUNT__ = document.querySelectorAll('.ls-ext-badge-host').length;
+                window.__LS_DLC_HOOK_CALLED__ = null;
+                window.__LINKSCOPE_USER_DLC_HOOKS__ = [(ctx) => { window.__LS_DLC_HOOK_CALLED__ = ctx; }];
                 window.GM_getValue = (k, d) => d;
                 window.GM_setValue = () => {};
                 window.GM_setClipboard = () => {};
@@ -332,7 +518,7 @@ async function main() {
                 window.GM_xmlhttpRequest = () => ({ abort: () => {} });
             })()`
         }, pageSid);
-        // Boot UserScript while MV3 Extension sentinel is active -> MUST yield immediately!
+        // Boot UserScript while MV3 Extension sentinel + capabilities are active -> MUST yield immediately & fire DLC hook!
         await browserCdp.send('Runtime.evaluate', { expression: userscriptSrc }, pageSid);
         await new Promise(r => setTimeout(r, 120));
         const guardCheck = (await browserCdp.send('Runtime.evaluate', {
@@ -340,13 +526,20 @@ async function main() {
             expression: `({
                 preExtCount: window.__LS_PRE_EXT_COUNT__,
                 usHostAfterGuard: Boolean(document.getElementById('linkscope-host')),
-                usLightBadgesAfterGuard: document.querySelectorAll('.ls-badge').length
+                usLightBadgesAfterGuard: document.querySelectorAll('.ls-badge').length,
+                dlcHookMode: window.__LS_DLC_HOOK_CALLED__?.mode || '',
+                dlcHookHasI18n196: Boolean(window.__LS_DLC_HOOK_CALLED__?.extCaps?.includes('i18n-196'))
             })`
         }, pageSid)).result?.value;
 
-        // Reverse-order teardown test: temporarily clear sentinel, boot UserScript, then dispatch linkscope:ext-ready
+        // Reverse-order teardown test: temporarily clear sentinel & caps, boot UserScript, then dispatch linkscope:ext-ready
         await browserCdp.send('Runtime.evaluate', {
-            expression: `(() => { window.__LS_PREV_SENT__ = document.documentElement.dataset.linkscopeExt; delete document.documentElement.dataset.linkscopeExt; })()`
+            expression: `(() => {
+                window.__LS_PREV_SENT__ = document.documentElement.dataset.linkscopeExt;
+                window.__LS_PREV_CAPS__ = document.documentElement.dataset.linkscopeExtCaps;
+                delete document.documentElement.dataset.linkscopeExt;
+                delete document.documentElement.dataset.linkscopeExtCaps;
+            })()`
         }, pageSid);
         await browserCdp.send('Runtime.evaluate', { expression: userscriptSrc }, pageSid);
         await new Promise(r => setTimeout(r, 80));
@@ -356,8 +549,13 @@ async function main() {
             expression: `(async () => {
                 const usHostBootedWhenSolo = Boolean(document.getElementById('linkscope-host'));
                 document.documentElement.dataset.linkscopeExt = window.__LS_PREV_SENT__ || 'active';
-                window.dispatchEvent(new CustomEvent('linkscope:ext-ready', { detail: { version: '2.2.1' } }));
+                document.documentElement.dataset.linkscopeExtCaps = window.__LS_PREV_CAPS__ || 'badges,card,drawer,jit-sanitize';
+                window.dispatchEvent(new CustomEvent('linkscope:ext-ready', { detail: { version: '2.3.0', caps: ['badges', 'card', 'drawer', 'jit-sanitize'] } }));
                 await new Promise(r => setTimeout(r, 80));
+                // Security Isolation Proof: spoofed webpage postMessage & CustomEvent MUST NOT mutate Extension config
+                window.postMessage({ type: 'LS_SET_CONFIG', config: { lang: 'ru', accentColor: '#ff0000' } }, '*');
+                window.dispatchEvent(new CustomEvent('linkscope:set-config', { detail: { lang: 'ru' } }));
+                await new Promise(r => setTimeout(r, 60));
                 return {
                     usHostBootedWhenSolo,
                     usHostAfterTeardown: Boolean(document.getElementById('linkscope-host')),
@@ -366,13 +564,15 @@ async function main() {
             })()`
         }, pageSid)).result?.value;
         const coRun = { ...guardCheck, ...reverseCheck };
-        console.log('Extension + UserScript Co-Run Auto-Yield Audit:', JSON.stringify(coRun));
-        assert.strictEqual(coRun.usHostAfterGuard, false, 'UserScript must yield immediately when data-linkscope-ext="active" is present');
+        console.log('Extension + UserScript Mutual-DLC Co-Run Audit:', JSON.stringify(coRun));
+        assert.strictEqual(coRun.usHostAfterGuard, false, 'UserScript must yield immediately when Extension caps are present');
         assert.strictEqual(coRun.usLightBadgesAfterGuard, 0, 'UserScript must mount zero duplicate light-DOM badges');
+        assert.strictEqual(coRun.dlcHookMode, 'dlc-standby', 'UserScript must invoke __LINKSCOPE_USER_DLC_HOOKS__ with dlc-standby');
+        assert.strictEqual(coRun.dlcHookHasI18n196, true, 'DLC hook must receive advertised i18n-196 capability');
         assert.strictEqual(coRun.usHostBootedWhenSolo, true, 'UserScript must boot cleanly when Extension is absent');
         assert.strictEqual(coRun.usHostAfterTeardown, false, 'UserScript must cleanly tear down #linkscope-host upon linkscope:ext-ready');
         assert.strictEqual(coRun.postExtCount, coRun.preExtCount, 'Extension badges must remain intact after UserScript teardown');
-        console.log('✓ Extension + UserScript Co-Run Auto-Yield verified (both boot orders, zero duplicate badges)');
+        console.log('✓ Extension + UserScript Mutual-DLC Co-Run verified (both boot orders, hooks fired, zero duplicate badges)');
 
         // 1b. Test SPA href reuse mutation & config toggle link restoration inside real MV3 content script
         const spaEval = await browserCdp.send('Runtime.evaluate', {
@@ -397,51 +597,85 @@ async function main() {
         assert.strictEqual(spaEval.result?.value?.nextFlag, 'TW', 'SPA href reuse mutation must replace stale US badge with TW badge');
         console.log('✓ MV3 Content Script SPA href-reuse mutation verified (US -> TW)');
 
-        // 2. Open REAL Popup page (`chrome-extension://<id>/src/popup.html`) and audit runtime + offline DB + Morph Studio + 302 Shortener Probe
+        // 2. Open REAL Popup page (`chrome-extension://<id>/src/popup.html`) and audit RTL + 196+ langs + Tab 2 live morph stage + Range/cache shortener probe
         const { targetId: popupTid } = await browserCdp.send('Target.createTarget', { url: `chrome-extension://${extId}/src/popup.html` });
         const { sessionId: popupSid } = await browserCdp.send('Target.attachToTarget', { targetId: popupTid, flatten: true });
         await browserCdp.send('Runtime.enable', {}, popupSid);
-        await new Promise(r => setTimeout(r, 800));
+        await new Promise(r => setTimeout(r, 850));
         const popupEval = await browserCdp.send('Runtime.evaluate', {
             returnByValue: true,
             awaitPromise: true,
             expression: `(async () => {
+                const curCfgBefore = await new Promise(res => chrome.runtime.sendMessage({ type: 'LS_GET_CONFIG' }, res));
+                // Check RTL inherited from Studio Arabic save AND webpage spoof did NOT flip lang to 'ru'
+                const popupDirArabic = document.documentElement.dir;
+                // Restore lang='auto' so subsequent checks run in EN/auto cleanly
+                await new Promise(res => chrome.runtime.sendMessage({ type: 'LS_SET_CONFIG', config: { ...curCfgBefore.config, lang: 'auto' } }, res));
+                await new Promise(r => setTimeout(r, 180));
+
                 const swCheck = await new Promise(res => chrome.runtime.sendMessage({ type: 'LS_LOOKUP_OFFLINE_IP', ip: '1.1.1.1' }, res));
-                const shortProbe = await new Promise(res => chrome.runtime.sendMessage({
+                const shortProbe1 = await new Promise(res => chrome.runtime.sendMessage({
                     type: 'LS_PROBE_SHORTENER',
                     url: ${JSON.stringify(fixtureUrl + 'short-302')},
                     forceNetworkProbe: true
                 }, res));
+                // 2nd identical probe MUST hit background redirectCache (zero 2nd HTTP request!)
+                const shortProbe2 = await new Promise(res => chrome.runtime.sendMessage({
+                    type: 'LS_PROBE_SHORTENER',
+                    url: ${JSON.stringify(fixtureUrl + 'short-302')},
+                    forceNetworkProbe: true
+                }, res));
+
+                // Verify shared morph preview stays visible on Tab 2 (Themes)
+                document.querySelector('.tab-btn[data-tab="style"]')?.click();
+                const stageVisibleOnTab2 = document.getElementById('shared-morph-stage')?.style?.display !== 'none';
+                document.querySelector('.tab-btn[data-tab="morph"]')?.click();
+
                 const previewBadge = document.getElementById('morph-preview-host')?.shadowRoot?.querySelector('.ls-badge');
                 const w1 = previewBadge ? previewBadge.getBoundingClientRect().width : 0;
                 document.getElementById('btn-preview-morph')?.click();
                 await new Promise(r => setTimeout(r, 320));
                 const w2 = previewBadge ? previewBadge.getBoundingClientRect().width : 0;
+
+                // Verify onboarding dismissal persisted in chrome.storage.local (NOT sync)
+                const localStore = await chrome.storage.local.get('linkscope_ext_onboarding_dismissed_v1');
+                const syncStore = await chrome.storage.sync.get('linkscope_ext_onboarding_dismissed_v1');
+
                 return {
                     title: document.title,
+                    spoofBlockedLang: curCfgBefore?.config?.lang,
+                    popupDirArabic,
+                    stageVisibleOnTab2,
                     dbPill: document.getElementById('db-pill')?.textContent || '',
                     swOfflineHit: swCheck?.hit || null,
                     swLookupMs: swCheck?.ms ?? -1,
-                    shortProbeFinal: shortProbe?.resolved?.cleanUrl || '',
-                    shortProbeStripped: shortProbe?.resolved?.strippedCount ?? 0,
+                    shortProbeFinal: shortProbe1?.resolved?.cleanUrl || '',
+                    shortProbeStripped: shortProbe1?.resolved?.strippedCount ?? 0,
+                    shortProbe2Same: shortProbe2?.resolved?.cleanUrl === shortProbe1?.resolved?.cleanUrl,
                     previewExpanded: w2 > w1 + 30,
                     previewWidths: { w1: Math.round(w1), w2: Math.round(w2) },
                     hasWarRoomBtn: Boolean(document.getElementById('btn-open-warroom')),
+                    hasStudioBtn: Boolean(document.getElementById('btn-open-studio')),
                     tabCount: document.querySelectorAll('.tab-btn').length,
                     langOptionCount: document.querySelectorAll('#cfg-lang option').length,
+                    onboardInLocalOnly: Boolean(localStore?.linkscope_ext_onboarding_dismissed_v1) && !syncStore?.linkscope_ext_onboarding_dismissed_v1,
                     hasFullParityControls: Boolean(
                         document.getElementById('cfg-badgePosition') &&
                         document.getElementById('cfg-cardDensity') &&
                         document.getElementById('cfg-hoverDelay') &&
                         document.getElementById('cfg-badgeOpacity') &&
+                        document.getElementById('cfg-triggerStyle') &&
                         document.getElementById('cfg-blacklist') &&
                         document.getElementById('cfg-nameFormat') &&
+                        document.getElementById('cfg-customLangInput') &&
+                        document.getElementById('cfg-lang-search') &&
                         document.getElementById('cfg-probeShorteners') &&
                         document.getElementById('cfg-filterVisual') &&
                         document.getElementById('cfg-enrichCityOnline') &&
                         document.getElementById('btn-clear-cache') &&
                         document.getElementById('btn-export-cfg') &&
                         document.getElementById('btn-import-cfg') &&
+                        document.getElementById('import-modal') &&
                         document.getElementById('btn-reset-cfg')
                     )
                 };
@@ -449,17 +683,26 @@ async function main() {
         }, popupSid);
         const popupRes = popupEval.result?.value;
         console.log('MV3 Popup Audit:', JSON.stringify(popupRes, null, 2));
+        assert.strictEqual(popupRes.spoofBlockedLang, 'ar', 'Webpage spoofed postMessage/CustomEvent must NOT mutate chrome.storage config');
+        assert.strictEqual(popupRes.popupDirArabic, 'rtl', 'Popup must render in RTL (dir="rtl") when Arabic is active');
+        assert.strictEqual(popupRes.stageVisibleOnTab2, true, 'Live Morph Preview stage must stay visible on Popup Tab 2 (Themes)');
+        assert.strictEqual(popupRes.onboardInLocalOnly, true, 'Onboarding dismissal must persist in chrome.storage.local (NOT sync)');
         assert(popupRes?.swOfflineHit?.asnNum === 13335 && popupRes?.swOfflineHit?.provider?.name === 'Cloudflare', 'Service Worker LS_LOOKUP_OFFLINE_IP must resolve 1.1.1.1 -> Cloudflare AS13335');
         assert(popupRes.swLookupMs >= 0 && popupRes.swLookupMs < 5, `Service Worker offline lookup must be ~0ms, got ${popupRes.swLookupMs}ms`);
         assert.strictEqual(popupRes.shortProbeFinal, `${fixtureUrl}landed`, `Service Worker LS_PROBE_SHORTENER must follow 302 redirect & strip trackers cleanly, got ${popupRes.shortProbeFinal}`);
         assert.strictEqual(popupRes.shortProbeStripped, 2, 'Shortener probe must strip utm_source & fbclid');
+        assert.strictEqual(popupRes.shortProbe2Same, true);
+        assert.strictEqual(short302Requests.length, 1, `Background redirectCache must deduplicate 2nd probe (expected 1 HTTP hit, got ${short302Requests.length})`);
+        assert.strictEqual(short302Requests[0].range, 'bytes=0-2048', `Shortener probe must send Range: bytes=0-2048 header, got "${short302Requests[0].range}"`);
         assert.strictEqual(popupRes.previewExpanded, true, `Popup live Morph Preview must expand smoothly, got ${JSON.stringify(popupRes.previewWidths)}`);
         assert.strictEqual(popupRes.hasWarRoomBtn, true);
+        assert.strictEqual(popupRes.hasStudioBtn, true, 'Popup CTA bar must include In-Page Studio button');
         assert.strictEqual(popupRes.tabCount, 4, `Popup Command Deck must have 4 tabs for full parity, got ${popupRes.tabCount}`);
-        assert.strictEqual(popupRes.langOptionCount, 11, `Expected Auto + 10 built-in languages in Popup, got ${popupRes.langOptionCount}`);
-        assert.strictEqual(popupRes.hasFullParityControls, true, 'Popup Command Deck must expose all UserScript-parity settings controls');
+        assert(popupRes.langOptionCount >= 197, `Expected Auto + >=196 languages in Popup, got ${popupRes.langOptionCount}`);
+        assert.strictEqual(popupRes.hasFullParityControls, true, 'Popup Command Deck must expose all v2.3.0 UserScript-parity settings controls');
 
-        // 2a-ii. Test Smart Hybrid City Enrichment & Domain-Wide Broadcast across ALL badges sharing domain `1.1.1.1`
+        // 2a-ii. Screenshot Bug #1 Live E2E: Smart Hybrid PoP GeoIP Reconciliation Broadcast across ALL badges sharing domain `1.1.1.1`
+        // Simulates AWS/Cloudflare US RIR offline badge reconciled to physical TW Taipei PoP -> BOTH flag (TW) AND city (Taipei) must update together!
         await browserCdp.send('Runtime.evaluate', {
             returnByValue: true,
             awaitPromise: true,
@@ -472,7 +715,7 @@ async function main() {
                     await chrome.tabs.sendMessage(fixTab.id, {
                         type: 'LS_DOMAIN_ENRICHED',
                         domain: '1.1.1.1',
-                        info: { domain: '1.1.1.1', rootDomain: '1.1.1.1', ip: '1.1.1.1', code: 'us', rawCountry: 'United States', city: 'Los Angeles', isp: 'Cloudflare, Inc. (AS13335)', provider: { name: 'Cloudflare', icon: '🟧' }, ping: 0, geoSource: 'offline:lsgp+city', isPhish: false }
+                        info: { domain: '1.1.1.1', rootDomain: '1.1.1.1', ip: '1.1.1.1', code: 'tw', rawCountry: 'Taiwan', city: 'Taipei', isp: 'Cloudflare, Inc. (AS13335)', provider: { name: 'Cloudflare', icon: '🟧' }, ping: 0, geoSource: 'offline:lsgp+city', isPhish: false }
                     });
                 }
             })()`
@@ -482,13 +725,21 @@ async function main() {
             returnByValue: true,
             expression: `(() => {
                 const matching = Array.from(document.querySelectorAll('.ls-ext-badge-host[data-ls-domain="1.1.1.1"]'));
-                const texts = matching.map(h => h.shadowRoot?.querySelector('.ls-badge')?.textContent || '');
-                return { count: matching.length, allHaveCity: matching.length >= 2 && texts.every(tx => tx.includes('Los Angeles')), texts };
+                const rows = matching.map(h => ({
+                    flag: h.shadowRoot?.querySelector('svg.ls-flag-svg')?.getAttribute('aria-label') || '',
+                    text: h.shadowRoot?.querySelector('.ls-badge')?.textContent || ''
+                }));
+                return {
+                    count: matching.length,
+                    allReconciledTwTaipei: matching.length >= 2 && rows.every(r => r.flag === 'TW' && r.text.includes('Taipei')),
+                    rows
+                };
             })()`
         }, pageSid);
         const cityBroadcast = cityBroadcastEval.result?.value;
-        console.log('MV3 Smart Hybrid City Broadcast Audit:', JSON.stringify(cityBroadcast));
-        assert.strictEqual(cityBroadcast.allHaveCity, true, `Enriched city must broadcast to ALL badges sharing domain 1.1.1.1, got ${JSON.stringify(cityBroadcast)}`);
+        console.log('MV3 PoP Country/City Reconciliation Broadcast Audit:', JSON.stringify(cityBroadcast));
+        assert.strictEqual(cityBroadcast.allReconciledTwTaipei, true, `Physical PoP update must reconcile BOTH flag (TW) AND city (Taipei) atomically, got ${JSON.stringify(cityBroadcast)}`);
+
         // Also test cyber_swap shrink-swap preset via real CDP pointer hover (0px shift, 0 oscillations)
         await browserCdp.send('Runtime.evaluate', {
             returnByValue: true,
@@ -589,55 +840,103 @@ async function main() {
         assert(transformClickAudit.topDiff <= 2, `Overlay must align with resting badge even when <body> has translateY(42px), off by ${transformClickAudit.topDiff}px`);
         assert.strictEqual(transformClickAudit.dismissedAfterOutsideClick, true, 'Clicking outside must dismiss click_toggle detached overlay');
 
-        // 2a-iv. Popup End-to-End Controls: hoverDelay=0, Synthetic JSON Import, Clear Cache, Reset Defaults & Session Storage check
+        // 2a-iv. Bug #5 Popup Paste JSON Import Modal, Bug #3 Cross-Tab Clear Cache, Reset Defaults & Session Storage check
         const popupActionsAudit = (await browserCdp.send('Runtime.evaluate', {
             returnByValue: true,
             awaitPromise: true,
             expression: `(async () => {
-                // Verify hoverDelay=0 persisted durably
                 const cfgAfterZero = await new Promise(res => chrome.runtime.sendMessage({ type: 'LS_GET_CONFIG' }, res));
-                // Trigger synthetic JSON file import with unknown junk key + badgeRadius: 0 + lang: 'ja'
-                const inp = document.getElementById('import-file-input');
-                const dt = new DataTransfer();
-                dt.items.add(new File([JSON.stringify({ hoverDelay: 0, badgeRadius: 0, lang: 'ja', uiTheme: 'cyber', unknownJunk: 'bad' })], 'cfg.json', { type: 'application/json' }));
-                inp.files = dt.files;
-                inp.dispatchEvent(new Event('change', { bubbles: true }));
-                await new Promise(r => setTimeout(r, 250));
+                // Bug #5: Open focus-safe Paste JSON Import Modal (NO <input type="file">!)
+                const hasLegacyFileInput = Boolean(document.getElementById('import-file-input'));
+                document.getElementById('btn-import-cfg').click();
+                const modalOpened = document.getElementById('import-modal')?.style?.display !== 'none';
+                const ta = document.getElementById('import-json-textarea');
+                ta.value = JSON.stringify({ hoverDelay: 0, badgeRadius: 0, lang: 'ja', uiTheme: 'cyber', unknownJunk: 'bad' });
+                document.getElementById('btn-import-apply').click();
+                await new Promise(r => setTimeout(r, 280));
                 const afterImport = await new Promise(res => chrome.runtime.sendMessage({ type: 'LS_GET_CONFIG' }, res));
-                // Trigger Clear Cache button
+                // Verify chrome.storage.session persisted tabIntelMap BEFORE Clear Cache
+                const sessBefore = chrome.storage?.session ? await chrome.storage.session.get('linkscope_tab_intel_session_v1') : {};
+                const sessTabCountBeforeClear = Object.keys(sessBefore?.linkscope_tab_intel_session_v1 || {}).length;
+                // Bug #3: Trigger Clear Cache (clears SW caches + tabIntelMap + broadcasts LS_CLEAR_PAGE_CACHE to all tabs)
                 document.getElementById('btn-clear-cache').click();
-                await new Promise(r => setTimeout(r, 200));
+                await new Promise(r => setTimeout(r, 250));
                 const cacheCountAfterClear = Number(document.getElementById('stat-cache-count')?.textContent || '-1');
+                const sessAfterClear = chrome.storage?.session ? await chrome.storage.session.get('linkscope_tab_intel_session_v1') : {};
+                const sessTabCountAfterClear = Object.keys(sessAfterClear?.linkscope_tab_intel_session_v1 || {}).length;
                 // Trigger Reset Defaults button
                 document.getElementById('btn-reset-cfg').click();
-                await new Promise(r => setTimeout(r, 250));
+                await new Promise(r => setTimeout(r, 320));
                 const afterReset = await new Promise(res => chrome.runtime.sendMessage({ type: 'LS_GET_CONFIG' }, res));
-                // Verify chrome.storage.session actually persisted tabIntelMap
-                const sess = chrome.storage?.session ? await chrome.storage.session.get('linkscope_tab_intel_session_v1') : {};
-                const sessTabCount = Object.keys(sess?.linkscope_tab_intel_session_v1 || {}).length;
                 return {
+                    hasLegacyFileInput,
+                    modalOpened,
                     zeroDelayPersisted: cfgAfterZero?.config?.hoverDelay === 0,
                     importedLang: afterImport?.config?.lang,
                     importedRadius: afterImport?.config?.badgeRadius,
                     importedStrippedJunk: !Object.prototype.hasOwnProperty.call(afterImport?.config || {}, 'unknownJunk'),
+                    sessTabCountBeforeClear,
                     cacheCountAfterClear,
+                    sessTabCountAfterClear,
                     resetLang: afterReset?.config?.lang,
-                    resetDelay: afterReset?.config?.hoverDelay,
-                    sessTabCount
+                    resetDelay: afterReset?.config?.hoverDelay
                 };
             })()`
         }, popupSid)).result?.value;
-        console.log('MV3 Popup Data Actions & Session Persistence Audit:', JSON.stringify(popupActionsAudit));
+        console.log('MV3 Popup Paste Import, Cross-Tab Cache Clear & Session Persistence Audit:', JSON.stringify(popupActionsAudit));
+        assert.strictEqual(popupActionsAudit.hasLegacyFileInput, false, 'Popup must NOT use focus-losing <input type="file">');
+        assert.strictEqual(popupActionsAudit.modalOpened, true, 'Popup Import JSON button must open focus-safe paste modal');
         assert.strictEqual(popupActionsAudit.zeroDelayPersisted, true, 'hoverDelay=0 must persist durably without snapping to 160ms');
-        assert.strictEqual(popupActionsAudit.importedLang, 'ja', 'JSON import must apply lang=ja');
-        assert.strictEqual(popupActionsAudit.importedRadius, 0, 'JSON import must preserve badgeRadius=0');
-        assert.strictEqual(popupActionsAudit.importedStrippedJunk, true, 'JSON import must strip unknown keys');
+        assert.strictEqual(popupActionsAudit.importedLang, 'ja', 'Paste JSON import must apply lang=ja');
+        assert.strictEqual(popupActionsAudit.importedRadius, 0, 'Paste JSON import must preserve badgeRadius=0');
+        assert.strictEqual(popupActionsAudit.importedStrippedJunk, true, 'Paste JSON import must strip unknown keys');
+        assert(popupActionsAudit.sessTabCountBeforeClear >= 1, `chrome.storage.session must persist tab intel before Clear Cache, got ${popupActionsAudit.sessTabCountBeforeClear}`);
         assert.strictEqual(popupActionsAudit.cacheCountAfterClear, 0, 'Clear Cache button must zero cached domain count');
+        assert.strictEqual(popupActionsAudit.sessTabCountAfterClear, 0, 'Bug #3 Clear Cache must clear tabIntelMap & chrome.storage.session');
         assert.strictEqual(popupActionsAudit.resetLang, 'auto', 'Reset Defaults must restore lang=auto');
         assert.strictEqual(popupActionsAudit.resetDelay, 160, 'Reset Defaults must restore hoverDelay=160');
-        assert(popupActionsAudit.sessTabCount >= 1, `chrome.storage.session must persist tab intel, got ${popupActionsAudit.sessTabCount} tabs`);
 
-        // 2b. Verify disabling rewriteLinks in config restores original href on fixture page
+        // Re-activate fixture tab so IntersectionObserver fires fresh cross-tab rescan after LS_CLEAR_PAGE_CACHE!
+        await browserCdp.send('Target.activateTarget', { targetId: pageTargetId });
+        await new Promise(r => setTimeout(r, 850));
+
+        // 2b. Bug #4 (`badgeEnabled: false` Decoupling): badges removed, while link sanitization AND War-Room telemetry STILL run!
+        await browserCdp.send('Runtime.evaluate', {
+            returnByValue: true,
+            awaitPromise: true,
+            expression: `(async () => {
+                const cur = await new Promise(res => chrome.runtime.sendMessage({ type: 'LS_GET_CONFIG' }, res));
+                await new Promise(res => chrome.runtime.sendMessage({ type: 'LS_SET_CONFIG', config: { ...cur.config, badgeEnabled: false } }, res));
+            })()`
+        }, popupSid);
+        await new Promise(r => setTimeout(r, 700));
+        const badgeOffAudit = (await browserCdp.send('Runtime.evaluate', {
+            returnByValue: true,
+            expression: `({
+                badgeHostCount: document.querySelectorAll('.ls-ext-badge-host').length,
+                redirStillClean: document.getElementById('ext-redir')?.href === 'https://1.1.1.1/docs'
+            })`
+        }, pageSid)).result?.value;
+        const badgeOffTelemetry = (await browserCdp.send('Runtime.evaluate', {
+            returnByValue: true,
+            awaitPromise: true,
+            expression: `(async () => {
+                const tabs = await chrome.tabs.query({});
+                const fixTab = tabs.find(t => t.url && t.url.startsWith('http://127.0.0.1:'));
+                const intelRes = fixTab ? await new Promise(res => chrome.runtime.sendMessage({ type: 'LS_GET_TAB_INTEL', tabId: fixTab.id }, res)) : null;
+                // Restore badgeEnabled: true
+                const cur = await new Promise(res => chrome.runtime.sendMessage({ type: 'LS_GET_CONFIG' }, res));
+                await new Promise(res => chrome.runtime.sendMessage({ type: 'LS_SET_CONFIG', config: { ...cur.config, badgeEnabled: true } }, res));
+                return { itemCount: intelRes?.intel?.items?.length || 0 };
+            })()`
+        }, popupSid)).result?.value;
+        console.log('MV3 Bug #4 (badgeEnabled: false Decoupling) Audit:', JSON.stringify({ ...badgeOffAudit, ...badgeOffTelemetry }));
+        assert.strictEqual(badgeOffAudit.badgeHostCount, 0, 'badgeEnabled=false must remove all inline badge hosts');
+        assert.strictEqual(badgeOffAudit.redirStillClean, true, 'badgeEnabled=false must KEEP link redirect unwrapping & tracker stripping active');
+        assert(badgeOffTelemetry.itemCount >= 4, `badgeEnabled=false must KEEP War-Room tab intel telemetry active, got ${badgeOffTelemetry.itemCount} items`);
+        await new Promise(r => setTimeout(r, 350));
+
+        // 2c. Verify disabling rewriteLinks in config restores original href on fixture page
         await browserCdp.send('Runtime.evaluate', {
             returnByValue: true,
             awaitPromise: true,
@@ -654,40 +953,77 @@ async function main() {
         assert(String(restoreEval.result?.value || '').includes('google.com/url'), `Disabling rewriteLinks must restore original href, got ${restoreEval.result?.value}`);
         console.log('✓ MV3 Config toggle (rewriteLinks=false) cleanly restored original href');
 
-        // 3. Open REAL Side Panel War-Room (`chrome-extension://<id>/src/sidepanel.html`) and audit live telemetry + SVG charts
-        const { targetId: spTid } = await browserCdp.send('Target.createTarget', { url: `chrome-extension://${extId}/src/sidepanel.html` });
-        const { sessionId: spSid } = await browserCdp.send('Target.attachToTarget', { targetId: spTid, flatten: true });
-        await browserCdp.send('Runtime.enable', {}, spSid);
+        // 3. Bug #1 Fallback + Real Side Panel War-Room (`sidepanel.html?tabId=...` Firefox Android fallback + Offline Country Search!)
+        const fallbackRes = (await browserCdp.send('Runtime.evaluate', {
+            returnByValue: true,
+            awaitPromise: true,
+            expression: `(async () => {
+                const tabs = await chrome.tabs.query({});
+                const fixTab = tabs.find(t => t.url && t.url.startsWith('http://127.0.0.1:'));
+                const openRes = await new Promise(res => chrome.runtime.sendMessage({
+                    type: 'LS_OPEN_WAR_ROOM',
+                    tabId: fixTab.id,
+                    focusDomain: '168.95.1.1',
+                    forceTabFallback: true
+                }, res));
+                return { fixTabId: fixTab.id, opened: Boolean(openRes?.opened) };
+            })()`
+        }, popupSid)).result?.value;
+        assert.strictEqual(fallbackRes.opened, true, 'LS_OPEN_WAR_ROOM with forceTabFallback must open sidepanel.html?tabId=... tab');
         await new Promise(r => setTimeout(r, 900));
+
+        // Find the opened `sidepanel.html?tabId=...` target!
+        const { targetInfos: postTargets } = await browserCdp.send('Target.getTargets');
+        const spTarget = postTargets.find(t => t.url && t.url.includes(`chrome-extension://${extId}/src/sidepanel.html?tabId=`));
+        assert(spTarget, `Expected sidepanel.html?tabId=${fallbackRes.fixTabId} fallback tab to open`);
+        const { sessionId: spSid } = await browserCdp.send('Target.attachToTarget', { targetId: spTarget.targetId, flatten: true });
+        await browserCdp.send('Runtime.enable', {}, spSid);
+        await new Promise(r => setTimeout(r, 700));
         const spEval = await browserCdp.send('Runtime.evaluate', {
             returnByValue: true,
             awaitPromise: true,
             expression: `(async () => {
-                // Fetch intel directly for the fixture tab to verify War-Room rendering
                 const tabs = await chrome.tabs.query({});
                 const fixTab = tabs.find(t => t.url && t.url.startsWith('http://127.0.0.1:'));
                 const intelRes = fixTab ? await new Promise(res => chrome.runtime.sendMessage({ type: 'LS_GET_TAB_INTEL', tabId: fixTab.id }, res)) : null;
+                // Test Offline Country Search in Side Panel ("Taiwan" must match offline 168.95.1.1 row!)
+                const searchEl = document.getElementById('wr-search');
+                let taiwanSearchRows = 0;
+                if (searchEl) {
+                    searchEl.value = 'Taiwan';
+                    searchEl.dispatchEvent(new Event('input', { bubbles: true }));
+                    await new Promise(r => setTimeout(r, 120));
+                    taiwanSearchRows = document.querySelectorAll('.link-card').length;
+                    searchEl.value = '';
+                    searchEl.dispatchEvent(new Event('input', { bubbles: true }));
+                }
+                const offlineRowHasCountryText = (intelRes?.intel?.items || []).some(x => x.code === 'TW' && String(x.country || '').toLowerCase().includes('taiwan'));
                 return {
                     title: document.title,
+                    loadedUrl: location.href,
                     hasPostureRing: Boolean(document.getElementById('posture-arc')),
                     hasTopologyBox: Boolean(document.getElementById('topology-container')),
                     hasCountryBars: Boolean(document.getElementById('country-bars')),
                     hasExportButtons: Boolean(document.getElementById('exp-html') && document.getElementById('exp-csv') && document.getElementById('exp-md')),
                     trackedLinkCount: intelRes?.intel?.items?.length || 0,
-                    trackedCountries: [...new Set((intelRes?.intel?.items || []).map(x => x.code).filter(Boolean))]
+                    trackedCountries: [...new Set((intelRes?.intel?.items || []).map(x => x.code).filter(Boolean))],
+                    offlineRowHasCountryText,
+                    taiwanSearchRows
                 };
             })()`
         }, spSid);
         const spRes = spEval.result?.value;
-        console.log('MV3 Side Panel War-Room Audit:', JSON.stringify(spRes, null, 2));
+        console.log('MV3 Side Panel War-Room (?tabId= Fallback + Offline Country Search) Audit:', JSON.stringify(spRes, null, 2));
         assert.strictEqual(spRes.hasPostureRing, true);
         assert.strictEqual(spRes.hasTopologyBox, true);
         assert.strictEqual(spRes.hasCountryBars, true);
         assert.strictEqual(spRes.hasExportButtons, true);
         assert(spRes.trackedLinkCount >= 4, `Expected >=4 links reported to War-Room Service Worker, got ${spRes.trackedLinkCount}`);
         assert(spRes.trackedCountries.includes('TW') && spRes.trackedCountries.includes('US'), `Expected TW & US in War-Room countries, got ${JSON.stringify(spRes.trackedCountries)}`);
+        assert.strictEqual(spRes.offlineRowHasCountryText, true, 'Offline War-Room rows must populate country text for offline country search');
+        assert(spRes.taiwanSearchRows >= 1, `Searching "Taiwan" offline in War-Room must match >=1 row, got ${spRes.taiwanSearchRows}`);
 
-        console.log('\n🚀 REAL CHROMIUM MV3 EXTENSION E2E VERIFICATION PASSED (100%)!');
+        console.log('\n🚀 REAL CHROMIUM MV3 v2.3.0 EXTENSION E2E VERIFICATION PASSED (100%)!');
     } finally {
         browserCdp?.close();
         try { chrome.kill('SIGKILL'); } catch (e) {}

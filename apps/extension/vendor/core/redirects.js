@@ -216,7 +216,9 @@ export function resolveUrlStatic(rawUrl, opts = {}) {
         baseHref = 'https://example.com/',
         unwrapRedirects = true,
         stripTrackers = true,
-        expandedUrl = ''
+        expandedUrl = '',
+        pingAttr = '',
+        pageHost = ''
     } = opts;
 
     if (typeof rawUrl !== 'string' || !rawUrl || rawUrl.startsWith('javascript:') || rawUrl.startsWith('#') || rawUrl.startsWith('mailto:') || rawUrl.startsWith('tel:')) {
@@ -257,6 +259,11 @@ export function resolveUrlStatic(rawUrl, opts = {}) {
 
     if (expandedUrl && /^https?:\/\//i.test(expandedUrl)) {
         current = expandedUrl;
+    } else if (pingAttr && typeof pingAttr === 'string' && pingAttr.includes('/url?') && pageHost) {
+        const cleanPageHost = String(pageHost).toLowerCase();
+        if (cleanPageHost && hops[0] !== cleanPageHost) {
+            hops.unshift(cleanPageHost);
+        }
     }
 
     for (let i = 0; i < 4; i++) {

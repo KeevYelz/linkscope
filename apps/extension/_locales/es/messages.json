@@ -19,5 +19,17 @@
   },
   "ctxCopyMdCard": {
     "message": "Copiar tarjeta de seguridad Markdown de LinkScope"
+  },
+  "ctxOpenStudio": {
+    "message": "Abrir estudio en página (Alt+S)"
+  },
+  "ctxExportHtml": {
+    "message": "Exportar War-Room HTML"
+  },
+  "ctxClearCache": {
+    "message": "Limpiar caché de LinkScope"
+  },
+  "cmdToggleStudio": {
+    "message": "Alternar estudio integrado LinkScope"
   }
 }

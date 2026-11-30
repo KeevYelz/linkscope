@@ -185,11 +185,11 @@ export function renderMorphBadgeHtml(info, cfg = {}, opts = {}) {
         }
         if (restingTextEntries.length > 0) {
             const segHtml = restingTextEntries.map((entry, idx) => {
-                const sep = idx > 0 ? '<span class="ls-sep">·</span>' : '';
-                return `${sep}<span class="ls-seg ${entry.cls}">${escHtml(entry.val)}</span>`;
+                const sep = idx > 0 ? '<span class="ls-sep notranslate" translate="no">·</span>' : '';
+                return `${sep}<span class="ls-seg ${entry.cls} notranslate" translate="no">${escHtml(entry.val)}</span>`;
             });
-            const textWrapCls = showFlag ? 'ls-badge-text' : 'ls-badge-text ls-badge-text-no-gap';
-            parts.push(`<span class="${textWrapCls}">${segHtml.join('')}</span>`);
+            const textWrapCls = showFlag ? 'ls-badge-text notranslate' : 'ls-badge-text ls-badge-text-no-gap notranslate';
+            parts.push(`<span class="${textWrapCls}" translate="no">${segHtml.join('')}</span>`);
         }
     } else {
         // Dual-state tracks (used inside detached floating overlay pill for smooth morph animation)
@@ -216,22 +216,22 @@ export function renderMorphBadgeHtml(info, cfg = {}, opts = {}) {
                 if (st === 'shared') {
                     let sepPrefix = '';
                     if (needSepInNormal && needSepInExpand) {
-                        sepPrefix = '<span class="ls-sep">·</span>';
+                        sepPrefix = '<span class="ls-sep notranslate" translate="no">·</span>';
                     } else if (!needSepInNormal && needSepInExpand) {
-                        sepPrefix = '<span class="ls-mtrack ls-mtrack-expand"><span class="ls-mtrack-inner"><span class="ls-sep">·</span></span></span>';
+                        sepPrefix = '<span class="ls-mtrack ls-mtrack-expand"><span class="ls-mtrack-inner"><span class="ls-sep notranslate" translate="no">·</span></span></span>';
                     } else if (needSepInNormal && !needSepInExpand) {
-                        sepPrefix = '<span class="ls-mtrack ls-mtrack-normal"><span class="ls-mtrack-inner"><span class="ls-sep">·</span></span></span>';
+                        sepPrefix = '<span class="ls-mtrack ls-mtrack-normal"><span class="ls-mtrack-inner"><span class="ls-sep notranslate" translate="no">·</span></span></span>';
                     }
-                    segHtml.push(`${sepPrefix}<span class="ls-seg ${entry.cls}">${escapedVal}</span>`);
+                    segHtml.push(`${sepPrefix}<span class="ls-seg ${entry.cls} notranslate" translate="no">${escapedVal}</span>`);
                     seenNormalText = true;
                     seenExpandText = true;
                 } else if (st === 'normal') {
-                    const sep = needSepInNormal ? '<span class="ls-sep">·</span>' : '';
-                    segHtml.push(`<span class="ls-mtrack ls-mtrack-normal"><span class="ls-mtrack-inner">${sep}<span class="ls-seg ${entry.cls}">${escapedVal}</span></span></span>`);
+                    const sep = needSepInNormal ? '<span class="ls-sep notranslate" translate="no">·</span>' : '';
+                    segHtml.push(`<span class="ls-mtrack ls-mtrack-normal"><span class="ls-mtrack-inner">${sep}<span class="ls-seg ${entry.cls} notranslate" translate="no">${escapedVal}</span></span></span>`);
                     seenNormalText = true;
                 } else if (st === 'expand') {
-                    const sep = needSepInExpand ? '<span class="ls-sep">·</span>' : '';
-                    segHtml.push(`<span class="ls-mtrack ls-mtrack-expand"><span class="ls-mtrack-inner">${sep}<span class="ls-seg ${entry.cls}">${escapedVal}</span></span></span>`);
+                    const sep = needSepInExpand ? '<span class="ls-sep notranslate" translate="no">·</span>' : '';
+                    segHtml.push(`<span class="ls-mtrack ls-mtrack-expand"><span class="ls-mtrack-inner">${sep}<span class="ls-seg ${entry.cls} notranslate" translate="no">${escapedVal}</span></span></span>`);
                     seenExpandText = true;
                 }
             }
@@ -241,16 +241,16 @@ export function renderMorphBadgeHtml(info, cfg = {}, opts = {}) {
             const hasExpandText = allTextEntries.some(e => plan.states[e.key] === 'shared' || plan.states[e.key] === 'expand');
             const gapNormal = hasNormalText && (flagState === 'shared' || flagState === 'normal');
             const gapExpand = hasExpandText && (flagState === 'shared' || flagState === 'expand');
-            let textWrapCls = 'ls-badge-text';
-            if (gapNormal && !gapExpand) textWrapCls = 'ls-badge-text ls-badge-text-normal-only';
-            else if (!gapNormal && gapExpand) textWrapCls = 'ls-badge-text ls-badge-text-expand-only';
-            else if (!gapNormal && !gapExpand) textWrapCls = 'ls-badge-text ls-badge-text-no-gap';
-            parts.push(`<span class="${textWrapCls}">${segHtml.join('')}</span>`);
+            let textWrapCls = 'ls-badge-text notranslate';
+            if (gapNormal && !gapExpand) textWrapCls = 'ls-badge-text ls-badge-text-normal-only notranslate';
+            else if (!gapNormal && gapExpand) textWrapCls = 'ls-badge-text ls-badge-text-expand-only notranslate';
+            else if (!gapNormal && !gapExpand) textWrapCls = 'ls-badge-text ls-badge-text-no-gap notranslate';
+            parts.push(`<span class="${textWrapCls}" translate="no">${segHtml.join('')}</span>`);
         }
     }
 
     if (isHttp) {
-        parts.push(`<span class="ls-http-warn" title="${escHtml(encryptTip)}">🔓</span>`);
+        parts.push(`<span class="ls-http-warn notranslate" translate="no" title="${escHtml(encryptTip)}">🔓</span>`);
     }
 
     const cveCount = info.shodan && Array.isArray(info.shodan.vulns) ? info.shodan.vulns.length : 0;
@@ -622,6 +622,13 @@ export function buildMorphBadgeCss(cfg = {}, { darkPage = true, shadowScoped = f
             box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.28)${imp};
             margin: 0 0 0 4px${imp};
             flex: 0 0 auto${imp};
+        }
+        /* Shield LinkScope badge telemetry from external bilingual translator extensions (e.g., Immersive Translate) */
+        .ls-badge .immersive-translate-target-wrapper,
+        .ls-badge .immersive-translate-target-inner,
+        .ls-badge font[class*="translate"],
+        .ls-badge span[class*="immersive-translate"] {
+            display: none !important;
         }
         @media (prefers-reduced-motion: reduce) {
             .ls-badge, .ls-badge .ls-mtrack, .ls-badge .ls-mtrack-inner, .ls-badge .ls-morph-cue, .ls-badge .ls-badge-text {

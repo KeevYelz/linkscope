@@ -16,7 +16,9 @@ LinkScope turns your browser into a zero-latency hyperlink intelligence & threat
 - **✨ Kinetic Adaptive Morphing Badges**: Tired of long inline badges cluttering your screen? Configure a sleek **Normal Mode** (e.g., flag-only or country) and a rich **Expanded Mode** (country + city + IP + Cloud/CDN + latency), with smooth spring animations (`Glide`, `Snap`, `Cinematic`, `Instant`), 4 visual aesthetics (`Aurora`, `Prism`, `Neon`, `Minimal`), and flexible triggers (`Hover Badge`, `Hover Link`, `Alt + Hover`, `Click Toggle`).
 - **🏳️ 216+ Offline Full-Color Vector SVG Flags**: Crisp at any HiDPI scale on Windows, macOS, and Linux. Zero external CDN image calls and 100% immune to strict webpage Content Security Policy (CSP) or hostile CSS resets via Shadow DOM isolation.
 - **📡 Shodan InternetDB Ports & CVE Alerts**: Automatically inspects destination IPs via the Background Service Worker to surface open ports, risky admin/database ports, and known CVEs right inside the Hover Intelligence Card and Side Panel.
-- **🛡️ Native Side Panel "Live Link Intelligence War-Room"**:
+- **⚙️ Embedded In-Page Shadow DOM 4-Tab Studio Drawer (`Alt+S`)**: Customize themes, morph presets, 196+ languages, exclusions, and full-DOM HTML War-Room / CSV exports right on any webpage via a subtle edge-docked tab (or draggable pill/dot) — with live staged visual preview and `Esc` revert.
+- **🌍 196+ Precompiled Offline Languages + Full RTL Support**: Search all 196+ languages by native name or ISO code, pick from 7 SVG-flag quick chips, or enter any custom BCP-47 tag with instant `Intl.DisplayNames` + full RTL (`ar`, `he`, `fa`, `ur`, etc.) layouts across Hover Card, In-Page Studio, Popup, and Side Panel.
+- **🛡️ Native Side Panel "Live Link Intelligence War-Room" (Desktop + Firefox Android Tab Fallback)**:
   - Real-time Page Threat Posture gauge (0–100)
   - Interactive SVG Domain & Cloud Infrastructure Topology Map
   - Click-to-filter Country Distribution bar chart

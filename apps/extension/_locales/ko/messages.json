@@ -19,5 +19,17 @@
   },
   "ctxCopyMdCard": {
     "message": "LinkScope Markdown 보안 카드 복사"
+  },
+  "ctxOpenStudio": {
+    "message": "페이지 내 설정 스튜디오 열기 (Alt+S)"
+  },
+  "ctxExportHtml": {
+    "message": "HTML 워룸 리포트 내보내기"
+  },
+  "ctxClearCache": {
+    "message": "LinkScope 캐시 비우기"
+  },
+  "cmdToggleStudio": {
+    "message": "LinkScope 페이지 내 스튜디오 토글"
   }
 }

@@ -8,7 +8,7 @@
 // @name:de      LinkScope — Hyperlink-IP-, Geo-, Weiterleitungs- & Sicherheitsinspektor
 // @name:ru      LinkScope — Инспектор IP, гео, редиректов и угроз для ссылок
 // @namespace    https://greasyfork.org/scripts/604584
-// @version      2.2.1
+// @version      2.3.0
 // @description  Inspect destination IP, Kinetic Adaptive Morphing badges (Normal <-> Expanded mode with spring transitions), offline full-color SVG country flags (216+ flags / 251 regions, 100% CSP-immune), ASN/CDN provider, Shodan open ports & CVEs, and multi-hop redirects.
 // @description:en Inspect destination IP, Kinetic Adaptive Morphing badges (Normal <-> Expanded mode with spring transitions), offline full-color SVG country flags (216+ flags / 251 regions, 100% CSP-immune), ASN/CDN provider, Shodan open ports & CVEs, and multi-hop redirects.
 // @description:zh-TW 即時透視連結目標 IP、智慧動態變形徽章（通常模式↔展開模式流暢過渡動畫與可自訂觸發條件）、216+ 離線全彩 SVG 向量國旗（100% CSP 免疫）、34+ 雲端機房、Shodan 埠口與 CVE 漏洞、多層跳轉穿透。內建 Markdown 資安審查卡、互動式 HTML/CSV 戰情室與純淨零廣告 Shadow DOM 介面。
@@ -48,9 +48,70 @@
     if (window.top !== window.self) return;
     if (!document.body) return;
     if (document.contentType && /^(?:image\/svg\+xml|(?:application|text)\/(?:(?:rss|atom)\+)?xml|(?:application|text)\/(?:[a-z0-9.+-]+\+)?json)$/i.test(document.contentType)) return;
-    // Cross-World Auto-Yield: if Native MV3 Extension is active on this page, cleanly yield immediately
-    if (document.documentElement && document.documentElement.dataset.linkscopeExt === 'active') return;
+
+    // Safe One-Way Capability-Negotiated Mutual-DLC Protocol:
+    // Reads Extension-advertised `data-linkscope-ext-caps` (strictly one-way; never triggers privileged SW calls).
+    // Yields EVERY overlapping core module cleanly (0% fighting, 0 duplicate UI) while letting non-overlapping DLC hooks run.
+    const CORE_OVERLAP_CAPS = ['badges', 'card', 'drawer', 'jit-sanitize'];
+    function readExtensionCapabilities(detailCaps) {
+        if (Array.isArray(detailCaps) && detailCaps.length) {
+            return new Set(detailCaps.map(c => String(c).trim().toLowerCase()).filter(Boolean));
+        }
+        const ds = document.documentElement && document.documentElement.dataset;
+        if (ds && typeof ds.linkscopeExtCaps === 'string' && ds.linkscopeExtCaps.trim()) {
+            return new Set(ds.linkscopeExtCaps.split(',').map(c => c.trim().toLowerCase()).filter(Boolean));
+        }
+        if (ds && ds.linkscopeExt === 'active') {
+            return new Set(CORE_OVERLAP_CAPS);
+        }
+        return new Set();
+    }
+
+    function notifyUserDlcHooks(extCapsSet) {
+        const extVersion = (document.documentElement && document.documentElement.dataset && document.documentElement.dataset.linkscopeExtVersion) || '';
+        const ctx = Object.freeze({
+            mode: extCapsSet.size > 0 ? 'dlc-standby' : 'standalone',
+            userscriptVersion: '2.3.0',
+            extVersion,
+            extCaps: Array.from(extCapsSet)
+        });
+        try { window.__LINKSCOPE_DLC_STATUS__ = ctx; } catch (e) {}
+        try {
+            const hooks = window.__LINKSCOPE_USER_DLC_HOOKS__;
+            if (Array.isArray(hooks)) {
+                for (const fn of hooks) {
+                    if (typeof fn === 'function') {
+                        try { fn(ctx); } catch (err) {}
+                    }
+                }
+            }
+        } catch (e) {}
+    }
+
+    const initialExtCaps = readExtensionCapabilities();
+    if (CORE_OVERLAP_CAPS.every(c => initialExtCaps.has(c))) {
+        notifyUserDlcHooks(initialExtCaps);
+        return;
+    }
+    const yieldedCaps = new Set(initialExtCaps);
     let yieldedToExtension = false;
+    function isCapYielded(cap) {
+        return yieldedToExtension || yieldedCaps.has(cap);
+    }
+
+    function applyNoTranslate(el) {
+        if (!el) return el;
+        try {
+            if (typeof el.setAttribute === 'function') {
+                el.setAttribute('translate', 'no');
+                el.setAttribute('data-no-translation', 'true');
+            }
+            if (el.classList && typeof el.classList.add === 'function') {
+                el.classList.add('notranslate', 'skiptranslate');
+            }
+        } catch (e) {}
+        return el;
+    }
 
     // ---------------------------------------------------------------------------
     // Security Escaping & Safe URL Helpers (100% XSS Elimination)
@@ -2022,6 +2083,13 @@
                 margin: 0 0 0 4px !important;
                 padding: 0 !important;
             }
+            /* Shield LinkScope badge telemetry from external bilingual translator extensions (e.g., Immersive Translate) */
+            .ls-badge .immersive-translate-target-wrapper,
+            .ls-badge .immersive-translate-target-inner,
+            .ls-badge font[class*="translate"],
+            .ls-badge span[class*="immersive-translate"] {
+                display: none !important;
+            }
             @media (prefers-reduced-motion: reduce) {
                 .ls-badge, .ls-badge .ls-mtrack, .ls-badge .ls-mtrack-inner, .ls-badge .ls-morph-cue, .ls-badge .ls-badge-text {
                     transition-duration: 0ms !important;
@@ -2641,6 +2709,8 @@
     }
 
     function queryGeoIP(ip) {
+        const targetIp = String(ip || '').trim().toLowerCase();
+        const isValidIso2 = (cc) => typeof cc === 'string' && /^[a-z]{2}$/i.test(cc.trim());
         return new Promise((resolve) => {
             GM_xmlhttpRequest({
                 method: 'GET',
@@ -2650,9 +2720,11 @@
                 onload: (res) => {
                     try {
                         const data = JSON.parse(res.responseText);
-                        if (data && data.success !== false && data.country_code) {
+                        const returnedIp = typeof data?.ip === 'string' ? data.ip.trim().toLowerCase() : '';
+                        if (data && data.success !== false && isValidIso2(data.country_code) && (!returnedIp || returnedIp === targetIp)) {
                             return resolve({
-                                code: data.country_code.toLowerCase(),
+                                ip: returnedIp || targetIp,
+                                code: data.country_code.trim().toLowerCase(),
                                 rawCountry: data.country || '',
                                 city: data.city || '-',
                                 isp: data.connection?.isp || data.connection?.org || data.isp || '-',
@@ -2675,9 +2747,11 @@
                     onload: (res) => {
                         try {
                             const data = JSON.parse(res.responseText);
-                            if (data && data.countryCode) {
+                            const returnedIp = typeof data?.ipAddress === 'string' ? data.ipAddress.trim().toLowerCase() : '';
+                            if (data && isValidIso2(data.countryCode) && (!returnedIp || returnedIp === targetIp)) {
                                 return resolve({
-                                    code: data.countryCode.toLowerCase(),
+                                    ip: returnedIp || targetIp,
+                                    code: data.countryCode.trim().toLowerCase(),
                                     rawCountry: data.countryName || '',
                                     city: data.cityName || '-',
                                     isp: data.asnOrganization || '-',
@@ -2701,9 +2775,10 @@
                     onload: (res) => {
                         try {
                             const data = JSON.parse(res.responseText);
-                            if (data && data.country) {
+                            if (data && isValidIso2(data.country)) {
                                 return resolve({
-                                    code: data.country.toLowerCase(),
+                                    ip: targetIp,
+                                    code: data.country.trim().toLowerCase(),
                                     rawCountry: data.country,
                                     city: '-',
                                     isp: data.name || '-',
@@ -2927,7 +3002,7 @@
     // Shadow DOM UI Host (100% Isolated from Host Page CSS Collisions)
     // Mounted on document.documentElement so body transform/filter/contain never shifts fixed coords
     // ---------------------------------------------------------------------------
-    const hostEl = document.createElement('div');
+    const hostEl = applyNoTranslate(document.createElement('div'));
     hostEl.id = 'linkscope-host';
     hostEl.style.cssText = 'position:fixed; top:0; left:0; width:0; height:0; z-index:2147483647; pointer-events:none;';
     (document.documentElement || document.body).appendChild(hostEl);
@@ -2938,14 +3013,14 @@
     shadow.appendChild(shadowStyle);
     shadow.appendChild(morphOverlayStyleEl);
 
-    const uiWrap = document.createElement('div');
+    const uiWrap = applyNoTranslate(document.createElement('div'));
     uiWrap.id = 'ls-ui-wrap';
     shadow.appendChild(uiWrap);
 
     // Detached Floating Morph Overlay Pill (0px resting box shift, 0Hz oscillation)
-    const morphOverlayPill = document.createElement('span');
+    const morphOverlayPill = applyNoTranslate(document.createElement('span'));
     morphOverlayPill.id = 'ls-morph-overlay-pill';
-    morphOverlayPill.className = 'ls-badge ls-morph-overlay-pill ls-morph-overlay-hidden';
+    morphOverlayPill.className = 'ls-badge ls-morph-overlay-pill ls-morph-overlay-hidden notranslate skiptranslate';
     morphOverlayPill.style.setProperty('display', 'none', 'important');
     uiWrap.appendChild(morphOverlayPill);
     morphOverlayStyleEl.textContent = badgeStyleEl.textContent;
@@ -3391,7 +3466,7 @@
     syncShadowStyles();
 
     // Create Toast, Card, Drawer, Trigger inside Shadow Root
-    const toastEl = document.createElement('div');
+    const toastEl = applyNoTranslate(document.createElement('div'));
     toastEl.id = 'ls-toast';
     uiWrap.appendChild(toastEl);
 
@@ -3406,7 +3481,7 @@
     // ---------------------------------------------------------------------------
     // Hover Intelligence Card, Shodan Rendering & Transit Safe-Corridor
     // ---------------------------------------------------------------------------
-    const card = document.createElement('div');
+    const card = applyNoTranslate(document.createElement('div'));
     card.id = 'ls-card';
     uiWrap.appendChild(card);
 
@@ -3599,7 +3674,7 @@
     }
 
     async function showHoverCard(clientX, clientY, targetLink, forcePin = false) {
-        if (yieldedToExtension) return;
+        if (isCapYielded('card')) return;
         if (config.hoverMode === 'disabled' && !forcePin) return;
         if (isCardPinned && isMouseOverCard && !forcePin) return;
 
@@ -3864,7 +3939,7 @@
     }
 
     function handleJustInTimeLinkInteraction(e) {
-        if (yieldedToExtension) return;
+        if (isCapYielded('jit-sanitize')) return;
         const link = e.target && e.target.closest ? e.target.closest('a[href]') : null;
         if (!link || !link.href) return;
         getLinkHref(link);
@@ -3879,7 +3954,7 @@
     document.addEventListener('contextmenu', handleJustInTimeLinkInteraction, true);
 
     document.addEventListener('mouseover', (e) => {
-        if (yieldedToExtension) return;
+        if (isCapYielded('card')) return;
         if (config.hoverMode === 'disabled') return;
         if (config.hoverMode === 'alt_only' && !e.altKey) return;
 
@@ -4249,9 +4324,9 @@
             const restingEntries = textEntries.filter(e => plan.states[e.key] === 'shared' || plan.states[e.key] === 'normal');
             if (showFlag) parts.push(`<span class="ls-flag-slot">${flagSvg}</span>`);
             if (restingEntries.length > 0) {
-                const segHtml = restingEntries.map((entry, idx) => `${idx > 0 ? '<span class="ls-sep">·</span>' : ''}<span class="ls-seg ${entry.cls}">${escHtml(entry.val)}</span>`);
-                const textCls = showFlag ? 'ls-badge-text' : 'ls-badge-text ls-badge-text-no-gap';
-                parts.push(`<span class="${textCls}">${segHtml.join('')}</span>`);
+                const segHtml = restingEntries.map((entry, idx) => `${idx > 0 ? '<span class="ls-sep notranslate" translate="no">·</span>' : ''}<span class="ls-seg ${entry.cls} notranslate" translate="no">${escHtml(entry.val)}</span>`);
+                const textCls = showFlag ? 'ls-badge-text notranslate' : 'ls-badge-text ls-badge-text-no-gap notranslate';
+                parts.push(`<span class="${textCls}" translate="no">${segHtml.join('')}</span>`);
             }
         } else {
             if (flagState === 'shared') {
@@ -4273,19 +4348,19 @@
                     const escVal = escHtml(entry.val);
                     if (st === 'shared') {
                         let sepPrefix = '';
-                        if (needSepN && needSepE) sepPrefix = '<span class="ls-sep">·</span>';
-                        else if (!needSepN && needSepE) sepPrefix = '<span class="ls-mtrack ls-mtrack-expand"><span class="ls-mtrack-inner"><span class="ls-sep">·</span></span></span>';
-                        else if (needSepN && !needSepE) sepPrefix = '<span class="ls-mtrack ls-mtrack-normal"><span class="ls-mtrack-inner"><span class="ls-sep">·</span></span></span>';
-                        segHtml.push(`${sepPrefix}<span class="ls-seg ${entry.cls}">${escVal}</span>`);
+                        if (needSepN && needSepE) sepPrefix = '<span class="ls-sep notranslate" translate="no">·</span>';
+                        else if (!needSepN && needSepE) sepPrefix = '<span class="ls-mtrack ls-mtrack-expand"><span class="ls-mtrack-inner"><span class="ls-sep notranslate" translate="no">·</span></span></span>';
+                        else if (needSepN && !needSepE) sepPrefix = '<span class="ls-mtrack ls-mtrack-normal"><span class="ls-mtrack-inner"><span class="ls-sep notranslate" translate="no">·</span></span></span>';
+                        segHtml.push(`${sepPrefix}<span class="ls-seg ${entry.cls} notranslate" translate="no">${escVal}</span>`);
                         seenNormalText = true;
                         seenExpandText = true;
                     } else if (st === 'normal') {
-                        const sep = needSepN ? '<span class="ls-sep">·</span>' : '';
-                        segHtml.push(`<span class="ls-mtrack ls-mtrack-normal"><span class="ls-mtrack-inner">${sep}<span class="ls-seg ${entry.cls}">${escVal}</span></span></span>`);
+                        const sep = needSepN ? '<span class="ls-sep notranslate" translate="no">·</span>' : '';
+                        segHtml.push(`<span class="ls-mtrack ls-mtrack-normal"><span class="ls-mtrack-inner">${sep}<span class="ls-seg ${entry.cls} notranslate" translate="no">${escVal}</span></span></span>`);
                         seenNormalText = true;
                     } else if (st === 'expand') {
-                        const sep = needSepE ? '<span class="ls-sep">·</span>' : '';
-                        segHtml.push(`<span class="ls-mtrack ls-mtrack-expand"><span class="ls-mtrack-inner">${sep}<span class="ls-seg ${entry.cls}">${escVal}</span></span></span>`);
+                        const sep = needSepE ? '<span class="ls-sep notranslate" translate="no">·</span>' : '';
+                        segHtml.push(`<span class="ls-mtrack ls-mtrack-expand"><span class="ls-mtrack-inner">${sep}<span class="ls-seg ${entry.cls} notranslate" translate="no">${escVal}</span></span></span>`);
                         seenExpandText = true;
                     }
                 }
@@ -4293,16 +4368,16 @@
                 const hasExpandText = textEntries.some(e => plan.states[e.key] === 'shared' || plan.states[e.key] === 'expand');
                 const gapNormal = hasNormalText && (flagState === 'shared' || flagState === 'normal');
                 const gapExpand = hasExpandText && (flagState === 'shared' || flagState === 'expand');
-                let textCls = 'ls-badge-text';
-                if (gapNormal && !gapExpand) textCls = 'ls-badge-text ls-badge-text-normal-only';
-                else if (!gapNormal && gapExpand) textCls = 'ls-badge-text ls-badge-text-expand-only';
-                else if (!gapNormal && !gapExpand) textCls = 'ls-badge-text ls-badge-text-no-gap';
-                parts.push(`<span class="${textCls}">${segHtml.join('')}</span>`);
+                let textCls = 'ls-badge-text notranslate';
+                if (gapNormal && !gapExpand) textCls = 'ls-badge-text ls-badge-text-normal-only notranslate';
+                else if (!gapNormal && gapExpand) textCls = 'ls-badge-text ls-badge-text-expand-only notranslate';
+                else if (!gapNormal && !gapExpand) textCls = 'ls-badge-text ls-badge-text-no-gap notranslate';
+                parts.push(`<span class="${textCls}" translate="no">${segHtml.join('')}</span>`);
             }
         }
 
         if (opts.isHttp) {
-            parts.push(`<span class="ls-http-warn" title="${escHtml(t('encryptTip'))}">🔓</span>`);
+            parts.push(`<span class="ls-http-warn notranslate" translate="no" title="${escHtml(t('encryptTip'))}">🔓</span>`);
         }
         const hasActualMorphDelta = (flagState === 'normal' || flagState === 'expand') ||
             textEntries.some(e => plan.states[e.key] === 'normal' || plan.states[e.key] === 'expand');
@@ -4317,6 +4392,7 @@
 
     function updateBadgeContent(badge, info, opts = {}) {
         if (!badge || !info || !info.ip || !info.code) return;
+        applyNoTranslate(badge);
         badge.classList.toggle('ls-phishing', Boolean(info.isPhish));
         const isHttp = typeof opts.isHttp === 'boolean' ? opts.isHttp : Boolean(badge._lsIsHttp);
         // Resting inline badge renders static normal-mode content ONLY (0px reflow; expansion happens in detached overlay)
@@ -4332,13 +4408,13 @@
     let badgeScanGen = 0;
 
     async function processSingleLinkBadge(link) {
-        if (yieldedToExtension || !config.badgeEnabled || !link || !link.isConnected) return;
+        if (isCapYielded('badges') || !config.badgeEnabled || !link || !link.isConnected) return;
         if (link.dataset.lsUsProcessed) return;
         const myGen = badgeScanGen;
         link.dataset.lsUsProcessed = 'true';
 
         const isStaleMount = () => (
-            yieldedToExtension ||
+            isCapYielded('badges') ||
             myGen !== badgeScanGen ||
             !config.badgeEnabled ||
             !link.isConnected ||
@@ -4373,8 +4449,8 @@
         if (!info || !info.ip || !info.code) return;
 
         const isHttpUrl = /^http:\/\//i.test(resolved.cleanUrl || resolved.finalUrl || '');
-        const badge = document.createElement('span');
-        badge.className = 'ls-badge';
+        const badge = applyNoTranslate(document.createElement('span'));
+        badge.className = 'ls-badge notranslate skiptranslate';
         if (resolved.isRedirect) badge.classList.add('ls-redirected');
         badge._lsLink = link;
         badge._lsDomain = resolved.finalDomain;
@@ -4553,7 +4629,7 @@
     // ---------------------------------------------------------------------------
     // 4-Tab Customization Studio Drawer (Memoized Languages + Staged Draft Preview)
     // ---------------------------------------------------------------------------
-    const drawer = document.createElement('div');
+    const drawer = applyNoTranslate(document.createElement('div'));
     drawer.id = 'ls-drawer';
     uiWrap.appendChild(drawer);
 
@@ -4567,20 +4643,24 @@
         if (languageListMemo.has(uiLang)) return languageListMemo.get(uiLang);
 
         let displayResolver = null;
+        let enResolver = null;
         try { displayResolver = new Intl.DisplayNames([uiLang], { type: 'language' }); } catch (e) {
             try { displayResolver = new Intl.DisplayNames(['en'], { type: 'language' }); } catch (e2) {}
         }
-        const list = [{ code: 'auto', name: `🌐 Auto (${detectSmartAutoLang()})` }];
+        try { enResolver = new Intl.DisplayNames(['en'], { type: 'language' }); } catch (e) {}
+        const list = [{ code: 'auto', name: `🌐 Auto (${detectSmartAutoLang()})`, search: `auto ${detectSmartAutoLang().toLowerCase()}` }];
         FULL_GOOGLE_LANG_CODES.forEach(code => {
             if (code === 'auto') return;
             let localName = code;
             let nativeName = '';
+            let enName = '';
             try { if (displayResolver) localName = displayResolver.of(code) || code; } catch (e) {}
             try { nativeName = new Intl.DisplayNames([code], { type: 'language' }).of(code) || ''; } catch (e) {}
+            try { if (enResolver) enName = enResolver.of(code) || ''; } catch (e) {}
             const label = (nativeName && nativeName.toLowerCase() !== localName.toLowerCase())
                 ? `${localName} (${nativeName} / ${code})`
                 : `${localName} (${code})`;
-            list.push({ code, name: label });
+            list.push({ code, name: label, search: `${localName} ${nativeName} ${enName} ${code}`.toLowerCase() });
         });
         languageListMemo.set(uiLang, list);
         return list;
@@ -5371,7 +5451,7 @@
         function populateLanguages(filterText = '') {
             langSelect.innerHTML = '';
             const ft = filterText.trim().toLowerCase();
-            ALL_LANG_ITEMS.filter(l => !ft || l.name.toLowerCase().includes(ft) || l.code.toLowerCase().includes(ft)).forEach(l => {
+            ALL_LANG_ITEMS.filter(l => !ft || (l.search && l.search.includes(ft)) || l.name.toLowerCase().includes(ft) || l.code.toLowerCase().includes(ft)).forEach(l => {
                 const opt = document.createElement('option');
                 opt.value = l.code;
                 opt.textContent = l.name;
@@ -5583,12 +5663,12 @@
     // ---------------------------------------------------------------------------
     // Draggable Floating Trigger & Hotkeys
     // ---------------------------------------------------------------------------
-    const triggerEl = document.createElement('div');
+    const triggerEl = applyNoTranslate(document.createElement('div'));
     triggerEl.id = 'ls-trigger';
     uiWrap.appendChild(triggerEl);
 
     function updateTriggerElement() {
-        triggerEl.className = `style-${config.triggerStyle || 'pill'}`;
+        triggerEl.className = `style-${config.triggerStyle || 'pill'} notranslate skiptranslate`;
         if (config.triggerStyle === 'dot') {
             triggerEl.innerHTML = '<span>🌐</span>';
         } else if (config.triggerStyle === 'dock') {
@@ -5645,9 +5725,20 @@
         if (!hasMoved) openSettingsDrawer();
     });
 
+    function isEditableKeyTarget(e) {
+        const path = typeof e.composedPath === 'function' ? e.composedPath() : [e.target];
+        for (const node of path) {
+            if (!node || typeof node !== 'object') continue;
+            const tag = node.tagName ? String(node.tagName).toUpperCase() : '';
+            if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+            if (node.isContentEditable) return true;
+        }
+        return false;
+    }
+
     window.addEventListener('keydown', (e) => {
         if (yieldedToExtension) return;
-        if (e.key === 'Alt' && config.badgeMorphTrigger === 'alt_hover' && lastHoveredBadgeEl) {
+        if (!isCapYielded('badges') && e.key === 'Alt' && config.badgeMorphTrigger === 'alt_hover' && lastHoveredBadgeEl) {
             openMorphOverlay(lastHoveredBadgeEl);
         }
         if (e.key === 'Escape') {
@@ -5655,7 +5746,8 @@
             closeMorphOverlay(true);
             if (drawer.style.display === 'flex') closeSettingsDrawer(true);
         }
-        if (e.altKey && (e.key === 's' || e.key === 'S')) {
+        if (!isCapYielded('drawer') && e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 's' || e.key === 'S')) {
+            if (isEditableKeyTarget(e)) return;
             e.preventDefault();
             if (drawer.style.display === 'flex') closeSettingsDrawer(true);
             else openSettingsDrawer();
@@ -5663,47 +5755,66 @@
     });
 
     window.addEventListener('keyup', (e) => {
-        if (yieldedToExtension) return;
+        if (isCapYielded('badges')) return;
         if (e.key === 'Alt' && config.badgeMorphTrigger === 'alt_hover') {
             closeMorphOverlay(false);
         }
     });
     window.addEventListener('blur', () => {
-        if (yieldedToExtension) return;
+        if (isCapYielded('badges')) return;
         if (config.badgeMorphTrigger === 'alt_hover') {
             closeMorphOverlay(false);
         }
     });
 
-    // Cross-World Auto-Yield Teardown: if MV3 Extension boots after UserScript, cleanly tear down UserScript UI & observers
-    function teardownForExtension() {
-        if (yieldedToExtension) return;
-        yieldedToExtension = true;
-        badgeScanGen++;
-        pendingObserveLinks.clear();
-        clearTimeout(cardShowTimer);
-        clearTimeout(cardHideTimer);
-        clearTimeout(transitTimer);
-        try { linkObserver.disconnect(); } catch (e) {}
-        try { domObserver.disconnect(); } catch (e) {}
-        closeMorphOverlay(true);
-        hideHoverCard();
-        document.querySelectorAll('.ls-badge').forEach(b => {
-            if (b._lsLink && b._lsLink._lsBadge === b) delete b._lsLink._lsBadge;
-            b.remove();
-        });
-        document.querySelectorAll('a[data-ls-us-observed], a[data-ls-us-processed]').forEach(a => {
-            delete a.dataset.lsUsObserved;
-            delete a.dataset.lsUsProcessed;
-            delete a._lsBadge;
-        });
-        try { hostEl.remove(); } catch (e) {}
-        try { badgeStyleEl.remove(); } catch (e) {}
+    // Capability-Negotiated Mutual-DLC Teardown: yields EVERY overlapping module advertised by Extension
+    function teardownForExtension(ev) {
+        const caps = readExtensionCapabilities(ev?.detail?.capabilities);
+        for (const c of caps) yieldedCaps.add(c);
+        const allCoreCovered = CORE_OVERLAP_CAPS.every(c => yieldedCaps.has(c));
+
+        if (yieldedCaps.has('badges')) {
+            badgeScanGen++;
+            pendingObserveLinks.clear();
+            try { linkObserver.disconnect(); } catch (e) {}
+            try { domObserver.disconnect(); } catch (e) {}
+            closeMorphOverlay(true);
+            document.querySelectorAll('.ls-badge').forEach(b => {
+                if (b._lsLink && b._lsLink._lsBadge === b) delete b._lsLink._lsBadge;
+                b.remove();
+            });
+            document.querySelectorAll('a[data-ls-us-observed], a[data-ls-us-processed]').forEach(a => {
+                delete a.dataset.lsUsObserved;
+                delete a.dataset.lsUsProcessed;
+                delete a._lsBadge;
+            });
+            try { badgeStyleEl.remove(); } catch (e) {}
+        }
+        if (yieldedCaps.has('card')) {
+            clearTimeout(cardShowTimer);
+            clearTimeout(cardHideTimer);
+            clearTimeout(transitTimer);
+            hideHoverCard();
+        }
+        if (yieldedCaps.has('drawer')) {
+            closeSettingsDrawer(true);
+            try { triggerEl.style.display = 'none'; } catch (e) {}
+        }
+        if (allCoreCovered) {
+            if (!yieldedToExtension) {
+                yieldedToExtension = true;
+                try { hostEl.remove(); } catch (e) {}
+                notifyUserDlcHooks(yieldedCaps);
+            }
+        } else if (caps.size > 0) {
+            notifyUserDlcHooks(yieldedCaps);
+        }
     }
-    window.addEventListener('linkscope:ext-ready', teardownForExtension, { once: true });
+    window.addEventListener('linkscope:ext-ready', teardownForExtension);
+    if (initialExtCaps.size > 0) teardownForExtension({ detail: { capabilities: Array.from(initialExtCaps) } });
 
     if (typeof GM_registerMenuCommand !== 'undefined') {
-        GM_registerMenuCommand('⚙️ LinkScope Settings (Alt+S)', () => { if (!yieldedToExtension) openSettingsDrawer(); });
+        GM_registerMenuCommand('⚙️ LinkScope Settings (Alt+S)', () => { if (!isCapYielded('drawer')) openSettingsDrawer(); });
         GM_registerMenuCommand('📄 Export Page HTML War-Room', () => { if (!yieldedToExtension) exportHtmlWarRoomReport(); });
         GM_registerMenuCommand('🧹 Clear LinkScope Cache', () => {
             if (yieldedToExtension) return;
@@ -5722,27 +5833,30 @@
     // Initialization & Throttled MutationObserver
     // ---------------------------------------------------------------------------
     getTranslatedUI(getActiveLang()).then(ui => {
-        if (yieldedToExtension || (document.documentElement && document.documentElement.dataset.linkscopeExt === 'active')) {
+        if (document.documentElement && document.documentElement.dataset.linkscopeExt === 'active') {
             teardownForExtension();
-            return;
         }
+        if (yieldedToExtension) return;
         currentUI = ui;
-        updateTriggerElement();
-        scanPageLinks();
+        if (!isCapYielded('drawer')) updateTriggerElement();
+        if (!isCapYielded('badges')) scanPageLinks();
     });
 
     let mutationQueued = false;
     const domObserver = new MutationObserver(() => {
-        if (yieldedToExtension || !config.badgeEnabled || mutationQueued) return;
+        if (isCapYielded('badges') || !config.badgeEnabled || mutationQueued) return;
         if (document.documentElement && document.documentElement.dataset.linkscopeExt === 'active') {
             teardownForExtension();
-            return;
+            if (isCapYielded('badges')) return;
         }
         mutationQueued = true;
         setTimeout(() => {
             mutationQueued = false;
-            scanPageLinks();
+            if (!isCapYielded('badges')) scanPageLinks();
         }, 180);
     });
     domObserver.observe(document.body, { childList: true, subtree: true });
+    if (isCapYielded('badges')) {
+        try { domObserver.disconnect(); } catch (e) {}
+    }
 })();

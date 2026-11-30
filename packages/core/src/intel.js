@@ -136,14 +136,18 @@ export async function resolveDNS(domain, { provider = 'google', httpFetch = defa
 
 export async function queryOnlineGeoIP(ip, { httpFetch = defaultHttpFetch } = {}) {
     if (!ip || isPrivateOrLocalIp(ip)) return null;
+    const targetIp = String(ip).trim().toLowerCase();
+    const isValidIso2 = (cc) => typeof cc === 'string' && /^[a-z]{2}$/i.test(cc.trim());
     // 1. ipwho.is
     try {
         const res = await httpFetch(`https://ipwho.is/${encodeURIComponent(ip)}`, { timeout: 3000 });
         if (res && res.status === 200) {
             const data = JSON.parse(res.text);
-            if (data && data.success !== false && data.country_code) {
+            const returnedIp = typeof data?.ip === 'string' ? data.ip.trim().toLowerCase() : '';
+            if (data && data.success !== false && isValidIso2(data.country_code) && (!returnedIp || returnedIp === targetIp)) {
                 return {
-                    code: String(data.country_code).toLowerCase(),
+                    ip: returnedIp || targetIp,
+                    code: String(data.country_code).trim().toLowerCase(),
                     rawCountry: data.country || '',
                     city: data.city || '-',
                     isp: data.connection?.isp || data.connection?.org || data.isp || '-',
@@ -159,9 +163,11 @@ export async function queryOnlineGeoIP(ip, { httpFetch = defaultHttpFetch } = {}
         const res = await httpFetch(`https://free.freeipapi.com/api/v1/json/${encodeURIComponent(ip)}`, { timeout: 3000 });
         if (res && res.status === 200) {
             const data = JSON.parse(res.text);
-            if (data && data.countryCode) {
+            const returnedIp = typeof data?.ipAddress === 'string' ? data.ipAddress.trim().toLowerCase() : '';
+            if (data && isValidIso2(data.countryCode) && (!returnedIp || returnedIp === targetIp)) {
                 return {
-                    code: String(data.countryCode).toLowerCase(),
+                    ip: returnedIp || targetIp,
+                    code: String(data.countryCode).trim().toLowerCase(),
                     rawCountry: data.countryName || '',
                     city: data.cityName || '-',
                     isp: data.asnOrganization || '-',
@@ -177,9 +183,10 @@ export async function queryOnlineGeoIP(ip, { httpFetch = defaultHttpFetch } = {}
         const res = await httpFetch(`https://rdap.arin.net/registry/ip/${encodeURIComponent(ip)}`, { timeout: 3500 });
         if (res && res.status === 200) {
             const data = JSON.parse(res.text);
-            if (data && data.country) {
+            if (data && isValidIso2(data.country)) {
                 return {
-                    code: String(data.country).toLowerCase(),
+                    ip: targetIp,
+                    code: String(data.country).trim().toLowerCase(),
                     rawCountry: data.country,
                     city: '-',
                     isp: data.name || '-',
@@ -191,6 +198,48 @@ export async function queryOnlineGeoIP(ip, { httpFetch = defaultHttpFetch } = {}
     } catch (e) {}
 
     return null;
+}
+
+/**
+ * Reconcile Offline BGP/RIR GeoIP (`offlineHit`) with Online Physical PoP GeoIP (`online`).
+ * Guarantees country code, rawCountry, and city NEVER mismatch (e.g., AWS CloudFront RIR US vs physical TW Taipei PoP).
+ */
+export function mergeOfflineAndOnlineGeo({ ip = '', offlineHit = null, online = null, existing = null } = {}) {
+    const cleanIp = String(ip || '').trim().toLowerCase();
+    const isValidIso2 = (cc) => typeof cc === 'string' && /^[a-z]{2}$/i.test(cc.trim());
+    const existingSameIp = Boolean(existing && (!existing.ip || String(existing.ip).trim().toLowerCase() === cleanIp));
+
+    let code = offlineHit?.code ? String(offlineHit.code).trim().toLowerCase() : (existingSameIp && existing?.code ? String(existing.code).trim().toLowerCase() : '');
+    let rawCountry = existingSameIp && existing?.rawCountry && (!code || String(existing.code || '').trim().toLowerCase() === code) ? existing.rawCountry : '';
+    let city = existingSameIp && existing?.city && existing.city !== '-' && (!code || String(existing.code || '').trim().toLowerCase() === code) ? existing.city : '-';
+    let isp = offlineHit ? (offlineHit.asn ? `${offlineHit.isp} (${offlineHit.asn})` : offlineHit.isp) : (existingSameIp && existing?.isp ? existing.isp : '-');
+    let asn = offlineHit?.asn || (existingSameIp && existing?.asn ? existing.asn : '');
+    let geoSource = offlineHit ? 'offline:lsgp' : (existingSameIp && existing?.geoSource ? existing.geoSource : '');
+
+    if (online && typeof online === 'object') {
+        const onlineIpOk = !online.ip || !cleanIp || String(online.ip).trim().toLowerCase() === cleanIp;
+        const onlineCode = isValidIso2(online.code) ? String(online.code).trim().toLowerCase() : '';
+        const isPhysicalGeoSource = online.source === 'online:ipwho' || online.source === 'online:freeipapi';
+
+        if (onlineIpOk && onlineCode) {
+            if (isPhysicalGeoSource) {
+                // Physical PoP GeoIP overrides RIR registration country so country & city are 100% consistent
+                code = onlineCode;
+                rawCountry = online.rawCountry || '';
+                city = (online.city && online.city !== '-') ? String(online.city).trim() : '-';
+            } else if (!code) {
+                code = onlineCode;
+                rawCountry = online.rawCountry || '';
+            }
+            if ((!offlineHit || !offlineHit.isp || offlineHit.isp.startsWith('AS')) && online.isp && online.isp !== '-') {
+                isp = online.asn ? `${online.isp} (${online.asn})` : online.isp;
+                asn = online.asn || asn;
+            }
+            geoSource = offlineHit ? 'offline:lsgp+city' : (online.source || 'online');
+        }
+    }
+
+    return { code, rawCountry, city, isp, asn, geoSource };
 }
 
 export async function fetchShodanInternetDB(ip, { httpFetch = defaultHttpFetch } = {}) {

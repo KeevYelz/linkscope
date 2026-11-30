@@ -20,12 +20,29 @@ import {
 import { createTranslator } from './i18n.js';
 
 let config = { ...DEFAULT_EXTENSION_CONFIG };
+let activeDict = null;
 let i18n = createTranslator('auto');
 let currentIntel = { tabId: null, host: '', url: '', items: [], focusedDomain: '', dbStats: null };
 let activeFilter = 'all';
 let activeCountryFilter = '';
 let searchQuery = '';
 let toastTimer = null;
+
+// Support Firefox Android standalone-tab fallback (`sidepanel.html?tabId=123`)
+const pinnedTabId = (() => {
+    try {
+        const raw = new URLSearchParams(window.location.search).get('tabId');
+        const n = Number(raw);
+        return Number.isInteger(n) && n > 0 ? n : null;
+    } catch (e) {
+        return null;
+    }
+})();
+
+function getNavLangs() {
+    if (Array.isArray(navigator.languages) && navigator.languages.length) return Array.from(navigator.languages);
+    return [navigator.language || 'en'];
+}
 
 function sendBg(msg) {
     return new Promise((resolve) => {
@@ -84,14 +101,21 @@ function downloadTextFile(filename, content, mime) {
     setTimeout(() => URL.revokeObjectURL(url), 2500);
 }
 
-function applyThemeAndI18n() {
+function applyThemeAndI18n(i18nBundle = null) {
+    if (i18nBundle && typeof i18nBundle === 'object' && i18nBundle.dict) {
+        activeDict = i18nBundle.dict;
+    }
     let th = config.uiTheme || 'auto';
     if (th === 'auto') {
         th = window.matchMedia('(prefers-color-scheme: light)').matches ? 'frosted' : 'obsidian';
     }
-    document.body.className = `theme-${th}`;
+    document.body.className = `theme-${th} notranslate`;
     document.documentElement.style.setProperty('--accent', config.accentColor || '#3b82f6');
-    i18n = createTranslator(config.lang);
+    i18n = createTranslator(config.lang, getNavLangs(), activeDict, {
+        customLangInput: config.customLangInput
+    });
+    document.documentElement.dir = i18n.rtl ? 'rtl' : 'ltr';
+    document.documentElement.lang = i18n.locale || 'en';
     document.querySelectorAll('[data-i18n]').forEach(el => {
         const key = el.getAttribute('data-i18n');
         if (key) el.textContent = i18n.t(key);
@@ -290,7 +314,9 @@ function getFilteredItems() {
         if (activeFilter === 'redirect' && !(it.isRedirect || (it.strippedCount || 0) > 0)) return false;
         if (activeFilter === 'cloud' && !it.provider) return false;
         if (q) {
-            const hay = `${it.finalDom || ''} ${it.ip || ''} ${it.country || ''} ${it.city || ''} ${it.code || ''} ${it.isp || ''} ${it.provider || ''} ${(it.vulns || []).join(' ')}`.toLowerCase();
+            const enCountry = it.code ? formatCountryName(it.code, it.country || '', { lang: 'en', nameFormat: 'en' }) : (it.country || '');
+            const locCountry = it.code ? formatCountryName(it.code, it.country || '', { lang: i18n.locale, nameFormat: 'local' }) : '';
+            const hay = `${it.finalDom || ''} ${it.ip || ''} ${it.country || ''} ${enCountry} ${locCountry} ${it.city || ''} ${it.code || ''} ${it.isp || ''} ${it.provider || ''} ${(it.vulns || []).join(' ')}`.toLowerCase();
             if (!hay.includes(q)) return false;
         }
         return true;
@@ -428,7 +454,7 @@ function renderAll() {
 }
 
 async function refreshActiveTabIntel() {
-    const res = await sendBg({ type: 'LS_GET_TAB_INTEL' });
+    const res = await sendBg({ type: 'LS_GET_TAB_INTEL', tabId: pinnedTabId || undefined });
     if (res?.ok && res.intel) {
         currentIntel = res.intel;
         renderAll();
@@ -455,7 +481,7 @@ function bindEvents() {
     });
 
     document.getElementById('wr-rescan').addEventListener('click', async () => {
-        await sendBg({ type: 'LS_RESCAN_TAB' });
+        await sendBg({ type: 'LS_RESCAN_TAB', tabId: pinnedTabId || undefined });
         showToast(`🔄 ${i18n.t('toastRescanning')}`);
     });
 
@@ -495,9 +521,19 @@ function bindEvents() {
         if (!msg || typeof msg !== 'object') return;
         if (msg.type === 'LS_CONFIG_UPDATED' && msg.config) {
             config = normalizeExtensionConfig(msg.config);
-            applyThemeAndI18n();
+            applyThemeAndI18n(msg.i18n || null);
+            renderAll();
+        } else if (msg.type === 'LS_I18N_UPDATED' && msg.i18n) {
+            applyThemeAndI18n(msg.i18n);
             renderAll();
         } else if (msg.type === 'LS_TAB_INTEL_UPDATED' && msg.intel) {
+            if (pinnedTabId) {
+                if (msg.tabId === pinnedTabId) {
+                    currentIntel = msg.intel;
+                    renderAll();
+                }
+                return;
+            }
             chrome.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
                 if (!tab || tab.id === msg.tabId) {
                     currentIntel = msg.intel;
@@ -508,20 +544,20 @@ function bindEvents() {
     });
 
     chrome.tabs?.onActivated?.addListener(() => {
-        refreshActiveTabIntel();
+        if (!pinnedTabId) refreshActiveTabIntel();
     });
     chrome.windows?.onFocusChanged?.addListener((winId) => {
-        if (winId !== chrome.windows.WINDOW_ID_NONE) refreshActiveTabIntel();
+        if (!pinnedTabId && winId !== chrome.windows.WINDOW_ID_NONE) refreshActiveTabIntel();
     });
 }
 
 async function init() {
     bindEvents();
-    const cfgRes = await sendBg({ type: 'LS_GET_CONFIG' });
+    const cfgRes = await sendBg({ type: 'LS_GET_CONFIG', navLangs: getNavLangs() });
     if (cfgRes?.ok && cfgRes.config) {
         config = normalizeExtensionConfig(cfgRes.config);
     }
-    applyThemeAndI18n();
+    applyThemeAndI18n(cfgRes?.i18n || null);
     await refreshActiveTabIntel();
 }
 

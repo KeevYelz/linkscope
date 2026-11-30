@@ -1,10 +1,11 @@
 {
   "name": "linkscope",
-  "version": "2.2.1",
+  "version": "2.3.0",
   "private": true,
   "description": "LinkScope — Hyperlink IP, 0ms Offline GeoIP, Kinetic Morphing Badge, Redirect & Threat Intelligence Suite (UserScript, MV3 Browser Extension, and Cloud War-Room)",
   "scripts": {
     "build:geoip": "node scripts/build-geoip-db.mjs",
+    "build:i18n": "node scripts/build-i18n-packs.mjs",
     "build:icons": "node scripts/generate-icons.mjs",
     "build:extension": "node scripts/build-extension.mjs",
     "build:previews": "node scripts/generate-store-previews.mjs",

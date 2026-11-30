@@ -447,11 +447,11 @@ body.theme-frosted .wr-offline-badge {
 
 .link-card.risk-high,
 .link-card.risk-critical {
-  border-left: 3px solid #ef4444;
+  border-inline-start: 3px solid #ef4444;
 }
 
 .link-card.risk-medium {
-  border-left: 3px solid #f59e0b;
+  border-inline-start: 3px solid #f59e0b;
 }
 
 .lc-top {
@@ -736,4 +736,16 @@ body.theme-frosted .lc-cloud {
     font-size: 10.2px;
     gap: 3px;
   }
+}
+
+/* Keep SVG topology graph, IPs, and redirect arrows strictly LTR even when UI is RTL */
+#topology-container,
+#topology-container svg,
+.lc-meta code,
+.wr-offline-pill {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.wr-offline-pill {
+  white-space: nowrap;
 }

@@ -3,7 +3,7 @@
   "default_locale": "en",
   "name": "__MSG_extName__",
   "short_name": "__MSG_extShortName__",
-  "version": "2.2.1",
+  "version": "2.3.0",
   "description": "__MSG_extDescription__",
   "icons": {
     "16": "icons/icon-16.png",
@@ -37,6 +37,14 @@
   },
   "side_panel": {
     "default_path": "src/sidepanel.html"
+  },
+  "commands": {
+    "toggle-studio": {
+      "suggested_key": {
+        "default": "Alt+Shift+S"
+      },
+      "description": "__MSG_cmdToggleStudio__"
+    }
   },
   "content_scripts": [
     {

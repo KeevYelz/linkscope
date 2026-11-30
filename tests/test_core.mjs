@@ -13,14 +13,19 @@ import {
     FLAG_BUILDERS, SUPPORTED_FLAG_CODES, renderCountryFlagSvg,
     CLOUD_PROVIDER_LINKS, ASN_CLOUD_MAP, detectCloudProvider,
     unwrapSingleStatic, stripUrlTrackers, resolveUrlStatic, resolveFinalUrl, extractHtmlRedirect,
-    getDohEndpoints, resolveDNS, fetchShodanInternetDB, fetchLiveRDAP, resolveContextualUtility,
+    getDohEndpoints, resolveDNS, queryOnlineGeoIP, mergeOfflineAndOnlineGeo, fetchShodanInternetDB, fetchLiveRDAP, resolveContextualUtility,
     createConcurrencyQueue,
     encodeLsgpV1, OfflineGeoIPDatabase,
     computeBadgeMorphPlan, renderMorphBadgeHtml, hasBadgeMorphDelta, buildMorphBadgeCss, MORPH_PRESETS,
     normalizeExtensionConfig, getResolvedThemePalette, formatCountryName,
     buildMarkdownSecurityCard, buildCsvReport, buildPageMarkdownDigest, buildHtmlWarRoomReport
 } from '../packages/core/src/index.js';
-import { EXT_I18N, SUPPORTED_EXT_LANGS, createTranslator, resolveExtLang, resolveDisplayLocale } from '../apps/extension/src/i18n.js';
+import {
+    EXT_I18N_EN, FULL_GOOGLE_LANG_CODES, QUICK_LANGS, SUPPORTED_EXT_LANGS, RTL_LANGS,
+    isRtlLang, canonicalizeLangCode, detectSmartAutoLang, resolveExtLang, resolveDisplayLocale,
+    computeI18nSourceHash, buildFullLanguageList, createTranslator,
+    loadI18nPackFromGzip, resolveDictFromPack
+} from '../apps/extension/src/i18n.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -252,7 +257,7 @@ async function main() {
     assert(formatCountryName('TW', 'Taiwan', { lang: 'zh-TW', nameFormat: 'bilingual' }).includes('Taiwan'));
     console.log('✓ Reports & Themes passed.');
 
-    console.log('=== [Core 9/9] Phase 2.5 Hardening: Zero-Reflow Resting Mode, Concurrency Queue, 10-Lang i18n & Locale Preservation ===');
+    console.log('=== [Core 9/10] Phase 2.6: Zero-Reflow Resting Mode, Concurrency Queue, 196+ Compressed Offline i18n Pack & RTL ===');
     // 1. Resting-only badge HTML has zero expandable tracks (mathematically 0px reflow)
     const restingHtml = renderMorphBadgeHtml(sampleInfo, MORPH_PRESETS.country_telemetry, { renderState: 'resting' });
     assert(!restingHtml.includes('ls-mtrack-expand') && !restingHtml.includes('ls-mtrack-normal'), 'Resting badge must contain zero morph tracks');
@@ -281,49 +286,186 @@ async function main() {
     assert.strictEqual(jobResults[23], 46, 'Queue must continue draining cleanly after transient error');
     assert.strictEqual(q.stats().active, 0);
 
-    // 3. Extension 10-language UI dictionaries + real browser Intl.DisplayNames locale preservation
-    const expectedLangs = ['en', 'zh-TW', 'zh-CN', 'ja', 'ko', 'de', 'fr', 'es', 'pt-BR', 'ru'];
-    const enKeys = Object.keys(EXT_I18N.en);
-    assert.strictEqual(SUPPORTED_EXT_LANGS.length, 11, 'Expected Auto + 10 built-in UI languages');
-    for (const lc of expectedLangs) {
-        assert(EXT_I18N[lc], `Missing built-in dictionary for ${lc}`);
+    // 3. 196+ Language Compressed Offline Pack (`assets/i18n/packs.json.gz`), Dead-Key Purge, Smart Auto-Detect & RTL
+    const packGzPath = path.join(ROOT, 'apps', 'extension', 'assets', 'i18n', 'packs.json.gz');
+    assert(fs.existsSync(packGzPath), 'Missing compiled 196+ language pack apps/extension/assets/i18n/packs.json.gz');
+    const packGzBytes = fs.readFileSync(packGzPath);
+    assert(packGzBytes.length > 200_000 && packGzBytes.length < 700_000, `Expected compact packs.json.gz (200-700 KB), got ${(packGzBytes.length / 1024).toFixed(1)} KB`);
+    const pack = await loadI18nPackFromGzip(packGzBytes);
+    const packLangKeys = Object.keys(pack.langs);
+    assert(packLangKeys.length >= 194, `Expected >=194 canonical packs in packs.json.gz, got ${packLangKeys.length}`);
+    const nonAutoCodes = FULL_GOOGLE_LANG_CODES.filter(c => c !== 'auto');
+    assert(nonAutoCodes.length >= 196, `Expected >=196 Google lang codes, got ${nonAutoCodes.length}`);
+    assert.strictEqual(QUICK_LANGS.length, 7, 'Expected 7 quick-select language chips');
+    assert(SUPPORTED_EXT_LANGS.length >= 11);
+
+    // Dead keys stripped from EXT_I18N_EN
+    for (const deadKey of ['chkShodan', 'appName', 'tagline', 'offlineDbReady']) {
+        assert.strictEqual(Object.prototype.hasOwnProperty.call(EXT_I18N_EN, deadKey), false, `Dead i18n key "${deadKey}" must stay removed`);
+    }
+
+    // Verify all 196+ codes resolve cleanly from packs.json.gz with complete keys
+    for (const code of nonAutoCodes) {
+        const res = resolveDictFromPack(pack, code);
+        assert(res.dict && typeof res.dict.studioTitle === 'string' && res.dict.studioTitle.length > 0, `Missing translation for ${code}`);
+    }
+    const enKeys = Object.keys(EXT_I18N_EN);
+    const spotlightLangs = ['en', 'zh-TW', 'zh-CN', 'ja', 'ko', 'de', 'fr', 'es', 'pt-BR', 'ru', 'ar', 'he', 'is', 'vi', 'hi'];
+    for (const lc of spotlightLangs) {
+        const { dict, matchedCode } = resolveDictFromPack(pack, lc);
+        assert.strictEqual(matchedCode, lc, `Expected exact pack match for ${lc}, got ${matchedCode}`);
         for (const k of enKeys) {
-            assert(typeof EXT_I18N[lc][k] === 'string' && EXT_I18N[lc][k].length > 0, `Missing i18n key "${k}" in "${lc}"`);
+            assert(typeof dict[k] === 'string' && dict[k].length > 0, `Missing i18n key "${k}" in "${lc}"`);
         }
+    }
+    assert(resolveDictFromPack(pack, 'zh-TW').dict.studioTitle.includes('LinkScope'), 'zh-TW studioTitle must preserve LinkScope brand');
+    assert(resolveDictFromPack(pack, 'zh-CN').dict.studioTitle.includes('LinkScope'), 'zh-CN studioTitle must preserve LinkScope brand');
+    assert.strictEqual(resolveDictFromPack(pack, 'iw').matchedCode, 'he', 'Legacy alias iw must map to he');
+    assert.strictEqual(resolveDictFromPack(pack, 'jw').matchedCode, 'jv', 'Legacy alias jw must map to jv');
+    assert.strictEqual(resolveDictFromPack(pack, 'zh-HK').matchedCode, 'zh-TW', 'zh-HK must map to zh-TW');
+
+    // Verify all 10 Chrome/Firefox _locales/*/messages.json include v2.3.0 context menus & commands
+    for (const lc of ['en', 'zh-TW', 'zh-CN', 'ja', 'ko', 'de', 'fr', 'es', 'pt-BR', 'ru']) {
         const localeDir = lc.replace('-', '_');
         const msgFile = path.join(ROOT, 'apps', 'extension', '_locales', localeDir, 'messages.json');
         assert(fs.existsSync(msgFile), `Missing _locales/${localeDir}/messages.json`);
         const parsedMsgs = JSON.parse(fs.readFileSync(msgFile, 'utf8'));
-        assert(parsedMsgs.extName?.message && parsedMsgs.ctxInspectWarRoom?.message, `Incomplete _locales/${localeDir}/messages.json`);
+        for (const reqKey of ['extName', 'ctxInspectWarRoom', 'ctxOpenStudio', 'ctxExportHtml', 'ctxClearCache', 'cmdToggleStudio']) {
+            assert(parsedMsgs[reqKey]?.message, `Missing _locales/${localeDir}/messages.json key "${reqKey}"`);
+        }
     }
-    const jaAuto = createTranslator('auto', 'ja-JP');
+
+    // RTL detection, smart auto-detect, Intl.DisplayNames preservation, and unlisted custom BCP-47 tag fallback
+    for (const rtlTag of ['ar', 'ar-EG', 'he', 'iw', 'fa', 'ur', 'yi', 'ps', 'sd', 'ug', 'ckb']) {
+        assert.strictEqual(isRtlLang(rtlTag), true, `Expected ${rtlTag} to be RTL`);
+    }
+    for (const ltrTag of ['en', 'zh-TW', 'ja', 'de', 'fr', 'ru', '']) {
+        assert.strictEqual(isRtlLang(ltrTag), false, `Expected ${ltrTag} to be LTR`);
+    }
+    assert.strictEqual(detectSmartAutoLang(['en-US', 'zh-TW'], 'en'), 'zh-TW');
+    assert.strictEqual(detectSmartAutoLang(['en-US'], 'zh-Hant'), 'zh-TW');
+    assert.strictEqual(detectSmartAutoLang(['de-DE'], 'en'), 'de-DE');
+
+    const jaPack = resolveDictFromPack(pack, 'ja-JP');
+    const jaAuto = createTranslator('auto', 'ja-JP', jaPack.dict);
     assert.strictEqual(jaAuto.lang, 'ja');
     assert.strictEqual(jaAuto.locale, 'ja-JP');
+    assert.strictEqual(jaAuto.rtl, false);
     assert.strictEqual(formatCountryName('US', 'United States', { lang: jaAuto.locale }), 'アメリカ合衆国');
-    const deAuto = createTranslator('auto', 'de-DE');
-    assert.strictEqual(deAuto.lang, 'de');
-    assert.strictEqual(deAuto.locale, 'de-DE');
-    assert.strictEqual(formatCountryName('US', 'United States', { lang: deAuto.locale }), 'Vereinigte Staaten');
-    // Unlisted browser locale (e.g. Italian) falls back to EN UI but PRESERVES Italian country names via Intl.DisplayNames!
-    const itAuto = createTranslator('auto', 'it-IT');
-    assert.strictEqual(itAuto.lang, 'en');
-    assert.strictEqual(itAuto.locale, 'it-IT');
-    assert.strictEqual(formatCountryName('US', 'United States', { lang: itAuto.locale }), 'Stati Uniti');
+
+    const arPack = resolveDictFromPack(pack, 'ar-EG');
+    const arCustom = createTranslator('auto', 'en-US', arPack.dict, { customLangInput: 'ar-EG' });
+    assert.strictEqual(arCustom.lang, 'ar');
+    assert.strictEqual(arCustom.locale, 'ar-EG');
+    assert.strictEqual(arCustom.rtl, true);
+    assert(arCustom.t('saveApplyBtn') !== EXT_I18N_EN.saveApplyBtn, 'Arabic pack must translate saveApplyBtn');
+
+    // Unlisted custom BCP-47 tag (e.g. Swiss German `gsw-CH`) falls back cleanly to EN UI while preserving locale for Intl.DisplayNames
+    const gswPack = resolveDictFromPack(pack, 'gsw-CH');
+    assert.strictEqual(gswPack.matchedCode, 'en');
+    assert.strictEqual(gswPack.exactMatch, false);
+    const gswTr = createTranslator('auto', 'en-US', gswPack.dict, { customLangInput: 'gsw-CH' });
+    assert.strictEqual(gswTr.locale, 'gsw-CH');
+    assert.strictEqual(gswTr.rtl, false);
     assert.strictEqual(resolveExtLang('zh-Hant-HK'), 'zh-TW');
     assert.strictEqual(resolveDisplayLocale('auto', 'vi-VN'), 'vi-VN');
+    assert(/^[0-9a-f]{8}$/.test(computeI18nSourceHash()), 'computeI18nSourceHash must return 8-char hex');
+    assert(buildFullLanguageList('en').length >= 197, 'buildFullLanguageList must return Auto + >=196 languages');
 
-    // 4. Numeric zero preservation & config key whitelisting / theme sanitization
-    const zeroCfg = normalizeExtensionConfig({ hoverDelay: 0, badgeRadius: 0, uiTheme: 'evil-injection', badgeTheme: 'bad', unknownJunkKey: 'shouldStrip' });
+    // 4. Numeric zero preservation & config key whitelisting / theme + relay sanitization
+    const zeroCfg = normalizeExtensionConfig({
+        hoverDelay: 0, badgeRadius: 0, uiTheme: 'evil-injection', badgeTheme: 'bad',
+        triggerStyle: 'invalid-style', i18nRelayUrl: 'http://insecure.example/tr',
+        customLangInput: 'ar-EG', unknownJunkKey: 'shouldStrip'
+    });
     assert.strictEqual(zeroCfg.hoverDelay, 0, 'hoverDelay: 0 must not snap back to 160ms');
     assert.strictEqual(zeroCfg.badgeRadius, 0, 'badgeRadius: 0 must not snap back to 6px');
     assert.strictEqual(zeroCfg.uiTheme, 'auto', 'Invalid uiTheme must sanitize to auto');
     assert.strictEqual(zeroCfg.badgeTheme, 'auto', 'Invalid badgeTheme must sanitize to auto');
+    assert.strictEqual(zeroCfg.triggerStyle, 'dock', 'Invalid triggerStyle must sanitize to dock');
+    assert.strictEqual(zeroCfg.i18nRelayUrl, '', 'Non-HTTPS i18nRelayUrl must be rejected');
+    assert.strictEqual(zeroCfg.customLangInput, 'ar-EG', 'Valid customLangInput must be preserved');
     assert.strictEqual(Object.prototype.hasOwnProperty.call(zeroCfg, 'unknownJunkKey'), false, 'Unknown imported config keys must be stripped');
+    const validRelayCfg = normalizeExtensionConfig({ triggerStyle: 'pill', i18nRelayUrl: 'https://relay.example.dev/translate', i18nRelayUrl2: 'x' });
+    assert.strictEqual(validRelayCfg.triggerStyle, 'pill');
+    assert.strictEqual(validRelayCfg.i18nRelayUrl, 'https://relay.example.dev/translate');
     const zeroRadiusCss = buildMorphBadgeCss(zeroCfg);
     assert(zeroRadiusCss.includes('border-radius: 0px'), 'buildMorphBadgeCss must preserve 0px border-radius');
-    console.log('✓ Zero-reflow resting mode, concurrency queue, 10-language i18n, locale preservation & config sanitization passed.');
+    console.log(`✓ Zero-reflow resting mode, concurrency queue, ${packLangKeys.length}-lang packs.json.gz, RTL & config sanitization passed.`);
 
-    console.log('\n🎉 ALL 9 @linkscope/core UNIT SUITES PASSED (100%)!');
+    console.log('=== [Core 10/10] Regression Tests: Country/City PoP Reconciliation, Translator-Exclusion Shield, Google Ping & detectPhishing ===');
+    // 1. User Screenshot Bug #1: AWS CloudFront 3.169.55.118 (Offline US RIR vs Physical TW Taipei PoP)
+    const mergedCfPoP = mergeOfflineAndOnlineGeo({
+        ip: '3.169.55.118',
+        offlineHit: { code: 'us', isp: 'AMAZON-02 - Amazon.com, Inc.', asn: 'AS16509' },
+        online: { ip: '3.169.55.118', code: 'tw', rawCountry: 'Taiwan', city: 'Taipei', isp: 'Amazon.com, Inc.', asn: 'AS16509', source: 'online:ipwho' }
+    });
+    assert.strictEqual(mergedCfPoP.code, 'tw', 'Physical PoP GeoIP must reconcile code to TW so US flag is NEVER paired with Taipei');
+    assert.strictEqual(mergedCfPoP.rawCountry, 'Taiwan');
+    assert.strictEqual(mergedCfPoP.city, 'Taipei');
+    assert.strictEqual(mergedCfPoP.geoSource, 'offline:lsgp+city');
+
+    // Reject mismatched online.ip (e.g. proxy returning requester IP instead of queried IP)
+    const rejectedMismatch = mergeOfflineAndOnlineGeo({
+        ip: '3.169.55.118',
+        offlineHit: { code: 'us', isp: 'AMAZON-02', asn: 'AS16509' },
+        online: { ip: '114.32.10.20', code: 'tw', rawCountry: 'Taiwan', city: 'Taipei', source: 'online:ipwho' }
+    });
+    assert.strictEqual(rejectedMismatch.code, 'us', 'Mismatched online.ip must be ignored');
+    assert.strictEqual(rejectedMismatch.city, '-', 'Mismatched online.ip must NEVER attach requester city Taipei');
+
+    // Never inherit stale city across differing countries
+    const noStaleCrossCountry = mergeOfflineAndOnlineGeo({
+        ip: '3.169.55.118',
+        offlineHit: { code: 'tw', isp: 'HiNet', asn: 'AS3462' },
+        existing: { ip: '3.169.55.118', code: 'us', rawCountry: 'United States', city: 'Ashburn' }
+    });
+    assert.strictEqual(noStaleCrossCountry.code, 'tw');
+    assert.strictEqual(noStaleCrossCountry.city, '-', 'Must not inherit US city Ashburn onto TW offline hit');
+
+    // queryOnlineGeoIP() must reject mismatched data.ip from ipwho.is and fall back cleanly to freeipapi
+    const onlineValidated = await queryOnlineGeoIP('3.169.55.118', {
+        httpFetch: async (url) => {
+            if (url.includes('ipwho.is')) {
+                return { status: 200, text: JSON.stringify({ success: true, ip: '114.32.10.20', country_code: 'TW', country: 'Taiwan', city: 'Taipei' }) };
+            }
+            if (url.includes('free.freeipapi.com')) {
+                return { status: 200, text: JSON.stringify({ ipAddress: '3.169.55.118', countryCode: 'US', countryName: 'United States', cityName: 'Ashburn', asn: '16509', asnOrganization: 'Amazon.com' }) };
+            }
+            return { status: 404, text: '{}' };
+        }
+    });
+    assert.strictEqual(onlineValidated?.source, 'online:freeipapi', 'queryOnlineGeoIP must reject mismatched ipwho.is IP and fall back to freeipapi');
+    assert.strictEqual(onlineValidated?.code, 'us');
+    assert.strictEqual(onlineValidated?.city, 'Ashburn');
+
+    // 2. User Screenshot Bug #2: Translator-Exclusion Shield (prevents "123ms 123毫秒" bilingual translator corruption)
+    const shieldHtml = renderMorphBadgeHtml(sampleInfo, MORPH_PRESETS.country_telemetry, { isHttp: true, encryptTip: 'Unencrypted HTTP link' });
+    assert(shieldHtml.includes('translate="no"'), 'Badge markup must carry translate="no"');
+    assert(shieldHtml.includes('notranslate'), 'Badge markup must carry class="notranslate"');
+    assert(shieldHtml.includes('title="Unencrypted HTTP link"'), 'HTTP warning pill must include encryptTip title attribute');
+    const shieldCss = buildMorphBadgeCss(MORPH_PRESETS.country_telemetry);
+    assert(shieldCss.includes('.immersive-translate-target-wrapper'), 'Badge CSS must defensively hide injected bilingual translator wrappers');
+
+    // 3. computeLinkRisk() must honor detectPhishing: false
+    const phishDisabledRisk = computeLinkRisk({ domain: 'xn--pple-43d.com', url: 'https://xn--pple-43d.com/', detectPhishing: false });
+    assert.strictEqual(phishDisabledRisk.score, 0, 'computeLinkRisk must score 0 when detectPhishing: false');
+    assert.strictEqual(phishDisabledRisk.level, 'safe');
+    const phishEnabledRisk = computeLinkRisk({ domain: 'xn--pple-43d.com', url: 'https://xn--pple-43d.com/', detectPhishing: true });
+    assert(phishEnabledRisk.score >= 55, 'computeLinkRisk must flag punycode when detectPhishing: true');
+
+    // 4. Google `ping` attribute hop extraction (real SERP link: destination in href, click-tracker in ping="/url?...")
+    const pingRes = resolveUrlStatic('https://docs.example.org/guide?utm_source=google&id=9', {
+        pingAttr: '/url?sa=t&source=web&url=https%3A%2F%2Fdocs.example.org%2Fguide',
+        pageHost: 'www.google.com'
+    });
+    assert.strictEqual(pingRes.finalUrl, 'https://docs.example.org/guide?id=9', 'Google ping link must clean destination URL & strip utm_source');
+    assert.strictEqual(pingRes.isRedirect, true);
+    assert.deepStrictEqual(pingRes.hops, ['www.google.com', 'docs.example.org'], 'Google ping hop must prepend www.google.com before destination');
+    assert.strictEqual(pingRes.strippedCount, 1);
+    console.log('✓ Screenshot bug regressions (GeoIP PoP reconciliation + Translator shield), detectPhishing & Google ping passed.');
+
+    console.log('\n🎉 ALL 10 @linkscope/core UNIT SUITES PASSED (100%)!');
 }
 
 main().catch(err => {

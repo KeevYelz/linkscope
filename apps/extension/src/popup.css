@@ -105,6 +105,9 @@ body::-webkit-scrollbar-thumb {
   padding: 1.5px 6px;
   border-radius: 99px;
   background: rgba(16, 185, 129, 0.14);
+  white-space: nowrap;
+  direction: ltr;
+  unicode-bidi: isolate;
   color: #34d399;
   border: 1px solid rgba(16, 185, 129, 0.3);
   white-space: nowrap;
@@ -484,6 +487,7 @@ body.theme-frosted .mock-link {
 }
 
 .select-input,
+.text-input,
 .textarea-input {
   width: 100%;
   background: var(--bg-card);
@@ -495,6 +499,147 @@ body.theme-frosted .mock-link {
   outline: none;
 }
 
+.lang-listbox {
+  padding: 3px 4px;
+  line-height: 1.4;
+}
+
+.quick-lang-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4.5px;
+  margin-bottom: 5px;
+}
+
+.ql-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--fg);
+  font-size: 10.4px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+}
+
+.ql-chip:hover,
+.ql-chip.active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.ql-chip .ls-flag-svg {
+  display: inline-block;
+  width: 15px;
+  height: 10px;
+  border-radius: 1.5px;
+  flex-shrink: 0;
+}
+
+.onboard-banner {
+  background: linear-gradient(135deg, rgba(59, 130, 246, 0.14), var(--bg-card));
+  border: 1px solid rgba(59, 130, 246, 0.45);
+  border-radius: 9px;
+  padding: 8px 10px;
+  font-size: 10.6px;
+  line-height: 1.42;
+}
+
+.onboard-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-weight: 700;
+  color: var(--accent);
+  margin-bottom: 4px;
+  font-size: 11px;
+}
+
+.onboard-x {
+  background: transparent;
+  border: none;
+  color: var(--fg-muted);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 0 2px;
+}
+
+.onboard-list {
+  margin: 0;
+  padding-inline-start: 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 2.5px;
+  color: var(--fg);
+}
+
+.onboard-ok {
+  margin-top: 6px;
+  padding: 2.5px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #ffffff;
+  font-size: 10.4px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.relay-details {
+  font-size: 10.5px;
+  color: var(--fg-muted);
+}
+
+.relay-details summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+.import-modal {
+  background: var(--bg-card);
+  border: 1px solid var(--accent);
+  border-radius: 9px;
+  padding: 8px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.import-modal-head {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.import-modal-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.import-apply-btn {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.rtl-tag {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(245, 158, 11, 0.18);
+  color: #f59e0b;
+  font-size: 9.5px;
+  font-weight: 700;
+  margin-inline-start: 4px;
+}
+
 .textarea-input {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 11px;
@@ -503,6 +648,7 @@ body.theme-frosted .mock-link {
 }
 
 .select-input:focus,
+.text-input:focus,
 .textarea-input:focus {
   border-color: var(--accent);
 }
@@ -617,6 +763,9 @@ input[type="range"] {
   font-size: 11.5px;
   font-weight: 700;
   color: var(--accent);
+  white-space: nowrap;
+  direction: ltr;
+  unicode-bidi: isolate;
 }
 
 .action-grid {

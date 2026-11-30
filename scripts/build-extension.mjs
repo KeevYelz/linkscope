@@ -52,6 +52,7 @@ function copyDirRecursive(src, dest, excludeSet = new Set()) {
 
 function buildContentBundle() {
     // Topological order matching packages/core/src dependency graph
+    // Note: reports.js is intentionally excluded (routed via Background SW) to keep content.bundle.js lean!
     const coreFiles = [
         'security.js',
         'flags.js',
@@ -59,8 +60,7 @@ function buildContentBundle() {
         'redirects.js',
         'intel.js',
         'badge-morph.js',
-        'themes.js',
-        'reports.js'
+        'themes.js'
     ];
 
     const chunks = [
@@ -119,7 +119,7 @@ function createFirefoxManifest(chromeManifest) {
             id: 'linkscope@keevyelz.dev',
             strict_min_version: '140.0',
             data_collection_permissions: {
-                required: ['none']
+                required: ['browsingActivity']
             }
         },
         gecko_android: {
@@ -252,6 +252,13 @@ function main() {
         throw new Error(`Offline GeoIP DB exceeds 2 MB limit: ${dbSize} bytes`);
     }
 
+    // 1b. Verify 196+ language compressed offline i18n pack exists
+    const i18nPackPath = path.join(EXT_DIR, 'assets', 'i18n', 'packs.json.gz');
+    if (!fs.existsSync(i18nPackPath)) {
+        throw new Error('Missing apps/extension/assets/i18n/packs.json.gz — run `npm run build:i18n` first.');
+    }
+    const i18nPackSize = fs.statSync(i18nPackPath).size;
+
     // 2. Sync packages/core/src -> apps/extension/vendor/core
     removeDirSafe(VENDOR_CORE);
     copyDirRecursive(CORE_SRC, VENDOR_CORE);
@@ -283,6 +290,7 @@ function main() {
     console.log(`✅ Extension built in ${Math.round(performance.now() - t0)}ms:`);
     console.log(`   - Content Bundle: ${bundleKB} KB (syntax verified)`);
     console.log(`   - Offline GeoIP:  ${(dbSize / 1024 / 1024).toFixed(3)} MB (< 2 MB)`);
+    console.log(`   - 196+ i18n Pack: ${(i18nPackSize / 1024).toFixed(1)} KB (gzipped offline bundle)`);
     console.log(`   - Chrome/Edge:    ${chromeZip} (${chromeMB} MB)`);
     console.log(`   - Firefox AMO:    ${firefoxZip} (${firefoxMB} MB)`);
 }

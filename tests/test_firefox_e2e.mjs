@@ -249,6 +249,13 @@ async function main() {
                         ready: true,
                         badgeCount: hosts.length,
                         sentinelActive: document.documentElement.dataset.linkscopeExt === 'active',
+                        sentinelCaps: document.documentElement.dataset.linkscopeExtCaps || '',
+                        noTranslateShield: Boolean(
+                            cfHost?.getAttribute('translate') === 'no' &&
+                            cfHost?.classList?.contains('notranslate') &&
+                            cfBadge?.getAttribute('translate') === 'no' &&
+                            cfBadge?.classList?.contains('notranslate')
+                        ),
                         twFlagAria: twHost?.shadowRoot?.querySelector('svg.ls-flag-svg')?.getAttribute('aria-label') || '',
                         cfGeoSource: cfBadge?.dataset?.geoSource || '',
                         flagRect: { w: Math.round(flagRect.width * 10) / 10, h: Math.round(flagRect.height * 10) / 10 },
@@ -275,6 +282,8 @@ async function main() {
         assert(ffAudit && ffAudit.ready, `Firefox MV3 content script badges did not mount within timeout: ${JSON.stringify(ffAudit)}`);
         assert(ffAudit.badgeCount >= 5, `Expected >=5 Shadow DOM badges in Firefox Gecko, got ${ffAudit.badgeCount}`);
         assert.strictEqual(ffAudit.sentinelActive, true, 'Cross-world sentinel must be active in Firefox Gecko');
+        assert(ffAudit.sentinelCaps.includes('drawer') && ffAudit.sentinelCaps.includes('i18n-196'), `Missing Mutual-DLC caps in Firefox Gecko: ${ffAudit.sentinelCaps}`);
+        assert.strictEqual(ffAudit.noTranslateShield, true, 'Shadow DOM badges in Firefox Gecko must carry Translator-Exclusion Shield');
         assert.strictEqual(ffAudit.twFlagAria, 'TW', `168.95.1.1 must resolve offline to TW in Firefox Gecko, got ${ffAudit.twFlagAria}`);
         assert(ffAudit.cfGeoSource.startsWith('offline'), `Expected offline LSGP GeoIP source in Firefox Gecko, got ${ffAudit.cfGeoSource}`);
         assert.strictEqual(ffAudit.flagImmuneToHostCss, true, `Shadow DOM SVG flag must render at exact 16x11 in Gecko, got ${JSON.stringify(ffAudit.flagRect)}`);
@@ -286,7 +295,7 @@ async function main() {
         assert.strictEqual(ffAudit.osc, 0, `Detached morph overlay must have 0 oscillations in Gecko, got ${ffAudit.osc}`);
         assert(ffAudit.morphOverlayW > ffAudit.morphNormalW + 30, `Detached morph overlay must expand cleanly in Gecko (${ffAudit.morphNormalW} -> ${ffAudit.morphOverlayW})`);
 
-        // 4. Verify Transformed-<body> Alignment & Hover Card Opening inside live Firefox Gecko
+        // 4. Verify Transformed-<body> Alignment, Hover Card Parity & In-Page 4-Tab Studio Drawer inside live Firefox Gecko
         const ffCardEval = await bidi.send('script.evaluate', {
             expression: `(async () => {
                 const prevTf = document.body.style.transform;
@@ -308,23 +317,40 @@ async function main() {
                 const card = overlayRoot?.getElementById('ls-card');
                 const cardVisible = Boolean(card && window.getComputedStyle(card).display === 'block');
                 const cardHasIp = Boolean(card && card.textContent.includes('1.1.1.1'));
+                const cardHasDirectBtn = Boolean(card && card.querySelector('.ls-btn-direct'));
+                // Test In-Page Shadow DOM Studio Drawer via docked trigger in live Gecko
+                const trigger = overlayRoot?.getElementById('ls-trigger');
+                const triggerDock = Boolean(trigger && trigger.classList.contains('style-dock'));
+                trigger?.click();
+                await new Promise(r => setTimeout(r, 180));
+                const drawer = overlayRoot?.getElementById('ls-drawer');
+                const drawerOpened = Boolean(drawer && window.getComputedStyle(drawer).display === 'flex');
+                const studioLangCount = drawer ? drawer.querySelectorAll('#cfg-lang option').length : 0;
                 document.body.style.transform = prevTf;
                 return JSON.stringify({
                     topDiff: Math.round(topDiff * 10) / 10,
                     cardVisible,
-                    cardHasIp
+                    cardHasIp,
+                    cardHasDirectBtn,
+                    triggerDock,
+                    drawerOpened,
+                    studioLangCount
                 });
             })()`,
             target: { context: contextId },
             awaitPromise: true
         });
         const ffCard = unwrapBiDiResult(ffCardEval);
-        console.log('Firefox Gecko Transformed-Body & Hover Card Audit:', JSON.stringify(ffCard));
+        console.log('Firefox Gecko Transformed-Body, Hover Card & In-Page Studio Audit:', JSON.stringify(ffCard));
         assert(ffCard.topDiff <= 2, `Gecko overlay must stay aligned under transformed <body>, off by ${ffCard.topDiff}px`);
         assert.strictEqual(ffCard.cardVisible, true, 'Clicking detached morph overlay must open Hover Card in Gecko');
         assert.strictEqual(ffCard.cardHasIp, true, 'Gecko Hover Card must display resolved IP 1.1.1.1');
+        assert.strictEqual(ffCard.cardHasDirectBtn, true, 'Gecko Hover Card must include Direct Open button');
+        assert.strictEqual(ffCard.triggerDock, true, 'Gecko floating trigger must default to dock style');
+        assert.strictEqual(ffCard.drawerOpened, true, 'Clicking trigger must open In-Page Studio Drawer in Gecko');
+        assert(ffCard.studioLangCount >= 197, `Expected >=197 languages in Gecko In-Page Studio, got ${ffCard.studioLangCount}`);
 
-        console.log('\n🦊 REAL LIVE FIREFOX GECKO MV3 EXTENSION E2E VERIFICATION PASSED (100%)!');
+        console.log('\n🦊 REAL LIVE FIREFOX GECKO MV3 v2.3.0 EXTENSION E2E VERIFICATION PASSED (100%)!');
     } finally {
         bidi?.close();
         try { ff.kill('SIGKILL'); } catch (e) {}

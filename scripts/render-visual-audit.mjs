@@ -1,15 +1,16 @@
 #!/usr/bin/env node
 /**
- * LinkScope Phase 2 — 2× HiDPI Real Headless Chromium Visual Audit Renderer
- * Renders 4 real 2× HiDPI PNG screenshots outside the Git repo under brain/scratch/
+ * LinkScope Phase 2.6 (v2.3.0) — 2× HiDPI Real Headless Chromium Visual Audit Renderer
+ * Renders 6 comprehensive 2× HiDPI PNG screenshots outside the Git repo under brain/scratch/
  * for mandatory direct visual inspection per docs/PROJECT_STATE.md Section 4:
- *   1. audit_badges_dark_light.png   (Dark & Light + strict CSP + <base href> + hostile SVG CSS + Normal vs Morphed 4 aesthetics)
- *   2. audit_hover_cards_themes.png  (Obsidian Dark, Frosted Light & Cyber Neon Hover Intelligence Cards)
- *   3. audit_popup.png               (Real apps/extension/src/popup.html Command Deck & Morph Studio)
- *   4. audit_sidepanel_warroom.png   (Real apps/extension/src/sidepanel.html Live Link Intelligence War-Room)
+ *   1. audit_badges_dark_light.png       (Dark & Light + strict CSP + <base href> + hostile SVG CSS + Normal vs Morphed 4 styles)
+ *   2. audit_hover_cards_densities_rtl.png (Upgraded Hover Card across compact 310px / standard 360px / wide 410px / RTL Arabic)
+ *   3. audit_studio_drawer_modes.png     (REAL content.bundle.js Shadow DOM 4-Tab Studio Drawer: Dark Tab 1 + Onboarding, Light Tab 2, RTL Arabic Tab 4)
+ *   4. audit_popup_tabs_rtl.png          (REAL popup.html: Tab 1 + Onboarding, Tab 2 Shared Morph Preview, Tab 4 196-Lang + Paste Modal, RTL Arabic)
+ *   5. audit_sidepanel_warroom.png       (REAL sidepanel.html Live Link Intelligence War-Room Dark)
+ *   6. audit_sidepanel_narrow_rtl.png    (REAL sidepanel.html Narrow 360px + RTL Arabic side-by-side)
  */
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
 import http from 'http';
 import { execFile } from 'child_process';
@@ -25,6 +26,11 @@ import {
     getResolvedThemePalette,
     computeLinkRisk
 } from '../packages/core/src/index.js';
+import {
+    EXT_I18N_EN,
+    loadI18nPackFromGzip,
+    resolveDictFromPack
+} from '../apps/extension/src/i18n.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -49,10 +55,10 @@ async function captureScreenshot(url, outPng, width, height) {
         '--hide-scrollbars',
         '--force-device-scale-factor=2',
         `--window-size=${width},${height}`,
-        '--virtual-time-budget=3500',
+        '--virtual-time-budget=4500',
         `--screenshot=${outPng}`,
         url
-    ], { timeout: 20000 });
+    ], { timeout: 25000 });
     const bytes = fs.statSync(outPng).size;
     console.log(`📸 Rendered 2× HiDPI ${path.basename(outPng)} (${width}×${height} @2x, ${(bytes / 1024).toFixed(1)} KB)`);
 }
@@ -60,7 +66,7 @@ async function captureScreenshot(url, outPng, width, height) {
 function buildBadgesShowcaseHtml() {
     const samples = [
         { code: 'us', rawCountry: 'United States', city: 'San Francisco', ip: '104.21.41.121', provider: { name: 'Cloudflare', icon: '🟧' }, ping: 14, style: 'aurora', label: 'Aurora Glow · Stealth Flag → Full', preset: { ...MORPH_PRESETS.stealth_full, badgeMorphStyle: 'aurora' } },
-        { code: 'tw', rawCountry: 'Taiwan', city: 'Taipei', ip: '168.95.1.1', provider: { name: 'HiNet', icon: '📡' }, ping: 0, style: 'prism', label: 'Prism Rail · Country → Full', preset: { ...MORPH_PRESETS.country_telemetry, badgeMorphStyle: 'prism' } },
+        { code: 'tw', rawCountry: 'Taiwan', city: 'Taipei', ip: '3.169.55.118', provider: { name: 'AWS', icon: '🟨' }, ping: 123, style: 'prism', label: 'Prism Rail · Reconciled PoP (TW · Taipei) + NoTranslate Shield', preset: { ...MORPH_PRESETS.country_telemetry, badgeMorphStyle: 'prism' } },
         { code: 'jp', rawCountry: 'Japan', city: 'Tokyo', ip: '202.232.2.1', provider: { name: 'AWS', icon: '🟨' }, ping: 28, style: 'neon', label: 'Cyber Neon · Country ⇄ IP+Cloud', preset: { ...MORPH_PRESETS.cyber_swap, badgeMorphStyle: 'neon' } },
         { code: 'de', rawCountry: 'Germany', city: 'Frankfurt', ip: '95.216.1.1', provider: { name: 'Hetzner', icon: '🛡️' }, ping: 41, style: 'minimal', label: 'Minimal · HTTP + Shodan CVE Alert', preset: { ...MORPH_PRESETS.country_telemetry, badgeMorphStyle: 'minimal' }, isHttp: true, shodan: { ports: [22, 80], vulns: ['CVE-2024-6387'] } },
         { code: 'sg', rawCountry: 'Singapore', city: 'Singapore', ip: '151.101.1.69', provider: { name: 'Fastly', icon: '⚡' }, ping: 19, style: 'aurora', label: 'Punycode Homograph Phishing Alert', preset: { ...MORPH_PRESETS.country_telemetry, badgeMorphStyle: 'aurora' }, isPhish: true }
@@ -80,8 +86,8 @@ function buildBadgesShowcaseHtml() {
                 <div class="row ${scopeClass}">
                     <div class="row-lbl">${s.label}</div>
                     <div class="row-pair">
-                        <div class="state-col"><span class="state-tag">Normal</span><span class="ls-badge ${extraCls}">${html}</span></div>
-                        <div class="state-col"><span class="state-tag state-exp">Expanded (Morphed)</span><span class="ls-badge ${extraCls} ls-morphed">${html}</span></div>
+                        <div class="state-col"><span class="state-tag">Normal</span><span class="ls-badge ${extraCls}" translate="no">${html}</span></div>
+                        <div class="state-col"><span class="state-tag state-exp">Expanded (Morphed)</span><span class="ls-badge ${extraCls} ls-morphed" translate="no">${html}</span></div>
                     </div>
                 </div>`;
         }).join('\n');
@@ -98,9 +104,8 @@ function buildBadgesShowcaseHtml() {
 <meta charset="utf-8" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'none';" />
 <base href="https://base-audit.example.org/nested/" />
-<title>LinkScope Kinetic Adaptive Morphing Badges — 2× Visual Audit</title>
+<title>LinkScope v2.3.0 Kinetic Adaptive Morphing Badges — 2× Visual Audit</title>
 <style>
-  /* Hostile host-page reset proving !important & vector flag isolation */
   svg { width: 300px; height: 300px; stroke: #ef4444; fill: #22c55e; filter: grayscale(1); transform: rotate(25deg); }
   * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; }
   body { margin: 0; padding: 18px; background: #020617; color: #f8fafc; }
@@ -126,54 +131,73 @@ function buildBadgesShowcaseHtml() {
 </html>`;
 }
 
-function buildHoverCardsShowcaseHtml() {
+function buildHoverCardsDensitiesRtlHtml(arDict) {
     const cards = [
-        { theme: 'obsidian', accent: '#3b82f6', title: 'Obsidian Dark', code: 'us', country: 'United States', city: 'San Francisco', domain: 'api.cloudflare.com', ip: '104.21.41.121', isp: 'Cloudflare, Inc. (AS13335)', cloud: '🟧 Cloudflare', hops: ['t.co', 'api.cloudflare.com'], trackers: 2, ports: [80, 443, 8443], vulns: [], isHttps: true, isPhish: false },
-        { theme: 'frosted', accent: '#0ea5e9', title: 'Frosted Light', code: 'tw', country: 'Taiwan (台灣)', city: 'Taipei', domain: 'service.hinet.net', ip: '168.95.1.1', isp: 'Chunghwa Telecom (AS3462)', cloud: '📡 HiNet', hops: [], trackers: 0, ports: [22, 80, 443], vulns: ['CVE-2024-6387'], isHttps: true, isPhish: false },
-        { theme: 'cyber', accent: '#8b5cf6', title: 'Cyber Neon', code: 'de', country: 'Germany', city: 'Frankfurt', domain: 'xn--pple-43d.com', ip: '95.216.1.1', isp: 'Hetzner Online (AS24940)', cloud: '🛡️ Hetzner', hops: ['bit.ly', 'xn--pple-43d.com'], trackers: 3, ports: [21, 22, 80, 3306], vulns: ['CVE-2023-44487', 'CVE-2024-6387'], isHttps: false, isPhish: true }
+        { width: 310, rtl: false, dict: EXT_I18N_EN, theme: 'obsidian', accent: '#3b82f6', title: 'Compact (310px) · Obsidian Dark', code: 'us', country: 'United States', city: 'San Francisco', domain: 'api.cloudflare.com', ip: '104.21.41.121', isp: 'Cloudflare, Inc. (AS13335)', cloud: '🟧 Cloudflare', ping: 14, hops: ['t.co', 'api.cloudflare.com'], trackers: 2, ports: [80, 443, 8443], vulns: [], isHttps: true, isPhish: false, ctxBtn: '🔎 URLScan', ctxBar: 'Security Audit: Deep TLS & URLScan check ↗' },
+        { width: 360, rtl: false, dict: EXT_I18N_EN, theme: 'frosted', accent: '#0ea5e9', title: 'Standard (360px) · Frosted Light', code: 'tw', country: 'Taiwan (台灣)', city: 'Taipei', domain: 'contenox.com', ip: '3.169.55.118', isp: 'Amazon.com, Inc. (AS16509)', cloud: '🟨 AWS', ping: 123, hops: [], trackers: 0, ports: [22, 80, 443], vulns: ['CVE-2024-6387'], isHttps: false, isPhish: false, ctxBtn: '🔐 SSL Audit', ctxBar: 'Security Audit: Deep TLS & URLScan check ↗' },
+        { width: 410, rtl: false, dict: EXT_I18N_EN, theme: 'cyber', accent: '#8b5cf6', title: 'Wide (410px) · Cyber Neon', code: 'de', country: 'Germany', city: 'Frankfurt', domain: 'xn--pple-43d.com', ip: '95.216.1.1', isp: 'Hetzner Online (AS24940)', cloud: '🛡️ Hetzner', ping: 215, hops: ['bit.ly', 'xn--pple-43d.com'], trackers: 3, ports: [21, 22, 80, 3306], vulns: ['CVE-2023-44487', 'CVE-2024-6387'], isHttps: false, isPhish: true, ctxBtn: '📋 ICANN', ctxBar: 'Domain Lookup: Official ICANN WHOIS ↗' },
+        { width: 360, rtl: true, dict: arDict, theme: 'obsidian', accent: '#10b981', title: 'RTL Arabic (360px · dir="rtl")', code: 'ae', country: 'الإمارات العربية المتحدة', city: 'Dubai', domain: 'cloud.example.ae', ip: '104.21.41.121', isp: 'Cloudflare, Inc. (AS13335)', cloud: '🟧 Cloudflare', ping: 32, hops: ['bit.ly', 'cloud.example.ae'], trackers: 1, ports: [80, 443], vulns: [], isHttps: true, isPhish: false, ctxBtn: `📋 ${arDict.icannLookupBtn}`, ctxBar: arDict.barAudit }
     ];
 
     const cardHtml = cards.map(c => {
+        const t = (k) => c.dict[k] || EXT_I18N_EN[k] || k;
         const p = getResolvedThemePalette({ uiTheme: c.theme, accentColor: c.accent }, true);
         const isLight = p.scheme === 'light';
         const risk = computeLinkRisk({ domain: c.domain, url: (c.isHttps ? 'https://' : 'http://') + c.domain, isPhish: c.isPhish, shodan: { ports: c.ports, vulns: c.vulns }, isRedirect: c.hops.length > 1, hopsCount: c.hops.length || 1, strippedCount: c.trackers });
         const flagSvg = renderCountryFlagSvg(c.code, { width: 22, height: 15, className: 'ls-flag-lg' });
         const riskColor = risk.score >= 40 ? '#ef4444' : (risk.score >= 20 ? '#f59e0b' : '#10b981');
+        const pingColor = c.ping < 80 ? '#10b981' : (c.ping < 180 ? '#f59e0b' : '#ef4444');
+        const btnFont = c.width <= 320 ? '10.2px' : '11px';
+        const btnPad = c.width <= 320 ? '4.5px 4px' : '5.5px 6px';
         return `
-        <div class="card-wrap">
-          <div class="card-caption">${c.title} Theme</div>
-          <div class="card" style="background:${p.bg}; color:${p.fg}; border:1px solid ${p.border}; box-shadow:${p.cardShadow};">
-            ${c.isPhish ? `<div style="background:#dc2626; color:#fff; padding:5px 8px; border-radius:6px; font-weight:600; margin-bottom:8px; font-size:11px;">⚠️ Suspected Punycode Homograph Phishing Domain ↗</div>` : ''}
-            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid ${p.border}; padding-bottom:8px; margin-bottom:9px;">
-              <span style="font-weight:700; font-size:13.5px; display:inline-flex; align-items:center; gap:8px;">${flagSvg}<span>${c.country}</span></span>
-              <span style="display:inline-flex; align-items:center; gap:5px;">
-                <span style="font-size:10px; font-weight:600; padding:1.5px 6px; border-radius:99px; background:rgba(16,185,129,0.14); color:${isLight ? '#047857' : '#34d399'}; border:1px solid rgba(16,185,129,0.3);">⚡ 0ms Local</span>
+        <div class="card-wrap" style="width:${c.width}px;">
+          <div class="card-caption">${c.title}</div>
+          <div class="card" dir="${c.rtl ? 'rtl' : 'ltr'}" style="width:${c.width}px; background:${p.bg}; color:${p.fg}; border:1px solid ${p.border}; box-shadow:${p.cardShadow}; text-align:${c.rtl ? 'right' : 'left'};">
+            ${c.isPhish ? `<div style="background:#dc2626; color:#fff; padding:5px 8px; border-radius:6px; font-weight:600; margin-bottom:8px; font-size:11px;">${t('phishingAlert')} ↗</div>` : ''}
+            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid ${p.border}; padding-bottom:8px; margin-bottom:9px; gap:6px;">
+              <span style="font-weight:700; font-size:13px; display:inline-flex; align-items:center; gap:7px; min-width:0;">${flagSvg}<span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${c.country}</span></span>
+              <span style="display:inline-flex; align-items:center; gap:4px; flex-shrink:0;">
+                <span style="font-size:10px; font-weight:600; padding:1.5px 6px; border-radius:99px; background:rgba(16,185,129,0.14); color:${isLight ? '#047857' : '#34d399'}; border:1px solid rgba(16,185,129,0.3);">⚡ ${t('offlineLocalTag')}</span>
                 <span style="font-size:10px; font-weight:700; padding:1.5px 6px; border-radius:99px; background:${riskColor}22; color:${riskColor};">🛡️ ${risk.score}/100</span>
               </span>
             </div>
-            ${c.hops.length > 1 ? `<div style="background:${p.bgSub}; border:1px solid ${p.border}; border-left:3px solid ${p.accent}; border-radius:8px; padding:6px 10px; margin-bottom:8px; font-size:11px; display:flex; align-items:center; gap:5px;"><span>🔀 ${c.hops[0]} <b style="color:${p.accent};">➔ ${c.hops[1]}</b></span><span style="margin-left:auto; color:#10b981; font-size:10px; font-weight:600;">🧹 ${c.trackers} stripped</span></div>` : ''}
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; font-size:11.5px;">
-              <span><b>Destination:</b> <span style="color:${p.accent}; font-weight:600;">${c.domain}</span> <span style="background:${p.bgSub}; border:1px solid ${p.border}; padding:1px 6px; border-radius:4px; font-size:10px; margin-left:4px;">${c.cloud}</span></span>
-              <span style="font-size:10.5px; font-weight:600; color:${c.isHttps ? '#10b981' : '#ef4444'};">${c.isHttps ? '🔒 HTTPS' : '🔓 HTTP ⚠️'}</span>
+            ${c.hops.length > 1 ? `<div style="background:${p.bgSub}; border:1px solid ${p.border}; border-inline-start:3px solid ${p.accent}; border-radius:8px; padding:6px 9px; margin-bottom:8px; font-size:11px; display:flex; align-items:center; gap:5px;"><span>🔀 ${c.hops[0]} <b style="color:${p.accent};">➔ ${c.hops[1]}</b></span><span style="margin-inline-start:auto; color:#10b981; font-size:10px; font-weight:600;">🧹 ${c.trackers}</span></div>` : ''}
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:4px; font-size:11.5px; gap:6px;">
+              <span style="min-width:0; word-break:break-word;"><b>${t('targetDomain')}:</b> <span style="color:${p.accent}; font-weight:600;">${c.domain}</span> <span style="background:${p.bgSub}; border:1px solid ${p.border}; padding:1px 5px; border-radius:4px; font-size:10px; margin-inline-start:4px; white-space:nowrap;">${c.cloud}</span></span>
+              <span style="font-size:10.5px; font-weight:600; flex-shrink:0; white-space:nowrap; color:${c.isHttps ? '#10b981' : '#ef4444'};">${c.isHttps ? '🔒 HTTPS' : '🔓 HTTP ⚠️'}</span>
             </div>
-            <div style="font-size:11px; margin-bottom:3px;"><b>Server IP:</b> <code style="background:${p.bgSub}; padding:1px 5px; border-radius:4px; font-family:monospace;">${c.ip}</code> <span style="color:${p.fgMuted}; margin-left:5px;">(${c.city})</span></div>
-            <div style="font-size:11px; color:${p.fgMuted}; margin-bottom:6px;"><b>ISP / ASN:</b> ${c.isp}</div>
+            <div style="font-size:11px; margin-bottom:3px; display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
+              <span><b>${t('ip')}:</b> <code style="background:${p.bgSub}; padding:1px 5px; border-radius:4px; font-family:monospace;">${c.ip}</code></span>
+              <span style="color:${p.fgMuted};">(${c.city})</span>
+              <span style="font-family:monospace; font-size:10.5px; font-weight:700; color:${pingColor};">⚡ ${c.ping}ms</span>
+            </div>
+            <div style="font-size:11px; color:${p.fgMuted}; margin-bottom:6px;"><b>${t('isp')}:</b> ${c.isp}</div>
             <div style="background:${p.bgSub}; border:1px solid ${p.border}; border-radius:8px; padding:7px 9px; margin-bottom:8px; font-size:11px; display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
-              <b>📡 Ports:</b>
+              <b>📡 ${t('shodanPortsLabel')}:</b>
               ${c.ports.map(pt => `<span style="font-family:monospace; font-size:10.5px; padding:1px 6px; border-radius:5px; background:${p.bgInput}; border:1px solid ${[21,22,3306].includes(pt) ? '#f59e0b' : p.border}; color:${[21,22,3306].includes(pt) ? (isLight ? '#b45309' : '#fbbf24') : p.fg}; font-weight:${[21,22,3306].includes(pt) ? '700' : '500'};">${pt}</span>`).join('')}
-              <span style="margin-left:auto; padding:1.5px 7px; border-radius:5px; font-size:10.5px; font-weight:700; background:${c.vulns.length ? 'rgba(239,68,68,0.18)' : 'rgba(16,185,129,0.14)'}; color:${c.vulns.length ? (isLight ? '#b91c1c' : '#fca5a5') : (isLight ? '#047857' : '#34d399')}; border:1px solid ${c.vulns.length ? '#ef4444' : 'rgba(16,185,129,0.4)'};">${c.vulns.length ? `🚨 ${c.vulns.length} CVE${c.vulns.length > 1 ? 's' : ''}` : '✅ 0 CVEs'}</span>
+              <span style="margin-inline-start:auto; padding:1.5px 7px; border-radius:5px; font-size:10.5px; font-weight:700; background:${c.vulns.length ? 'rgba(239,68,68,0.18)' : 'rgba(16,185,129,0.14)'}; color:${c.vulns.length ? (isLight ? '#b91c1c' : '#fca5a5') : (isLight ? '#047857' : '#34d399')}; border:1px solid ${c.vulns.length ? '#ef4444' : 'rgba(16,185,129,0.4)'};">${c.vulns.length ? `🚨 ${c.vulns.length} CVE${c.vulns.length > 1 ? 's' : ''}` : `✅ ${t('shodanZeroCves')}`}</span>
             </div>
-            <div style="display:grid; grid-template-columns:1.1fr 0.9fr 1.1fr; gap:5px;">
-              <span class="btn" style="background:${p.accent}; border-color:${p.accent}; color:#fff;">🔍 Whois</span>
-              <span class="btn" style="background:${p.accent}; border-color:${p.accent}; color:#fff;">🌐 BGP / IP</span>
-              <span class="btn" style="background:${p.accent}; border-color:${p.accent}; color:#fff;">🛡️ War-Room</span>
+            <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:5px;">
+              <span class="btn" style="font-size:${btnFont}; padding:${btnPad}; background:${p.accent}; border-color:${p.accent}; color:#fff;">🔍 ${t('whoisDomainBtn')}</span>
+              <span class="btn" style="font-size:${btnFont}; padding:${btnPad}; background:${p.accent}; border-color:${p.accent}; color:#fff;">🌐 ${t('whoisIpBtn')}</span>
+              <span class="btn" style="font-size:${btnFont}; padding:${btnPad}; background:${p.accent}; border-color:${p.accent}; color:#fff;">${c.ctxBtn}</span>
+            </div>
+            <div style="display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:4px; margin-top:5px;">
+              <span class="btn" style="font-size:${btnFont}; padding:${btnPad}; background:${p.bgSub}; border-color:${p.border}; color:${p.fg};">⚡ RDAP</span>
+              <span class="btn" style="font-size:${btnFont}; padding:${btnPad}; background:${p.bgSub}; border-color:${p.border}; color:${p.fg};">🛡️ VT</span>
+              <span class="btn" style="font-size:${btnFont}; padding:${btnPad}; background:${p.bgSub}; border-color:${p.border}; color:${p.fg};">📡 Shodan</span>
+              <span class="btn" style="font-size:${btnFont}; padding:${btnPad}; background:${p.bgSub}; border-color:${p.border}; color:${p.fg};">🏛️ ${t('waybackBtn')}</span>
+            </div>
+            <div style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:5px; margin-top:5px;">
+              <span class="btn" style="font-size:${btnFont}; padding:${btnPad}; background:${p.bgSub}; border-color:${p.border}; color:${p.fg};">📋 ${t('copyClean')}</span>
+              <span class="btn" style="font-size:${btnFont}; padding:${btnPad}; background:${p.bgSub}; border-color:${p.border}; color:${p.fg};">📋 ${t('copyIp')}</span>
+              <span class="btn" style="font-size:${btnFont}; padding:${btnPad}; background:${p.bgSub}; border-color:${p.border}; color:${p.fg};">📝 ${t('copyMarkdown')}</span>
             </div>
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:5px; margin-top:5px;">
-              <span class="btn" style="background:${p.bgSub}; border-color:${p.border}; color:${p.fg};">⚡ Live RDAP</span>
-              <span class="btn" style="background:${p.bgSub}; border-color:${p.border}; color:${p.fg};">🛡️ VirusTotal</span>
-              <span class="btn" style="background:${p.bgSub}; border-color:${p.border}; color:${p.fg};">📡 Shodan</span>
-              <span class="btn" style="background:${p.bgSub}; border-color:${p.border}; color:${p.fg};">📝 Copy MD Card</span>
+              <span class="btn" style="font-size:${btnFont}; padding:${btnPad}; background:${p.accent}; border-color:${p.accent}; color:#fff; font-weight:600;">${t('warRoomBtn')}</span>
+              <span class="btn" style="font-size:${btnFont}; padding:${btnPad}; background:#10b981; border-color:#10b981; color:#fff; font-weight:600;">${t('directBtn')}</span>
             </div>
+            <div style="margin-top:8px; padding:6px 10px; border-radius:7px; background:${p.bgSub}; border:1px dashed ${p.border}; font-size:10.5px; color:${p.fgMuted}; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">🔍 ${c.ctxBar}</div>
           </div>
         </div>`;
     }).join('\n');
@@ -183,15 +207,15 @@ function buildHoverCardsShowcaseHtml() {
 <head>
 <meta charset="utf-8" />
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'none';" />
-<title>LinkScope Hover Cards — 2× Visual Audit</title>
+<title>LinkScope v2.3.0 Hover Cards (310px / 360px / 410px / RTL) — 2× Visual Audit</title>
 <style>
   * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; font-variant-numeric: tabular-nums; }
-  body { margin: 0; padding: 24px; background: radial-gradient(circle at top, #1e293b, #020617); color: #f8fafc; }
-  .row { display: grid; grid-template-columns: repeat(3, 360px); gap: 20px; justify-content: center; }
-  .card-caption { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #94a3b8; margin-bottom: 8px; text-align: center; }
-  .card { border-radius: 14px; padding: 14px 16px; font-size: 12px; line-height: 1.5; }
+  body { margin: 0; padding: 20px; background: radial-gradient(circle at top, #1e293b, #020617); color: #f8fafc; }
+  .row { display: flex; gap: 18px; justify-content: center; align-items: flex-start; flex-wrap: nowrap; }
+  .card-caption { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #94a3b8; margin-bottom: 8px; text-align: center; }
+  .card { border-radius: 14px; padding: 13px 15px; font-size: 12px; line-height: 1.48; }
   .ls-flag-lg { display: inline-block; width: 22px; height: 15px; border-radius: 2.5px; box-shadow: 0 0 0 0.5px rgba(128,128,128,0.35); flex-shrink: 0; }
-  .btn { border: 1px solid transparent; border-radius: 6px; padding: 5.5px 7px; font-size: 11px; font-weight: 500; text-align: center; display: inline-flex; align-items: center; justify-content: center; gap: 4px; white-space: nowrap; }
+  .btn { border: 1px solid transparent; border-radius: 6px; font-weight: 500; text-align: center; display: inline-flex; align-items: center; justify-content: center; gap: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 </style>
 </head>
 <body>
@@ -201,7 +225,12 @@ function buildHoverCardsShowcaseHtml() {
 }
 
 // Serve apps/extension over local HTTP with a clean mock chrome.* shim injected ONLY for visual audit screenshots
-function startAuditServer() {
+async function startAuditServer() {
+    const packGz = fs.readFileSync(path.join(EXT_DIR, 'assets', 'i18n', 'packs.json.gz'));
+    const pack = await loadI18nPackFromGzip(packGz);
+    const arDict = resolveDictFromPack(pack, 'ar').dict;
+    const enDict = resolveDictFromPack(pack, 'en').dict;
+
     const mockIntel = {
         tabId: 1,
         host: 'news.ycombinator.com',
@@ -213,48 +242,185 @@ function startAuditServer() {
             { rawUrl: 'https://bit.ly/demo', finalUrl: 'http://xn--pple-43d.com/login', cleanUrl: 'http://xn--pple-43d.com/login', finalDom: 'xn--pple-43d.com', rootDom: 'xn--pple-43d.com', ip: '95.216.1.1', code: 'DE', country: 'Germany', city: 'Frankfurt', isp: 'Hetzner Online (AS24940)', provider: 'Hetzner', providerIcon: '🛡️', ports: [22, 80, 3306], vulns: ['CVE-2024-6387', 'CVE-2023-44487'], isHttps: false, isPhish: true, isRedirect: true, hops: ['bit.ly', 'xn--pple-43d.com'], strippedCount: 2, risk: { score: 94, level: 'critical', signals: ['Punycode', 'HTTP', '2 CVEs'] } },
             { rawUrl: 'https://cloudflare.com', finalUrl: 'https://api.cloudflare.com/', cleanUrl: 'https://api.cloudflare.com/', finalDom: 'api.cloudflare.com', rootDom: 'cloudflare.com', ip: '104.21.41.121', code: 'US', country: 'United States', city: 'San Francisco', isp: 'Cloudflare, Inc. (AS13335)', provider: 'Cloudflare', providerIcon: '🟧', ports: [80, 443], vulns: [], isHttps: true, isPhish: false, isRedirect: false, hops: ['api.cloudflare.com'], strippedCount: 0, risk: { score: 0, level: 'safe', signals: [] } },
             { rawUrl: 'https://github.com/KeevYelz/linkscope', finalUrl: 'https://github.com/KeevYelz/linkscope', cleanUrl: 'https://github.com/KeevYelz/linkscope', finalDom: 'github.com', rootDom: 'github.com', ip: '140.82.121.4', code: 'US', country: 'United States', city: 'San Francisco', isp: 'GitHub, Inc. (AS36459)', provider: 'GitHub', providerIcon: '🐙', ports: [22, 80, 443], vulns: [], isHttps: true, isPhish: false, isRedirect: false, hops: ['github.com'], strippedCount: 0, risk: { score: 10, level: 'low', signals: ['Port 22'] } },
-            { rawUrl: 'https://www.hinet.net/', finalUrl: 'https://www.hinet.net/', cleanUrl: 'https://www.hinet.net/', finalDom: 'www.hinet.net', rootDom: 'hinet.net', ip: '168.95.1.1', code: 'TW', country: 'Taiwan', city: 'Taipei', isp: 'Chunghwa HiNet (AS3462)', provider: 'HiNet', providerIcon: '📡', ports: [80, 443], vulns: [], isHttps: true, isPhish: false, isRedirect: false, hops: ['www.hinet.net'], strippedCount: 1, risk: { score: 0, level: 'safe', signals: [] } },
+            { rawUrl: 'https://contenox.com/', finalUrl: 'https://contenox.com/', cleanUrl: 'https://contenox.com/', finalDom: 'contenox.com', rootDom: 'contenox.com', ip: '3.169.55.118', code: 'TW', country: 'Taiwan', city: 'Taipei', isp: 'Amazon.com, Inc. (AS16509)', provider: 'AWS', providerIcon: '🟨', ports: [80, 443], vulns: [], isHttps: true, isPhish: false, isRedirect: false, hops: ['contenox.com'], strippedCount: 1, risk: { score: 0, level: 'safe', signals: [] } },
             { rawUrl: 'https://iij.ad.jp/', finalUrl: 'https://www.iij.ad.jp/', cleanUrl: 'https://www.iij.ad.jp/', finalDom: 'www.iij.ad.jp', rootDom: 'iij.ad.jp', ip: '202.232.2.1', code: 'JP', country: 'Japan', city: 'Tokyo', isp: 'Internet Initiative Japan (AS2497)', provider: '', providerIcon: '', ports: [80, 443], vulns: [], isHttps: true, isPhish: false, isRedirect: false, hops: ['www.iij.ad.jp'], strippedCount: 0, risk: { score: 0, level: 'safe', signals: [] } },
             { rawUrl: 'http://legacy.fastly.net/feed', finalUrl: 'http://legacy.fastly.net/feed', cleanUrl: 'http://legacy.fastly.net/feed', finalDom: 'legacy.fastly.net', rootDom: 'fastly.net', ip: '151.101.1.69', code: 'SG', country: 'Singapore', city: 'Singapore', isp: 'Fastly, Inc. (AS54113)', provider: 'Fastly', providerIcon: '⚡', ports: [80, 443], vulns: [], isHttps: false, isPhish: false, isRedirect: false, hops: ['legacy.fastly.net'], strippedCount: 0, risk: { score: 22, level: 'medium', signals: ['Unencrypted HTTP'] } }
         ]
     };
 
-    const chromeShim = `<script>
-        window.chrome = {
-            tabs: {
-                query: async () => [{ id: 1, url: 'https://news.ycombinator.com/' }],
-                onActivated: { addListener: () => {} }
-            },
-            runtime: {
-                lastError: null,
-                onMessage: { addListener: () => {} },
-                sendMessage: (msg, cb) => {
-                    const intel = ${JSON.stringify(mockIntel)};
-                    if (msg.type === 'LS_GET_CONFIG') cb && cb({ ok: true, config: { uiTheme: 'obsidian', accentColor: '#3b82f6', lang: 'en', badgeMorphTrigger: 'hover_badge', badgeMorphStyle: 'aurora' }, dbStats: intel.dbStats, cacheCount: 42 });
-                    else if (msg.type === 'LS_GET_TAB_INTEL') cb && cb({ ok: true, intel });
-                    else cb && cb({ ok: true });
+    function buildChromeShim({ lang = 'en', uiTheme = 'obsidian', showOnboard = false, autoTab = '', openImport = false } = {}) {
+        const isAr = lang === 'ar';
+        const dict = isAr ? arDict : enDict;
+        const i18nPayload = { lang: isAr ? 'ar' : 'en', locale: isAr ? 'ar' : 'en', rtl: isAr, dict, packLangCount: 196 };
+        return `<script>
+            window.chrome = {
+                tabs: {
+                    query: async () => [{ id: 1, url: 'https://news.ycombinator.com/' }],
+                    onActivated: { addListener: () => {} }
+                },
+                storage: {
+                    local: {
+                        get: async (k) => (${showOnboard ? '{}' : '{"linkscope_ext_onboarding_dismissed_v1": true}'}),
+                        set: async () => {}
+                    },
+                    sync: { get: async () => ({}), set: async () => {} }
+                },
+                runtime: {
+                    lastError: null,
+                    onMessage: { addListener: () => {} },
+                    sendMessage: (msg, cb) => {
+                        const intel = ${JSON.stringify(mockIntel)};
+                        const i18n = ${JSON.stringify(i18nPayload)};
+                        const cfg = {
+                            uiTheme: ${JSON.stringify(uiTheme)},
+                            accentColor: ${JSON.stringify(uiTheme === 'frosted' ? '#0ea5e9' : (isAr ? '#10b981' : '#3b82f6'))},
+                            lang: ${JSON.stringify(lang)},
+                            triggerStyle: 'dock',
+                            badgeMorphTrigger: 'hover_badge',
+                            badgeMorphStyle: 'aurora'
+                        };
+                        if (msg.type === 'LS_GET_CONFIG') cb && cb({ ok: true, config: cfg, i18n, dbStats: intel.dbStats, cacheCount: 42 });
+                        else if (msg.type === 'LS_GET_TAB_INTEL') cb && cb({ ok: true, intel });
+                        else cb && cb({ ok: true });
+                    }
                 }
-            }
+            };
+            window.addEventListener('load', () => {
+                setTimeout(() => {
+                    const tab = ${JSON.stringify(autoTab)};
+                    if (tab) document.querySelector('.tab-btn[data-tab="' + tab + '"]')?.click();
+                    if (${openImport ? 'true' : 'false'}) {
+                        document.getElementById('btn-import-cfg')?.click();
+                        const ta = document.getElementById('import-json-textarea');
+                        if (ta) ta.value = '{\\n  "uiTheme": "cyber",\\n  "lang": "zh-TW",\\n  "badgeMorphStyle": "neon"\\n}';
+                    }
+                }, 260);
+            });
+        </script>`;
+    }
+
+    function buildStudioIframeHtml({ lang = 'en', uiTheme = 'obsidian', tab = 'general', showOnboard = true } = {}) {
+        const isAr = lang === 'ar';
+        const isLight = uiTheme === 'frosted';
+        const dict = isAr ? arDict : enDict;
+        const i18nPayload = { lang: isAr ? 'ar' : 'en', locale: isAr ? 'ar' : 'en', rtl: isAr, dict, packLangCount: 196 };
+        return `<!DOCTYPE html>
+<html lang="${isAr ? 'ar' : 'en'}">
+<head>
+<meta charset="utf-8" />
+<style>
+  body { margin:0; padding:24px; background:${isLight ? '#f1f5f9' : '#0f172a'}; color:${isLight ? '#0f172a' : '#f8fafc'}; font-family:system-ui,sans-serif; }
+</style>
+<script>
+  window.chrome = {
+    storage: {
+      local: {
+        get: async () => (${showOnboard ? '{}' : '{"linkscope_ext_onboarding_dismissed_v1": true}'}),
+        set: async () => {}
+      }
+    },
+    runtime: {
+      lastError: null,
+      onMessage: { addListener: () => {} },
+      sendMessage: (msg, cb) => {
+        const i18n = ${JSON.stringify(i18nPayload)};
+        const cfg = {
+          uiTheme: ${JSON.stringify(uiTheme)},
+          accentColor: ${JSON.stringify(isLight ? '#0ea5e9' : (isAr ? '#10b981' : '#3b82f6'))},
+          lang: ${JSON.stringify(lang)},
+          triggerStyle: 'dock',
+          badgeMorphTrigger: 'hover_badge',
+          badgeMorphStyle: 'aurora'
         };
-    </script>`;
+        if (msg.type === 'LS_GET_CONFIG') cb && cb({ ok: true, config: cfg, i18n, dbStats: { rangeCount: 405962 }, cacheCount: 28 });
+        else cb && cb({ ok: true });
+      }
+    }
+  };
+</script>
+</head>
+<body>
+  <script src="/src/content.bundle.js"></script>
+  <script>
+    setTimeout(() => {
+      const sr = document.getElementById('linkscope-ext-overlay')?.shadowRoot;
+      sr?.getElementById('ls-trigger')?.click();
+      setTimeout(() => {
+        const dr = sr?.getElementById('ls-drawer');
+        dr?.querySelector('.ls-tab-btn[data-tab="${tab}"]')?.click();
+      }, 60);
+    }, 120);
+  </script>
+</body>
+</html>`;
+    }
 
     const mimeMap = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml' };
 
     return new Promise((resolve) => {
         const srv = http.createServer((req, res) => {
-            const urlPath = (req.url || '/').split('?')[0];
+            const parsedUrl = new URL(req.url || '/', 'http://127.0.0.1');
+            const urlPath = parsedUrl.pathname;
+
             if (urlPath === '/audit/badges.html') {
                 res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
                 return res.end(buildBadgesShowcaseHtml());
             }
             if (urlPath === '/audit/cards.html') {
                 res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-                return res.end(buildHoverCardsShowcaseHtml());
+                return res.end(buildHoverCardsDensitiesRtlHtml(arDict));
             }
-            if (urlPath === '/audit/sidepanel-360.html') {
+            if (urlPath === '/audit/studio-frame.html') {
+                const lang = parsedUrl.searchParams.get('lang') || 'en';
+                const uiTheme = parsedUrl.searchParams.get('theme') || 'obsidian';
+                const tab = parsedUrl.searchParams.get('tab') || 'general';
+                const showOnboard = parsedUrl.searchParams.get('onboard') === '1';
                 res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-                return res.end(`<!DOCTYPE html><html><head><meta charset="utf-8" /><style>html,body{margin:0;padding:12px;background:#020617;display:flex;justify-content:center;}iframe{width:360px;height:1120px;border:1px solid rgba(148,163,184,0.28);border-radius:12px;background:#080d1a;display:block;}</style></head><body><iframe src="/src/sidepanel.html"></iframe></body></html>`);
+                return res.end(buildStudioIframeHtml({ lang, uiTheme, tab, showOnboard }));
             }
+            if (urlPath === '/audit/studio-grid.html') {
+                res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+                return res.end(`<!DOCTYPE html><html><head><meta charset="utf-8" /><style>
+                  *{box-sizing:border-box;font-family:system-ui,sans-serif;}
+                  body{margin:0;padding:18px;background:#020617;color:#e2e8f0;}
+                  .grid{display:grid;grid-template-columns:repeat(3,440px);gap:18px;justify-content:center;}
+                  .col-cap{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#94a3b8;text-align:center;margin-bottom:8px;}
+                  iframe{width:440px;height:780px;border:1px solid rgba(148,163,184,0.28);border-radius:14px;display:block;background:#0f172a;}
+                </style></head><body><div class="grid">
+                  <div><div class="col-cap">Obsidian Dark · Tab 1 + Onboarding + Dock Trigger</div><iframe src="/audit/studio-frame.html?theme=obsidian&tab=general&onboard=1"></iframe></div>
+                  <div><div class="col-cap">Frosted Light · Tab 2 Themes + Live Morph Preview</div><iframe src="/audit/studio-frame.html?theme=frosted&tab=appearance&onboard=0"></iframe></div>
+                  <div><div class="col-cap">RTL Arabic (ar) · Tab 4 196+ Lang Search & Exports</div><iframe src="/audit/studio-frame.html?theme=obsidian&lang=ar&tab=lang&onboard=0"></iframe></div>
+                </div></body></html>`);
+            }
+            if (urlPath === '/audit/popup-grid.html') {
+                res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+                return res.end(`<!DOCTYPE html><html><head><meta charset="utf-8" /><style>
+                  *{box-sizing:border-box;font-family:system-ui,sans-serif;}
+                  body{margin:0;padding:18px;background:#020617;color:#e2e8f0;}
+                  .grid{display:grid;grid-template-columns:repeat(4,404px);gap:16px;justify-content:center;}
+                  .col-cap{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#94a3b8;text-align:center;margin-bottom:8px;}
+                  iframe{width:404px;height:660px;border:1px solid rgba(148,163,184,0.28);border-radius:14px;display:block;background:#0f172a;}
+                </style></head><body><div class="grid">
+                  <div><div class="col-cap">Tab 1 Display + Onboarding Tip</div><iframe src="/src/popup.html?onboard=1&tab=morph"></iframe></div>
+                  <div><div class="col-cap">Tab 2 Themes (Shared Morph Preview)</div><iframe src="/src/popup.html?tab=style&theme=frosted"></iframe></div>
+                  <div><div class="col-cap">Tab 4 196+ Langs & Paste JSON Modal</div><iframe src="/src/popup.html?tab=lang&import=1"></iframe></div>
+                  <div><div class="col-cap">RTL Arabic (dir="rtl")</div><iframe src="/src/popup.html?lang=ar&tab=lang"></iframe></div>
+                </div></body></html>`);
+            }
+            if (urlPath === '/audit/sidepanel-narrow-rtl.html') {
+                res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+                return res.end(`<!DOCTYPE html><html><head><meta charset="utf-8" /><style>
+                  *{box-sizing:border-box;font-family:system-ui,sans-serif;}
+                  body{margin:0;padding:16px;background:#020617;color:#e2e8f0;}
+                  .grid{display:grid;grid-template-columns:360px 460px;gap:18px;justify-content:center;}
+                  .col-cap{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;color:#94a3b8;text-align:center;margin-bottom:8px;}
+                  iframe{height:1120px;border:1px solid rgba(148,163,184,0.28);border-radius:12px;background:#080d1a;display:block;}
+                </style></head><body><div class="grid">
+                  <div><div class="col-cap">Narrow 360px Dark War-Room</div><iframe style="width:360px;" src="/src/sidepanel.html"></iframe></div>
+                  <div><div class="col-cap">RTL Arabic (ar · dir="rtl") War-Room</div><iframe style="width:460px;" src="/src/sidepanel.html?lang=ar"></iframe></div>
+                </div></body></html>`);
+            }
+
             const filePath = path.join(EXT_DIR, urlPath.replace(/^\/+/, ''));
             if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
                 res.writeHead(404);
@@ -263,7 +429,14 @@ function startAuditServer() {
             const ext = path.extname(filePath);
             if (ext === '.html') {
                 let html = fs.readFileSync(filePath, 'utf8');
-                html = html.replace('<head>', '<head>' + chromeShim);
+                const shim = buildChromeShim({
+                    lang: parsedUrl.searchParams.get('lang') || 'en',
+                    uiTheme: parsedUrl.searchParams.get('theme') || 'obsidian',
+                    showOnboard: parsedUrl.searchParams.get('onboard') === '1',
+                    autoTab: parsedUrl.searchParams.get('tab') || '',
+                    openImport: parsedUrl.searchParams.get('import') === '1'
+                });
+                html = html.replace('<head>', '<head>' + shim);
                 res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
                 return res.end(html);
             }
@@ -279,12 +452,16 @@ function startAuditServer() {
 async function main() {
     const { server, baseUrl } = await startAuditServer();
     try {
-        await captureScreenshot(`${baseUrl}/audit/badges.html`, path.join(OUT_DIR, 'audit_badges_dark_light.png'), 1220, 560);
-        await captureScreenshot(`${baseUrl}/audit/cards.html`, path.join(OUT_DIR, 'audit_hover_cards_themes.png'), 1180, 460);
-        await captureScreenshot(`${baseUrl}/src/popup.html`, path.join(OUT_DIR, 'audit_popup.png'), 404, 620);
+        await captureScreenshot(`${baseUrl}/audit/badges.html`, path.join(OUT_DIR, 'audit_badges_dark_light.png'), 1260, 580);
+        await captureScreenshot(`${baseUrl}/audit/cards.html`, path.join(OUT_DIR, 'audit_hover_cards_densities_rtl.png'), 1560, 520);
+        // Capture REAL top-level content.bundle.js Shadow DOM 4-Tab Studio Drawer (window.top === window.self!)
+        await captureScreenshot(`${baseUrl}/audit/studio-frame.html?theme=obsidian&tab=general&onboard=1`, path.join(OUT_DIR, 'audit_studio_dark.png'), 520, 860);
+        await captureScreenshot(`${baseUrl}/audit/studio-frame.html?theme=frosted&tab=appearance&onboard=0`, path.join(OUT_DIR, 'audit_studio_light.png'), 520, 860);
+        await captureScreenshot(`${baseUrl}/audit/studio-frame.html?theme=obsidian&lang=ar&tab=lang&onboard=0`, path.join(OUT_DIR, 'audit_studio_rtl.png'), 520, 860);
+        await captureScreenshot(`${baseUrl}/audit/popup-grid.html`, path.join(OUT_DIR, 'audit_popup_tabs_rtl.png'), 1700, 720);
         await captureScreenshot(`${baseUrl}/src/sidepanel.html`, path.join(OUT_DIR, 'audit_sidepanel_warroom.png'), 500, 1180);
-        await captureScreenshot(`${baseUrl}/audit/sidepanel-360.html`, path.join(OUT_DIR, 'audit_sidepanel_narrow_360px.png'), 520, 1160);
-        console.log(`\n✅ All 5 2× HiDPI visual audit PNGs saved to ${OUT_DIR}`);
+        await captureScreenshot(`${baseUrl}/audit/sidepanel-narrow-rtl.html`, path.join(OUT_DIR, 'audit_sidepanel_narrow_rtl.png'), 890, 1180);
+        console.log(`\n✅ All 8 2× HiDPI v2.3.0 visual audit PNGs saved to ${OUT_DIR}`);
     } finally {
         server.close();
     }

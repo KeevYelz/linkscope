@@ -115,13 +115,16 @@ function isBlacklistedDomain(hostname, blacklistStr = '') {
  * Compute a deterministic 0–100 Risk Score and categorical risk tier for an inspected link.
  * Returns { score, level: 'safe'|'low'|'medium'|'high'|'critical', signals: string[] }
  */
-function computeLinkRisk({ domain = '', url = '', isPhish = false, shodan = null, isRedirect = false, hopsCount = 1, strippedCount = 0 } = {}) {
+function computeLinkRisk({ domain = '', url = '', isPhish = undefined, detectPhishing = true, shodan = null, isRedirect = false, hopsCount = 1, strippedCount = 0 } = {}) {
     let score = 0;
     const signals = [];
     const lowerUrl = String(url || '').toLowerCase();
     const lowerDom = String(domain || '').toLowerCase();
 
-    if (isPhish || checkPhishing(lowerDom, true)) {
+    const phishHit = detectPhishing === false
+        ? false
+        : (typeof isPhish === 'boolean' ? isPhish : checkPhishing(lowerDom, true));
+    if (phishHit) {
         score += 55;
         signals.push('Punycode / Homograph IDN');
     }
@@ -1125,7 +1128,9 @@ function resolveUrlStatic(rawUrl, opts = {}) {
         baseHref = 'https://example.com/',
         unwrapRedirects = true,
         stripTrackers = true,
-        expandedUrl = ''
+        expandedUrl = '',
+        pingAttr = '',
+        pageHost = ''
     } = opts;
 
     if (typeof rawUrl !== 'string' || !rawUrl || rawUrl.startsWith('javascript:') || rawUrl.startsWith('#') || rawUrl.startsWith('mailto:') || rawUrl.startsWith('tel:')) {
@@ -1166,6 +1171,11 @@ function resolveUrlStatic(rawUrl, opts = {}) {
 
     if (expandedUrl && /^https?:\/\//i.test(expandedUrl)) {
         current = expandedUrl;
+    } else if (pingAttr && typeof pingAttr === 'string' && pingAttr.includes('/url?') && pageHost) {
+        const cleanPageHost = String(pageHost).toLowerCase();
+        if (cleanPageHost && hops[0] !== cleanPageHost) {
+            hops.unshift(cleanPageHost);
+        }
     }
 
     for (let i = 0; i < 4; i++) {
@@ -1385,14 +1395,18 @@ async function resolveDNS(domain, { provider = 'google', httpFetch = defaultHttp
 }
 async function queryOnlineGeoIP(ip, { httpFetch = defaultHttpFetch } = {}) {
     if (!ip || isPrivateOrLocalIp(ip)) return null;
+    const targetIp = String(ip).trim().toLowerCase();
+    const isValidIso2 = (cc) => typeof cc === 'string' && /^[a-z]{2}$/i.test(cc.trim());
     // 1. ipwho.is
     try {
         const res = await httpFetch(`https://ipwho.is/${encodeURIComponent(ip)}`, { timeout: 3000 });
         if (res && res.status === 200) {
             const data = JSON.parse(res.text);
-            if (data && data.success !== false && data.country_code) {
+            const returnedIp = typeof data?.ip === 'string' ? data.ip.trim().toLowerCase() : '';
+            if (data && data.success !== false && isValidIso2(data.country_code) && (!returnedIp || returnedIp === targetIp)) {
                 return {
-                    code: String(data.country_code).toLowerCase(),
+                    ip: returnedIp || targetIp,
+                    code: String(data.country_code).trim().toLowerCase(),
                     rawCountry: data.country || '',
                     city: data.city || '-',
                     isp: data.connection?.isp || data.connection?.org || data.isp || '-',
@@ -1408,9 +1422,11 @@ async function queryOnlineGeoIP(ip, { httpFetch = defaultHttpFetch } = {}) {
         const res = await httpFetch(`https://free.freeipapi.com/api/v1/json/${encodeURIComponent(ip)}`, { timeout: 3000 });
         if (res && res.status === 200) {
             const data = JSON.parse(res.text);
-            if (data && data.countryCode) {
+            const returnedIp = typeof data?.ipAddress === 'string' ? data.ipAddress.trim().toLowerCase() : '';
+            if (data && isValidIso2(data.countryCode) && (!returnedIp || returnedIp === targetIp)) {
                 return {
-                    code: String(data.countryCode).toLowerCase(),
+                    ip: returnedIp || targetIp,
+                    code: String(data.countryCode).trim().toLowerCase(),
                     rawCountry: data.countryName || '',
                     city: data.cityName || '-',
                     isp: data.asnOrganization || '-',
@@ -1426,9 +1442,10 @@ async function queryOnlineGeoIP(ip, { httpFetch = defaultHttpFetch } = {}) {
         const res = await httpFetch(`https://rdap.arin.net/registry/ip/${encodeURIComponent(ip)}`, { timeout: 3500 });
         if (res && res.status === 200) {
             const data = JSON.parse(res.text);
-            if (data && data.country) {
+            if (data && isValidIso2(data.country)) {
                 return {
-                    code: String(data.country).toLowerCase(),
+                    ip: targetIp,
+                    code: String(data.country).trim().toLowerCase(),
                     rawCountry: data.country,
                     city: '-',
                     isp: data.name || '-',
@@ -1440,6 +1457,48 @@ async function queryOnlineGeoIP(ip, { httpFetch = defaultHttpFetch } = {}) {
     } catch (e) {}
 
     return null;
+}
+
+/**
+ * Reconcile Offline BGP/RIR GeoIP (`offlineHit`) with Online Physical PoP GeoIP (`online`).
+ * Guarantees country code, rawCountry, and city NEVER mismatch (e.g., AWS CloudFront RIR US vs physical TW Taipei PoP).
+ */
+function mergeOfflineAndOnlineGeo({ ip = '', offlineHit = null, online = null, existing = null } = {}) {
+    const cleanIp = String(ip || '').trim().toLowerCase();
+    const isValidIso2 = (cc) => typeof cc === 'string' && /^[a-z]{2}$/i.test(cc.trim());
+    const existingSameIp = Boolean(existing && (!existing.ip || String(existing.ip).trim().toLowerCase() === cleanIp));
+
+    let code = offlineHit?.code ? String(offlineHit.code).trim().toLowerCase() : (existingSameIp && existing?.code ? String(existing.code).trim().toLowerCase() : '');
+    let rawCountry = existingSameIp && existing?.rawCountry && (!code || String(existing.code || '').trim().toLowerCase() === code) ? existing.rawCountry : '';
+    let city = existingSameIp && existing?.city && existing.city !== '-' && (!code || String(existing.code || '').trim().toLowerCase() === code) ? existing.city : '-';
+    let isp = offlineHit ? (offlineHit.asn ? `${offlineHit.isp} (${offlineHit.asn})` : offlineHit.isp) : (existingSameIp && existing?.isp ? existing.isp : '-');
+    let asn = offlineHit?.asn || (existingSameIp && existing?.asn ? existing.asn : '');
+    let geoSource = offlineHit ? 'offline:lsgp' : (existingSameIp && existing?.geoSource ? existing.geoSource : '');
+
+    if (online && typeof online === 'object') {
+        const onlineIpOk = !online.ip || !cleanIp || String(online.ip).trim().toLowerCase() === cleanIp;
+        const onlineCode = isValidIso2(online.code) ? String(online.code).trim().toLowerCase() : '';
+        const isPhysicalGeoSource = online.source === 'online:ipwho' || online.source === 'online:freeipapi';
+
+        if (onlineIpOk && onlineCode) {
+            if (isPhysicalGeoSource) {
+                // Physical PoP GeoIP overrides RIR registration country so country & city are 100% consistent
+                code = onlineCode;
+                rawCountry = online.rawCountry || '';
+                city = (online.city && online.city !== '-') ? String(online.city).trim() : '-';
+            } else if (!code) {
+                code = onlineCode;
+                rawCountry = online.rawCountry || '';
+            }
+            if ((!offlineHit || !offlineHit.isp || offlineHit.isp.startsWith('AS')) && online.isp && online.isp !== '-') {
+                isp = online.asn ? `${online.isp} (${online.asn})` : online.isp;
+                asn = online.asn || asn;
+            }
+            geoSource = offlineHit ? 'offline:lsgp+city' : (online.source || 'online');
+        }
+    }
+
+    return { code, rawCountry, city, isp, asn, geoSource };
 }
 async function fetchShodanInternetDB(ip, { httpFetch = defaultHttpFetch } = {}) {
     if (!ip || isPrivateOrLocalIp(ip)) {
@@ -1761,11 +1820,11 @@ function renderMorphBadgeHtml(info, cfg = {}, opts = {}) {
         }
         if (restingTextEntries.length > 0) {
             const segHtml = restingTextEntries.map((entry, idx) => {
-                const sep = idx > 0 ? '<span class="ls-sep">·</span>' : '';
-                return `${sep}<span class="ls-seg ${entry.cls}">${escHtml(entry.val)}</span>`;
+                const sep = idx > 0 ? '<span class="ls-sep notranslate" translate="no">·</span>' : '';
+                return `${sep}<span class="ls-seg ${entry.cls} notranslate" translate="no">${escHtml(entry.val)}</span>`;
             });
-            const textWrapCls = showFlag ? 'ls-badge-text' : 'ls-badge-text ls-badge-text-no-gap';
-            parts.push(`<span class="${textWrapCls}">${segHtml.join('')}</span>`);
+            const textWrapCls = showFlag ? 'ls-badge-text notranslate' : 'ls-badge-text ls-badge-text-no-gap notranslate';
+            parts.push(`<span class="${textWrapCls}" translate="no">${segHtml.join('')}</span>`);
         }
     } else {
         // Dual-state tracks (used inside detached floating overlay pill for smooth morph animation)
@@ -1792,22 +1851,22 @@ function renderMorphBadgeHtml(info, cfg = {}, opts = {}) {
                 if (st === 'shared') {
                     let sepPrefix = '';
                     if (needSepInNormal && needSepInExpand) {
-                        sepPrefix = '<span class="ls-sep">·</span>';
+                        sepPrefix = '<span class="ls-sep notranslate" translate="no">·</span>';
                     } else if (!needSepInNormal && needSepInExpand) {
-                        sepPrefix = '<span class="ls-mtrack ls-mtrack-expand"><span class="ls-mtrack-inner"><span class="ls-sep">·</span></span></span>';
+                        sepPrefix = '<span class="ls-mtrack ls-mtrack-expand"><span class="ls-mtrack-inner"><span class="ls-sep notranslate" translate="no">·</span></span></span>';
                     } else if (needSepInNormal && !needSepInExpand) {
-                        sepPrefix = '<span class="ls-mtrack ls-mtrack-normal"><span class="ls-mtrack-inner"><span class="ls-sep">·</span></span></span>';
+                        sepPrefix = '<span class="ls-mtrack ls-mtrack-normal"><span class="ls-mtrack-inner"><span class="ls-sep notranslate" translate="no">·</span></span></span>';
                     }
-                    segHtml.push(`${sepPrefix}<span class="ls-seg ${entry.cls}">${escapedVal}</span>`);
+                    segHtml.push(`${sepPrefix}<span class="ls-seg ${entry.cls} notranslate" translate="no">${escapedVal}</span>`);
                     seenNormalText = true;
                     seenExpandText = true;
                 } else if (st === 'normal') {
-                    const sep = needSepInNormal ? '<span class="ls-sep">·</span>' : '';
-                    segHtml.push(`<span class="ls-mtrack ls-mtrack-normal"><span class="ls-mtrack-inner">${sep}<span class="ls-seg ${entry.cls}">${escapedVal}</span></span></span>`);
+                    const sep = needSepInNormal ? '<span class="ls-sep notranslate" translate="no">·</span>' : '';
+                    segHtml.push(`<span class="ls-mtrack ls-mtrack-normal"><span class="ls-mtrack-inner">${sep}<span class="ls-seg ${entry.cls} notranslate" translate="no">${escapedVal}</span></span></span>`);
                     seenNormalText = true;
                 } else if (st === 'expand') {
-                    const sep = needSepInExpand ? '<span class="ls-sep">·</span>' : '';
-                    segHtml.push(`<span class="ls-mtrack ls-mtrack-expand"><span class="ls-mtrack-inner">${sep}<span class="ls-seg ${entry.cls}">${escapedVal}</span></span></span>`);
+                    const sep = needSepInExpand ? '<span class="ls-sep notranslate" translate="no">·</span>' : '';
+                    segHtml.push(`<span class="ls-mtrack ls-mtrack-expand"><span class="ls-mtrack-inner">${sep}<span class="ls-seg ${entry.cls} notranslate" translate="no">${escapedVal}</span></span></span>`);
                     seenExpandText = true;
                 }
             }
@@ -1817,16 +1876,16 @@ function renderMorphBadgeHtml(info, cfg = {}, opts = {}) {
             const hasExpandText = allTextEntries.some(e => plan.states[e.key] === 'shared' || plan.states[e.key] === 'expand');
             const gapNormal = hasNormalText && (flagState === 'shared' || flagState === 'normal');
             const gapExpand = hasExpandText && (flagState === 'shared' || flagState === 'expand');
-            let textWrapCls = 'ls-badge-text';
-            if (gapNormal && !gapExpand) textWrapCls = 'ls-badge-text ls-badge-text-normal-only';
-            else if (!gapNormal && gapExpand) textWrapCls = 'ls-badge-text ls-badge-text-expand-only';
-            else if (!gapNormal && !gapExpand) textWrapCls = 'ls-badge-text ls-badge-text-no-gap';
-            parts.push(`<span class="${textWrapCls}">${segHtml.join('')}</span>`);
+            let textWrapCls = 'ls-badge-text notranslate';
+            if (gapNormal && !gapExpand) textWrapCls = 'ls-badge-text ls-badge-text-normal-only notranslate';
+            else if (!gapNormal && gapExpand) textWrapCls = 'ls-badge-text ls-badge-text-expand-only notranslate';
+            else if (!gapNormal && !gapExpand) textWrapCls = 'ls-badge-text ls-badge-text-no-gap notranslate';
+            parts.push(`<span class="${textWrapCls}" translate="no">${segHtml.join('')}</span>`);
         }
     }
 
     if (isHttp) {
-        parts.push(`<span class="ls-http-warn" title="${escHtml(encryptTip)}">🔓</span>`);
+        parts.push(`<span class="ls-http-warn notranslate" translate="no" title="${escHtml(encryptTip)}">🔓</span>`);
     }
 
     const cveCount = info.shodan && Array.isArray(info.shodan.vulns) ? info.shodan.vulns.length : 0;
@@ -2198,6 +2257,13 @@ function buildMorphBadgeCss(cfg = {}, { darkPage = true, shadowScoped = false } 
             margin: 0 0 0 4px${imp};
             flex: 0 0 auto${imp};
         }
+        /* Shield LinkScope badge telemetry from external bilingual translator extensions (e.g., Immersive Translate) */
+        .ls-badge .immersive-translate-target-wrapper,
+        .ls-badge .immersive-translate-target-inner,
+        .ls-badge font[class*="translate"],
+        .ls-badge span[class*="immersive-translate"] {
+            display: none !important;
+        }
         @media (prefers-reduced-motion: reduce) {
             .ls-badge, .ls-badge .ls-mtrack, .ls-badge .ls-mtrack-inner, .ls-badge .ls-morph-cue, .ls-badge .ls-badge-text {
                 transition-duration: 0ms${imp};
@@ -2236,6 +2302,7 @@ const DEFAULT_EXTENSION_CONFIG = Object.freeze({
     badgeFontSize: 11,
     badgeRadius: 6,
     badgeOpacity: 0.95,
+    triggerStyle: 'dock',         // 'dock' | 'pill' | 'dot' | 'hidden'
 
     // Redirects, network & security
     dohProvider: 'google',        // 'google' | 'cloudflare' | 'dohpub'
@@ -2251,8 +2318,22 @@ const DEFAULT_EXTENSION_CONFIG = Object.freeze({
 
     // Localization
     lang: 'auto',
-    nameFormat: 'local'           // 'local' | 'bilingual' | 'en' | 'code'
+    customLangInput: '',          // Optional custom BCP-47 tag (e.g. zh-HK, ar-EG, gsw)
+    nameFormat: 'local',          // 'local' | 'bilingual' | 'en' | 'code'
+    i18nRelayUrl: ''              // Optional user-configured HTTPS translation relay URL (Phase 3 / custom dialects)
 });
+function safeHttpsRelayUrl(url) {
+    if (typeof url !== 'string') return '';
+    const trimmed = url.trim().slice(0, 256);
+    if (!trimmed) return '';
+    try {
+        const u = new URL(trimmed);
+        if (u.protocol !== 'https:') return '';
+        return u.toString();
+    } catch (e) {
+        return '';
+    }
+}
 function normalizeExtensionConfig(raw) {
     const safeRaw = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
     const merged = { ...DEFAULT_EXTENSION_CONFIG };
@@ -2270,9 +2351,17 @@ function normalizeExtensionConfig(raw) {
     if (!['local', 'bilingual', 'en', 'code'].includes(merged.nameFormat)) merged.nameFormat = 'local';
     if (!['auto', 'obsidian', 'frosted', 'cyber', 'minimal'].includes(merged.uiTheme)) merged.uiTheme = 'auto';
     if (!['auto', 'dark', 'light', 'glass'].includes(merged.badgeTheme)) merged.badgeTheme = 'auto';
+    if (!['dock', 'pill', 'dot', 'hidden'].includes(merged.triggerStyle)) merged.triggerStyle = 'dock';
     if (!merged.badgeEnabled && merged.hoverMode === 'badge_only') merged.hoverMode = 'always';
     if (typeof merged.blacklist !== 'string') merged.blacklist = DEFAULT_EXTENSION_CONFIG.blacklist;
     if (typeof merged.lang !== 'string' || !merged.lang.trim()) merged.lang = 'auto';
+    else merged.lang = merged.lang.trim().slice(0, 32);
+    if (typeof merged.customLangInput !== 'string') merged.customLangInput = '';
+    else {
+        const cleanedCustom = merged.customLangInput.trim().slice(0, 32);
+        merged.customLangInput = /^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(cleanedCustom) ? cleanedCustom : '';
+    }
+    merged.i18nRelayUrl = safeHttpsRelayUrl(merged.i18nRelayUrl);
     merged.accentColor = safeAccentColor(merged.accentColor);
 
     const numDelay = Number(merged.hoverDelay);
@@ -2373,275 +2462,32 @@ function formatCountryName(code, rawCountryEn = '', { lang = 'en', nameFormat = 
 }
 
 
-  // --- @linkscope/core/reports.js ---
-// LinkScope Core — Markdown Security Review Card, Page Briefing Digest, CSV & HTML War-Room Exporters
-function buildMarkdownSecurityCard(info, resolved, shodan, opts = {}) {
-    info = info || {};
-    resolved = resolved || {};
-    const rawDomain = info.domain || resolved.finalDomain || '';
-    const domain = escMdInline(rawDomain || 'unknown');
-    const rawRootDom = info.rootDomain || getRootDomain(rawDomain);
-    const rawIp = typeof info.ip === 'string' ? info.ip.trim() : '';
-    const ip = escMdInline(rawIp || 'Unresolved');
-    const targetCleanUrl = escMdInline(resolved.cleanUrl || resolved.finalUrl || '');
-    const hasHttpScheme = /^https?:\/\//i.test(targetCleanUrl);
-    const isHttps = /^https:\/\//i.test(targetCleanUrl);
-    const flag = countryCodeToFlagEmoji(info.code);
-    const country = escMdInline(
-        typeof opts.formatCountry === 'function'
-            ? opts.formatCountry(info.code, info.rawCountry)
-            : formatCountryName(info.code, info.rawCountry, opts)
-    );
-    const city = info.city && info.city !== '-' ? ` (${escMdInline(info.city)})` : '';
-    const cloudStr = info.provider ? `${info.provider.icon} ${escMdInline(info.provider.name)} · ` : '';
-    const ispStr = escMdInline(info.isp || '-');
-
-    let shodanLine = 'Not scanned';
-    const sh = shodan || info.shodan;
-    const shPorts = sh && Array.isArray(sh.ports) ? sh.ports : [];
-    const shVulns = sh && Array.isArray(sh.vulns) ? sh.vulns : [];
-    if (sh) {
-        if (sh.notFound || (!shPorts.length && !shVulns.length)) {
-            shodanLine = 'No exposed services indexed';
-        } else {
-            const portsText = shPorts.length ? `Ports: \`${shPorts.slice(0, 12).join(', ')}${shPorts.length > 12 ? ', ...' : ''}\`` : 'Ports: none';
-            const cveText = shVulns.length > 0
-                ? `🚨 **${shVulns.length} CVE${shVulns.length > 1 ? 's' : ''}** (\`${shVulns.slice(0, 5).map(escMdInline).join(', ')}${shVulns.length > 5 ? ', ...' : ''}\`)`
-                : '✅ 0 known CVEs';
-            shodanLine = `${portsText} · ${cveText}`;
-        }
-    }
-
-    const hopsText = (resolved.hops && resolved.hops.length > 1)
-        ? resolved.hops.map(h => `\`${escMdInline(h)}\``).join(' → ')
-        : `Direct (\`${domain}\`)`;
-    const trackerNote = resolved.strippedCount > 0 ? ` (${resolved.strippedCount} tracker${resolved.strippedCount > 1 ? 's' : ''} stripped)` : '';
-
-    const risks = [];
-    if (info.isPhish) risks.push('⚠️ Suspected Punycode homograph domain');
-    if (hasHttpScheme && !isHttps) risks.push('🔓 Unencrypted HTTP');
-    if (shVulns.length > 0) risks.push(`🚨 ${shVulns.length} known CVE(s)`);
-    const riskLine = risks.length ? risks.join(' · ') : '✅ None detected';
-
-    const mdUrl = (u) => String(u || '').replace(/\(/g, '%28').replace(/\)/g, '%29');
-    const auditLinks = [];
-    if (rawRootDom) auditLinks.push(`[Whois](${mdUrl(getDomainWhoisUrl(rawRootDom))})`);
-    if (rawIp) {
-        auditLinks.push(`[BGP/IP](${mdUrl(getIpWhoisUrl(rawIp))})`);
-        auditLinks.push(`[Shodan](${mdUrl(getShodanHostUrl(rawIp))})`);
-    }
-    if (rawDomain) auditLinks.push(`[VirusTotal](${mdUrl(getVirusTotalDomainUrl(rawDomain))})`);
-
-    const schemeSuffix = hasHttpScheme ? ` (${isHttps ? '🔒 HTTPS' : '🔓 HTTP'})` : '';
-    const attributionUrl = opts.attributionUrl || PRODUCT_LINKS.homepage;
-    const lines = [
-        `### 🔍 LinkScope Security Review — \`${domain}\``,
-        `- **Destination**: \`${targetCleanUrl || domain}\`${schemeSuffix}`,
-        `- **Server IP**: \`${ip}\` · ${flag} ${country}${city}`,
-        `- **Cloud / ASN**: ${cloudStr}${ispStr}`,
-        `- **Shodan Ports & CVEs**: ${shodanLine}`,
-        `- **Redirect Chain**: ${hopsText}${trackerNote}`,
-        `- **Risk Signals**: ${riskLine}`
-    ];
-    if (auditLinks.length > 0) {
-        lines.push(`- **Quick Audit**: ${auditLinks.join(' · ')}`);
-    }
-    lines.push('', `*Inspected with [LinkScope](${attributionUrl})*`);
-    return lines.join('\n');
-}
-function buildCsvReport(items = []) {
-    const header = [
-        'Original URL', 'Final URL', 'Final Domain', 'Root Domain', 'IP Address',
-        'Country Code', 'Country', 'City', 'ISP / ASN', 'Cloud Provider',
-        'Shodan Open Ports', 'Shodan CVEs', 'HTTPS', 'Risk Score', 'Risk Signals', 'GeoIP Source'
-    ];
-    const rows = [header];
-    for (const it of items) {
-        const risk = it.risk || computeLinkRisk({
-            domain: it.finalDom || it.domain,
-            url: it.cleanUrl || it.finalUrl,
-            isPhish: it.isPhish,
-            shodan: { ports: it.ports || [], vulns: it.vulns || [] },
-            isRedirect: it.isRedirect,
-            hopsCount: (it.hops || []).length || 1,
-            strippedCount: it.strippedCount || 0
-        });
-        rows.push([
-            it.rawUrl || '',
-            it.finalUrl || '',
-            it.finalDom || it.domain || '',
-            it.rootDom || it.rootDomain || '',
-            it.ip || '',
-            (it.code || '').toUpperCase(),
-            it.country || '',
-            it.city || '',
-            it.isp || '',
-            typeof it.provider === 'string' ? it.provider : (it.provider?.name || ''),
-            (it.ports || []).join(' '),
-            (it.vulns || []).join(' '),
-            it.isHttps ? 'HTTPS' : 'HTTP',
-            String(risk.score),
-            risk.signals.join('; '),
-            it.geoSource || ''
-        ]);
-    }
-    const safeCsvCell = (val) => {
-        const s = String(val == null ? '' : val);
-        // Neutralize spreadsheet formula injection (CSV/DDE) while keeping bare '-' placeholder intact
-        const neutralized = (/^[=+@\t\r]/.test(s) || /^-[^\s]/.test(s)) ? `'${s}` : s;
-        return `"${neutralized.replace(/"/g, '""')}"`;
-    };
-    return '\uFEFF' + rows.map(r => r.map(safeCsvCell).join(',')).join('\r\n');
-}
-function buildPageMarkdownDigest(items = [], sourceHost = 'page', dateStr = new Date().toISOString().slice(0, 10)) {
-    const resolvedCount = items.filter(x => x.ip).length;
-    const uniqueCountries = new Set(items.map(x => (x.code || '').toUpperCase()).filter(Boolean)).size;
-    const highRiskCount = items.filter(x => (x.vulns && x.vulns.length > 0) || x.isPhish || !x.isHttps).length;
-
-    const lines = [
-        `## 🛡️ LinkScope Intelligence Briefing — \`${escMdInline(sourceHost)}\` (${dateStr})`,
-        '',
-        `> **Summary**: ${items.length} links audited · ${resolvedCount} resolved IPs · ${uniqueCountries} countries · ${highRiskCount} risk alert(s)`,
-        '',
-        '| Domain | IP | Country | Cloud / ASN | Shodan (Ports / CVEs) | Security |',
-        '| :--- | :--- | :--- | :--- | :--- | :--- |'
-    ];
-    for (const it of items) {
-        const dom = escMdInline(it.finalDom || it.domain || '-');
-        const ip = it.ip ? `\`${escMdInline(it.ip)}\`` : 'Pending';
-        const flag = countryCodeToFlagEmoji(it.code);
-        const country = `${flag} ${escMdInline(it.country || (it.code || '-').toUpperCase())}`;
-        const prov = typeof it.provider === 'string' ? it.provider : (it.provider?.name || '');
-        const cloudAsn = escMdInline([prov, it.isp].filter(Boolean).join(' · ') || '-').replace(/\|/g, '/');
-        const ports = Array.isArray(it.ports) && it.ports.length ? it.ports.slice(0, 5).join(', ') : '-';
-        const cve = Array.isArray(it.vulns) && it.vulns.length ? `🚨 ${it.vulns.length} CVE` : '✅ 0 CVE';
-        const sec = it.isPhish ? '⚠️ Punycode' : (it.isHttps ? '🔒 HTTPS' : '🔓 HTTP');
-        lines.push(`| \`${dom}\` | ${ip} | ${country} | ${cloudAsn} | \`${ports}\` · ${cve} | ${sec} |`);
-    }
-    lines.push('', `*Generated offline with [LinkScope](${PRODUCT_LINKS.github})*`);
-    return lines.join('\n');
-}
-function buildHtmlWarRoomReport(items = [], { currentHost = 'page', dateStr = new Date().toISOString().slice(0, 10), editionLabel = 'Native MV3 War-Room Edition' } = {}) {
-    const resolvedCount = items.filter(x => x.ip).length;
-    const uniqueCountries = new Set(items.map(x => (x.code || '').toUpperCase()).filter(Boolean)).size;
-    const cloudCount = items.filter(x => (typeof x.provider === 'string' ? x.provider : x.provider?.name)).length;
-    const redirectCount = items.filter(x => x.isRedirect || x.strippedCount > 0).length;
-    const httpRiskCount = items.filter(x => !x.isHttps).length;
-    const cveHostCount = items.filter(x => x.vulns && x.vulns.length > 0).length;
-
-    const rowsHtml = items.map(it => {
-        const dom = it.finalDom || it.domain || '';
-        const rootDom = it.rootDom || it.rootDomain || getRootDomain(dom);
-        const provName = typeof it.provider === 'string' ? it.provider : (it.provider?.name || '');
-        const cloudUrl = it.cloudUrl || (provName ? CLOUD_PROVIDER_LINKS[provName] || '' : '');
-        const flagCell = renderCountryFlagSvg(it.code, { width: 18, height: 12, className: 'ls-flag-svg ls-flag-md' });
-        const cloudCell = provName
-            ? (cloudUrl
-                ? `<a href="${safeHref(cloudUrl)}" target="_blank" rel="noopener" class="cloud-pill">☁️ ${escHtml(provName)} ↗</a>`
-                : `<span class="cloud-pill">☁️ ${escHtml(provName)}</span>`)
-            : '<span style="opacity:0.4;">-</span>';
-        const protoCell = it.isHttps
-            ? `<span style="display:inline-flex; align-items:center; gap:3px; white-space:nowrap; color:#10b981; font-weight:600; font-size:11px;">🔒 HTTPS</span>`
-            : `<a href="${safeHref('https://www.ssllabs.com/ssltest/analyze.html?d=' + encodeURIComponent(dom))}" target="_blank" rel="noopener" style="display:inline-flex; align-items:center; gap:3px; white-space:nowrap; color:#ef4444; font-weight:700; font-size:11px; text-decoration:underline;">🔓 HTTP ⚠️</a>`;
-        const ports = Array.isArray(it.ports) ? it.ports : [];
-        const vulns = Array.isArray(it.vulns) ? it.vulns : [];
-        const shodanCell = (ports.length || vulns.length)
-            ? `<div style="display:inline-flex; flex-wrap:wrap; align-items:center; gap:5px;">${ports.length ? `<code>${escHtml(ports.slice(0, 6).join(', '))}</code>` : ''}${vulns.length ? `<span style="color:#f87171; font-weight:700; white-space:nowrap;">🚨 ${vulns.length} CVE</span>` : '<span style="color:#10b981; white-space:nowrap;">✅ 0 CVE</span>'}</div>`
-            : '<span style="opacity:0.45;">-</span>';
-
-        return `<tr data-search="${escHtml((dom + ' ' + (it.ip || '') + ' ' + (it.country || '') + ' ' + provName + ' ' + (it.isp || '')).toLowerCase())}">
-            <td><a href="${safeHref(it.finalUrl || it.cleanUrl)}" target="_blank" rel="noopener" style="color:#60a5fa; font-weight:600; text-decoration:none;">${escHtml(dom)}</a><div style="font-size:10.5px; color:#64748b; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escHtml(it.cleanUrl || it.finalUrl || '')}</div></td>
-            <td><code>${escHtml(it.ip || 'Pending')}</code></td>
-            <td><span class="country-cell">${flagCell}<span>${escHtml(it.country || (it.code || '-').toUpperCase())}</span></span></td>
-            <td>${cloudCell}</td>
-            <td style="font-size:11.5px; color:#94a3b8;">${escHtml(it.isp || '-')}</td>
-            <td style="font-size:11px;">${shodanCell}</td>
-            <td>${protoCell}</td>
-            <td>
-                <div style="display:flex; gap:5px; flex-wrap:wrap;">
-                    <a href="${safeHref(getDomainWhoisUrl(rootDom))}" target="_blank" rel="noopener" class="act-btn">🔍 Whois</a>
-                    ${it.ip ? `<a href="${safeHref(getIpWhoisUrl(it.ip))}" target="_blank" rel="noopener" class="act-btn">🌐 BGP</a>` : ''}
-                    ${it.ip ? `<a href="${safeHref(getShodanHostUrl(it.ip))}" target="_blank" rel="noopener" class="act-btn">📡 Shodan</a>` : ''}
-                    <a href="${safeHref(getVirusTotalDomainUrl(dom))}" target="_blank" rel="noopener" class="act-btn">🛡️ VT</a>
-                </div>
-            </td>
-        </tr>`;
-    }).join('\n');
-
-    return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<title>LinkScope Intelligence War-Room — ${escHtml(currentHost)} (${escHtml(dateStr)})</title>
-<style>
-    body { margin:0; padding:24px; background:#0b0f19; color:#f1f5f9; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif; font-variant-numeric:tabular-nums; }
-    .container { max-width:1400px; margin:0 auto; }
-    .header { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; border-bottom:1px solid #1e293b; padding-bottom:16px; }
-    .kpi-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:12px; margin:16px 0; }
-    .kpi-card { background:#111827; border:1px solid #1f2937; border-radius:10px; padding:12px 16px; }
-    .kpi-val { font-size:22px; font-weight:700; color:#38bdf8; }
-    .kpi-lbl { font-size:11px; color:#94a3b8; margin-top:3px; }
-    .search-bar { width:100%; box-sizing:border-box; padding:10px 14px; border-radius:8px; border:1px solid #334155; background:#111827; color:#f8fafc; margin-bottom:14px; font-size:13px; }
-    table { width:100%; border-collapse:collapse; background:#111827; border-radius:10px; overflow:hidden; font-size:12.5px; }
-    th { text-align:left; background:#1e293b; color:#cbd5e1; padding:10px 12px; font-size:11px; text-transform:uppercase; letter-spacing:0.04em; }
-    td { padding:10px 12px; border-bottom:1px solid #1f2937; vertical-align:middle; }
-    tr:hover td { background:rgba(30,41,59,0.55); }
-    code { background:#1e293b; padding:2px 6px; border-radius:4px; font-family:ui-monospace,monospace; font-size:11.5px; }
-    .country-cell { display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
-    .ls-flag-svg { display:inline-block; width:18px; height:12px; border-radius:2px; box-shadow:0 0 0 0.5px rgba(148,163,184,0.35); flex:0 0 auto; }
-    .cloud-pill { display:inline-flex; align-items:center; gap:4px; white-space:nowrap; background:#1e293b; color:#38bdf8; border:1px solid #334155; padding:2px 7px; border-radius:5px; text-decoration:none; font-size:11px; }
-    .act-btn { display:inline-flex; align-items:center; gap:3px; padding:4px 8px; border-radius:6px; background:#1e293b; border:1px solid #334155; color:#e2e8f0; text-decoration:none; font-size:11px; white-space:nowrap; }
-    .act-btn:hover { border-color:#3b82f6; color:#fff; }
-    .act-primary { background:#2563eb; border-color:#3b82f6; color:#fff; }
-</style>
-</head>
-<body>
-<div class="container">
-    <div class="header">
-        <div>
-            <h1 style="margin:0; font-size:20px;">🌐 LinkScope — Hyperlink Intelligence War-Room Report</h1>
-            <div style="font-size:12px; color:#94a3b8; margin-top:4px;">Source Host: <b>${escHtml(currentHost)}</b> · Generated: ${escHtml(dateStr)} · ${escHtml(editionLabel)}</div>
-        </div>
-        <div style="display:flex; gap:8px;">
-            <a href="${safeHref(PRODUCT_LINKS.github)}" target="_blank" rel="noopener" class="act-btn act-primary" style="padding:7px 14px; font-size:12px;">⚡ LinkScope Suite</a>
-        </div>
-    </div>
-    <div class="kpi-grid">
-        <div class="kpi-card"><div class="kpi-val">${items.length}</div><div class="kpi-lbl">Total Hyperlinks Audited</div></div>
-        <div class="kpi-card"><div class="kpi-val">${resolvedCount}</div><div class="kpi-lbl">Resolved Server IPs</div></div>
-        <div class="kpi-card"><div class="kpi-val">${uniqueCountries}</div><div class="kpi-lbl">Destination Countries</div></div>
-        <div class="kpi-card"><div class="kpi-val">${cloudCount}</div><div class="kpi-lbl">Cloud / CDN Nodes</div></div>
-        <div class="kpi-card"><div class="kpi-val">${redirectCount}</div><div class="kpi-lbl">Redirects / Trackers Cleaned</div></div>
-        <div class="kpi-card"><div class="kpi-val" style="color:${cveHostCount > 0 ? '#ef4444' : '#10b981'};">${cveHostCount}</div><div class="kpi-lbl">Hosts with Shodan CVEs</div></div>
-        <div class="kpi-card"><div class="kpi-val" style="color:${httpRiskCount > 0 ? '#ef4444' : '#10b981'};">${httpRiskCount}</div><div class="kpi-lbl">Unencrypted HTTP Endpoints</div></div>
-    </div>
-    <input type="text" id="q" class="search-bar" placeholder="Filter by domain, IP, country, cloud provider, or ASN..." oninput="const v=this.value.toLowerCase(); document.querySelectorAll('tbody tr').forEach(r=>{r.style.display=r.dataset.search.includes(v)?'':'none';});" />
-    <table>
-        <thead>
-            <tr>
-                <th>Destination Domain & Clean URL</th>
-                <th>Server IP</th>
-                <th>Country</th>
-                <th>Cloud / CDN</th>
-                <th>ISP / ASN</th>
-                <th>Shodan Ports / CVEs</th>
-                <th>Security</th>
-                <th>OSINT & Audit Tools</th>
-            </tr>
-        </thead>
-        <tbody>
-            ${rowsHtml}
-        </tbody>
-    </table>
-</div>
-</body>
-</html>`;
-}
-
-
   // --- extension/src/i18n.js ---
-// LinkScope MV3 Extension — Multi-Language Localization Engine (10 Built-In Static UI Languages + Full Browser Intl.DisplayNames Preservation)
-// 100% Store-Review Safe (Zero external translation API calls)
+// LinkScope MV3 Extension — Lean 196+ Language Localization Runtime & Catalog
+// Compiled 194-language offline pack lives in `assets/i18n/packs.json.gz` (lazy-loaded once in Background SW).
+// Keeps content.bundle.js ultra-lightweight while supporting all 196+ languages, RTL, Intl.DisplayNames & custom BCP-47 tags.
+const FULL_GOOGLE_LANG_CODES = Object.freeze([
+    'auto', 'zh-TW', 'zh-CN', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'ru', 'pt', 'pt-BR', 'it', 'ar', 'vi', 'th', 'hi', 'nl', 'pl', 'uk', 'tr',
+    'af', 'ak', 'am', 'as', 'ay', 'az', 'be', 'bg', 'bho', 'bm', 'bn', 'bs', 'ca', 'ceb', 'ckb', 'co', 'cs', 'cy', 'da', 'doi',
+    'dv', 'ee', 'el', 'eo', 'et', 'eu', 'fa', 'fi', 'fy', 'ga', 'gd', 'gl', 'gn', 'gom', 'gu', 'ha', 'haw', 'he', 'hmn', 'hr',
+    'ht', 'hu', 'hy', 'id', 'ig', 'ilo', 'is', 'iw', 'jv', 'jw', 'ka', 'kk', 'km', 'kn', 'kri', 'ku', 'ky', 'la', 'lb', 'lg',
+    'ln', 'lo', 'lt', 'lus', 'lv', 'mai', 'mg', 'mi', 'mk', 'ml', 'mn', 'mni-Mtei', 'mr', 'ms', 'mt', 'my', 'ne', 'no', 'nso', 'ny',
+    'om', 'or', 'pa', 'ps', 'qu', 'ro', 'rw', 'sa', 'sd', 'si', 'sk', 'sl', 'sm', 'sn', 'so', 'sq', 'sr', 'st', 'su', 'sv',
+    'sw', 'ta', 'te', 'tg', 'ti', 'tk', 'tl', 'ts', 'tt', 'ug', 'ur', 'uz', 'xh', 'yi', 'yo', 'zu',
+    'ab', 'ace', 'ach', 'aa', 'ban', 'bcl', 'bem', 'bjn', 'ch', 'crh', 'din', 'dzo', 'fj', 'fon', 'fur', 'gaa', 'hil', 'hrx', 'iu',
+    'kbd', 'kea', 'kg', 'kha', 'kmb', 'kr', 'lmo', 'luo', 'mad', 'mak', 'mfe', 'min', 'mos', 'new', 'nqo', 'nr', 'nus', 'oc',
+    'pag', 'pam', 'pap', 'raj', 'rom', 'rn', 'rup', 'sc', 'scn', 'sg', 'shn', 'ss', 'sus', 'szl', 'tet', 'tiv', 'tpi', 'tum',
+    'ty', 'udm', 'vec', 'war', 'wo', 'zap'
+]);
+const QUICK_LANGS = Object.freeze([
+    { code: 'auto', flag: '', label: 'Auto' },
+    { code: 'zh-TW', flag: 'TW', label: '繁體中文' },
+    { code: 'zh-CN', flag: 'CN', label: '简体中文' },
+    { code: 'en', flag: 'US', label: 'English' },
+    { code: 'ja', flag: 'JP', label: '日本語' },
+    { code: 'ko', flag: 'KR', label: '한국어' },
+    { code: 'es', flag: 'ES', label: 'Español' }
+]);
 const SUPPORTED_EXT_LANGS = Object.freeze([
     { code: 'auto', label: 'Auto (Browser)' },
     { code: 'en', label: 'English' },
@@ -2653,2190 +2499,478 @@ const SUPPORTED_EXT_LANGS = Object.freeze([
     { code: 'fr', label: 'Français' },
     { code: 'es', label: 'Español' },
     { code: 'pt-BR', label: 'Português (BR)' },
-    { code: 'ru', label: 'Русский' }
+    { code: 'ru', label: 'Русский' },
+    { code: 'ar', label: 'العربية' }
 ]);
-const EXT_I18N = {
-    'en': {
-        appName: 'LinkScope',
-        tagline: '0ms Offline GeoIP · Threat & Redirect War-Room',
-        activeTabFallback: 'Active Tab',
-        openWarRoom: 'Open War-Room Side Panel',
-        rescanPage: 'Rescan',
-        toggleSiteExclude: 'Exclude This Site',
-        siteExcluded: 'Site Excluded (Click to Re-enable)',
-        statLinks: 'Links',
-        statCountries: 'Countries',
-        statCloud: 'Cloud/CDN',
-        statRisks: 'Risk Alerts',
-        offlineDbReady: '0ms Offline GeoIP',
-        // 4 Tabs (Full parity with UserScript)
-        tabMorph: 'Display',
-        tabStyle: 'Themes',
-        tabSecurity: 'Security',
-        tabLangData: 'Lang & Data',
-        // Display / Morph Studio
-        morphPresetLabel: 'Kinetic Morph Preset',
-        presetStealthFull: 'Stealth Flag → Full',
-        presetCountryTelemetry: 'Country → Full',
-        presetCyberSwap: 'Country ⇄ IP & Cloud',
-        presetClassicStatic: 'Classic Static',
-        normalModeFields: 'Normal Mode (Resting)',
-        expandedModeFields: 'Expanded Mode (Morphed)',
-        morphTriggerLabel: 'Morph Trigger Condition',
-        trigHoverBadge: 'Hover on Badge (Recommended)',
-        trigHoverLink: 'Hover on Link or Badge',
-        trigAltHover: 'Hold Alt + Hover',
-        trigClickToggle: 'Click Badge to Toggle',
-        trigAlwaysExpanded: 'Always Expanded',
-        trigOff: 'Disabled (Normal Only)',
-        morphAnimLabel: 'Transition Motion',
-        animGlide: 'Spring Glide (260ms)',
-        animSnap: 'Elastic Snap (185ms)',
-        animCinematic: 'Cinematic Unfold (380ms)',
-        animInstant: 'Instant (0ms)',
-        morphStyleLabel: 'Morph Aesthetic',
-        styleAurora: 'Aurora Glass Glow',
-        stylePrism: 'Prism Accent Rail',
-        styleNeon: 'Cyber Neon Halo',
-        styleMinimal: 'Minimal Hairline',
-        liveMorphPreview: 'Live Zero-Reflow Morph Preview',
-        hoverToTestMorph: 'Hover pill or click toggle — 0px layout shift',
-        previewToggleBtn: 'Test Morph',
-        fldFlag: 'Flag',
-        fldCountry: 'Country',
-        fldCity: 'City',
-        fldIp: 'IP',
-        fldCloud: 'Cloud',
-        fldPing: 'Ping',
-        badgePosLabel: 'Badge Position',
-        optPosAfter: 'After Link (Default)',
-        optPosBefore: 'Before Link',
-        hoverCardSection: 'Hover Intelligence Card',
-        hoverModeLabel: 'Hover Card Trigger',
-        optHoverAlways: 'Hover Link or Badge',
-        optHoverBadge: 'Hover/Click Badge Only',
-        optHoverAlt: 'Hold Alt + Hover',
-        optHoverDisabled: 'Disabled',
-        hoverDelayLabel: 'Hover Delay',
-        cardDensityLabel: 'Card Density',
-        optDensityCompact: 'Compact (310px)',
-        optDensityStandard: 'Standard (360px)',
-        optDensityWide: 'Wide (410px)',
-        cardModulesLabel: 'Hover Card Modules',
-        modHops: 'Redirect Chain',
-        modCname: 'CNAME',
-        modIsp: 'ISP / ASN',
-        modShodan: 'Shodan CVEs',
-        modActions: 'OSINT Actions',
-        modTips: 'Utility Bar',
-        // Themes & Style
-        uiThemeLabel: 'UI Theme',
-        optThemeAuto: 'Auto (Follow Page/System)',
-        optThemeObsidian: 'Obsidian Dark',
-        optThemeFrosted: 'Frosted Light',
-        optThemeCyber: 'Cyber Neon',
-        optThemeMinimal: 'Minimal Monochrome',
-        badgeThemeLabel: 'Inline Badge Surface',
-        optBadgeAuto: 'Auto-Adapt',
-        optBadgeDark: 'Dark Slate',
-        optBadgeLight: 'Light Crisp',
-        optBadgeGlass: 'Frosted Glass',
-        accentLabel: 'Accent Color',
-        fontSizeLabel: 'Font Size',
-        radiusLabel: 'Border Radius',
-        opacityLabel: 'Badge Opacity',
-        // Security & Redirects
-        chkBadgeEnable: 'Show inline Shadow DOM badges',
-        chkUnwrap: 'Unwrap redirects (OAuth/Login/Share safe)',
-        chkProbeShorteners: 'Probe opaque shorteners on hover (bit.ly / t.co)',
-        chkStripTrackers: 'Strip tracking parameters (utm/fbclid/gclid)',
-        chkRewrite: 'Rewrite page links to clean URLs',
-        chkFilterVisual: 'Visual purity filter (skip navbars & icons)',
-        chkExternal: 'External links only (eTLD+1)',
-        chkPhish: 'Flag Punycode homograph phishing',
-        chkEnrichCity: 'Smart Hybrid online City enrichment (24h cache)',
-        chkShodan: 'Auto-fetch Shodan ports & CVEs on hover',
-        dohLabel: 'DNS-over-HTTPS Engine',
-        blacklistLabel: 'Excluded Domains (one per line)',
-        blacklistPlaceholder: 'e.g. facebook.com\nintranet.corp',
-        btnExcludeCurrent: 'Exclude Current Site',
-        btnEnableCurrent: 'Re-enable Current Site',
-        // Language & Data
-        langLabel: 'Interface Language',
-        nameFormatLabel: 'Country Name Format',
-        optFmtLocal: 'Localized Native Name',
-        optFmtBilingual: 'Localized + English',
-        optFmtEn: 'English Only',
-        optFmtCode: 'ISO Code (US / TW / JP)',
-        localePreviewLabel: 'Country Name Preview',
-        dataMgmtLabel: 'Cache & Configuration',
-        cacheStatsLabel: 'Cached Domains',
-        offlineDbLabel: 'Offline BGP DB',
-        btnClearCache: 'Clear Cache',
-        btnExportCfg: 'Export JSON',
-        btnImportCfg: 'Import JSON',
-        btnResetCfg: 'Reset Defaults',
-        toastCacheCleared: 'Domain & Shodan cache cleared',
-        toastConfigExported: 'Configuration exported',
-        toastConfigImported: 'Configuration imported',
-        toastConfigInvalid: 'Invalid configuration JSON',
-        toastConfigReset: 'Default settings restored',
-        // Hover card strings
-        loading: 'Resolving endpoint & 0ms offline GeoIP...',
-        unknown: 'Unknown',
-        resolveFailed: 'Unable to resolve IP for',
-        targetDomain: 'Destination',
-        cnameAlias: 'CNAME',
-        ip: 'Server IP',
-        isp: 'ISP / ASN',
-        city: 'Location',
-        ping: 'Latency',
-        riskScore: 'Risk Score',
-        noRisks: 'No risks detected',
-        offlineLocalTag: '0ms Local',
-        offlineLocalTitle: 'Resolved from local <2MB LSGP binary DB',
-        trackersRemoved: 'Trackers stripped',
-        phishingAlert: '⚠️ Suspected Punycode Homograph Phishing Domain',
-        redirectUnwrapped: 'Unwrapped',
-        pinTip: 'Pin / Unpin card (Esc to close)',
-        whoisDomainBtn: 'Whois',
-        whoisIpBtn: 'BGP / IP',
-        vtBtn: 'VirusTotal',
-        shodanBtn: 'Shodan',
-        waybackBtn: 'Wayback',
-        rdapBtn: '⚡ Live RDAP',
-        rdapQuerying: 'Querying RIR RDAP Registry...',
-        rdapUnavailable: 'RDAP details unavailable',
-        rdapNetName: 'NetName',
-        rdapIpRange: 'IP Range',
-        rdapUpdated: 'Updated',
-        directBtn: '🚀 Open',
-        warRoomBtn: '🛡️ War-Room',
-        warRoomPinToast: 'Domain pinned — click LinkScope icon to open War-Room',
-        copyClean: 'Copy URL',
-        copyIp: 'Copy IP',
-        copyMarkdown: 'Copy MD Card',
-        cleanUrlCopied: 'Clean URL copied',
-        ipCopied: 'Server IP copied: ',
-        markdownCopied: 'Markdown Security Card copied',
-        shodanPortsLabel: 'Open Ports',
-        shodanScanning: 'Querying Shodan InternetDB via Service Worker...',
-        shodanNone: 'No exposed services indexed',
-        shodanUnavailable: 'Shodan intel unavailable',
-        shodanZeroCves: '0 known CVEs',
-        encryptTip: 'Unencrypted HTTP link (plaintext)',
-        cloudTip: 'Open official cloud/CDN homepage',
-        icannLookupBtn: 'ICANN',
-        priceHistoryBtn: 'Prices',
-        gameDealBtn: 'SteamDB',
-        sslAuditBtn: 'SSL Audit',
-        urlscanBtn: 'URLScan',
-        barEcom: 'Price History: Inspect product trends ↗',
-        barGaming: 'Game Intel: Check SteamDB / Deal history ↗',
-        barSecurity: 'Security Audit: Deep TLS & URLScan check ↗',
-        barAudit: 'Domain Lookup: Official ICANN WHOIS ↗',
-        // Side panel War-Room strings
-        warRoomTitle: 'Link Intelligence War-Room',
-        waitingActivePage: 'Waiting for active webpage...',
-        noActivePage: 'No active webpage',
-        threatPosture: 'Page Threat Posture',
-        postureHealthy: 'Healthy · Zero critical risks',
-        postureHighRisk: 'high-risk endpoint(s) flagged',
-        postureHttp: 'unencrypted HTTP link(s)',
-        pillCleaned: 'Cleaned',
-        pillCritical: 'Critical',
-        countryDistTitle: 'Destination Countries',
-        resetFilterBtn: 'Reset',
-        topologyTitle: 'Infrastructure Topology Map',
-        topoEmpty: 'No external links mapped yet',
-        topoNodesUnit: 'nodes',
-        topoDomainsUnit: 'domains',
-        countriesEmpty: 'No resolved countries yet',
-        unresolvedIp: 'Unresolved',
-        filterAll: 'All',
-        filterRisk: 'High Risk',
-        filterHttp: 'HTTP',
-        filterRedirect: 'Redirects',
-        filterCloud: 'Cloud/CDN',
-        searchPlaceholder: 'Filter domains, IPs, ASNs, countries, CVEs...',
-        exportHtml: 'HTML War-Room',
-        exportCsv: 'CSV',
-        exportMd: 'Markdown',
-        noLinksYet: 'Navigate or scroll a webpage to populate real-time link telemetry.',
-        scanShodanBtn: 'Scan Shodan',
-        liveRdapBtn: 'Live RDAP',
-        toastRescanning: 'Rescanning active tab...',
-        toastExportedHtml: 'Exported HTML War-Room',
-        toastExportedCsv: 'Exported CSV',
-        toastCopiedMdBrief: 'Copied Markdown Briefing',
-        toastDownloadedMdBrief: 'Downloaded Markdown Briefing',
-        toastShodanResult: 'Shodan scan complete',
-        resourcesTab: 'Recommended Infrastructure & Security Tools (Partner Links)',
-        partnerDisclosure: 'Transparent Disclosure: Some links below are partner links that support independent open-source development. Zero ads are ever injected into webpages.'
-    },
-    'zh-TW': {
-        appName: 'LinkScope',
-        tagline: '0ms 離線 GeoIP · 即時連結情報戰情室',
-        activeTabFallback: '目前分頁',
-        openWarRoom: '開啟側邊欄情報戰情室',
-        rescanPage: '重新掃描',
-        toggleSiteExclude: '排除此網站',
-        siteExcluded: '已排除此網站 (點擊恢復)',
-        statLinks: '外連數',
-        statCountries: '國家數',
-        statCloud: '雲端節點',
-        statRisks: '風險告警',
-        offlineDbReady: '0ms 離線 GeoIP',
-        tabMorph: '顯示與變形',
-        tabStyle: '外觀主題',
-        tabSecurity: '跳轉資安',
-        tabLangData: '語言與資料',
-        morphPresetLabel: '智慧變形徽章預設組合',
-        presetStealthFull: '極簡國旗 → 完整展開',
-        presetCountryTelemetry: '國旗國名 → 完整展開',
-        presetCyberSwap: '國別 ⇄ IP 與雲端',
-        presetClassicStatic: '經典靜態 (不變形)',
-        normalModeFields: '通常模式 (靜止顯示)',
-        expandedModeFields: '展開模式 (浮層變形)',
-        morphTriggerLabel: '變形觸發條件',
-        trigHoverBadge: '滑鼠懸停於徽章 (推薦)',
-        trigHoverLink: '懸停於連結或徽章',
-        trigAltHover: '按住 Alt 鍵並懸停',
-        trigClickToggle: '點擊徽章切換展開',
-        trigAlwaysExpanded: '永遠展開顯示',
-        trigOff: '停用變形 (僅通常模式)',
-        morphAnimLabel: '過渡動畫曲線',
-        animGlide: '流暢彈性展開 (260ms)',
-        animSnap: '俐落回彈 (185ms)',
-        animCinematic: '劇院柔滑展開 (380ms)',
-        animInstant: '瞬時切換 (0ms)',
-        morphStyleLabel: '變形美術風格',
-        styleAurora: '極光玻璃輝光 (Aurora)',
-        stylePrism: '稜鏡側邊光軌 (Prism)',
-        styleNeon: '賽博霓虹光環 (Neon)',
-        styleMinimal: '極簡細線 (Minimal)',
-        liveMorphPreview: '即時零重排變形預覽',
-        hoverToTestMorph: '將游標移至徽章或點擊測試 · 0px 零跳動',
-        previewToggleBtn: '切換預覽',
-        fldFlag: '國旗',
-        fldCountry: '國家',
-        fldCity: '城市',
-        fldIp: 'IP',
-        fldCloud: '雲端',
-        fldPing: '延遲',
-        badgePosLabel: '徽章顯示位置',
-        optPosAfter: '連結文字後方 (預設)',
-        optPosBefore: '連結文字前方',
-        hoverCardSection: '懸停情報卡設定',
-        hoverModeLabel: '懸停情報卡觸發方式',
-        optHoverAlways: '懸停於連結或徽章',
-        optHoverBadge: '僅懸停或點擊徽章',
-        optHoverAlt: '按住 Alt 鍵懸停',
-        optHoverDisabled: '停用懸停卡',
-        hoverDelayLabel: '懸停觸發延遲',
-        cardDensityLabel: '情報卡版面寬度',
-        optDensityCompact: '精巧緊湊 (310px)',
-        optDensityStandard: '標準均衡 (360px)',
-        optDensityWide: '寬幅情報 (410px)',
-        cardModulesLabel: '情報卡顯示模組',
-        modHops: '跳轉鏈路',
-        modCname: 'CNAME',
-        modIsp: 'ISP / ASN',
-        modShodan: 'Shodan CVE',
-        modActions: 'OSINT 工具',
-        modTips: '情境推薦列',
-        uiThemeLabel: '介面與情報卡主題',
-        optThemeAuto: '自動跟隨網頁/系統深淺',
-        optThemeObsidian: '極夜黑曜 (Obsidian)',
-        optThemeFrosted: '純淨晨霧 (Frosted)',
-        optThemeCyber: '賽博霓虹 (Cyber)',
-        optThemeMinimal: '極簡石墨 (Minimal)',
-        badgeThemeLabel: '行內徽章底色',
-        optBadgeAuto: '自動偵測',
-        optBadgeDark: '深色膠囊',
-        optBadgeLight: '淺色膠囊',
-        optBadgeGlass: '毛玻璃透亮',
-        accentLabel: '主題強調色',
-        fontSizeLabel: '徽章字體大小',
-        radiusLabel: '圓角半徑',
-        opacityLabel: '徽章透明度',
-        chkBadgeEnable: '啟用 Shadow DOM 行內徽章',
-        chkUnwrap: '穿透跳轉連結 (100% 保護 OAuth/登入/分享)',
-        chkProbeShorteners: '懸停時探測不透明短網址 (bit.ly / t.co)',
-        chkStripTrackers: '淨化追蹤參數 (utm/fbclid/gclid)',
-        chkRewrite: '將頁面連結改寫為純淨網址',
-        chkFilterVisual: '視覺純淨過濾 (自動略過導覽列與純圖示)',
-        chkExternal: '僅標記跨站外部連結 (eTLD+1)',
-        chkPhish: '偵測 Punycode 同形異義釣魚網域',
-        chkEnrichCity: '智慧混合城市補全 (開啟城市/懸停時快取 24h)',
-        chkShodan: '懸停時自動查詢 Shodan 埠口與 CVE',
-        dohLabel: 'DNS-over-HTTPS 解析引擎',
-        blacklistLabel: '排除網域清單 (每行一個網域)',
-        blacklistPlaceholder: '例如：facebook.com\nintranet.corp',
-        btnExcludeCurrent: '排除目前網站',
-        btnEnableCurrent: '恢復目前網站',
-        langLabel: '介面顯示語言',
-        nameFormatLabel: '國家名稱顯示格式',
-        optFmtLocal: '在地化國名',
-        optFmtBilingual: '在地化 + 英文雙語',
-        optFmtEn: '純英文國名',
-        optFmtCode: 'ISO 代碼 (US / TW / JP)',
-        localePreviewLabel: '國名即時預覽',
-        dataMgmtLabel: '快取與設定檔管理',
-        cacheStatsLabel: '已快取網域',
-        offlineDbLabel: '離線 BGP 庫',
-        btnClearCache: '清除快取',
-        btnExportCfg: '匯出 JSON',
-        btnImportCfg: '匯入 JSON',
-        btnResetCfg: '還原預設',
-        toastCacheCleared: '已清除網域與 Shodan 快取',
-        toastConfigExported: '已匯出設定檔',
-        toastConfigImported: '已匯入設定檔',
-        toastConfigInvalid: '設定檔 JSON 格式無效',
-        toastConfigReset: '已還原預設設定',
-        loading: '正在解析目標節點與 0ms 離線 GeoIP...',
-        unknown: '未知地區',
-        resolveFailed: '無法解析目標 IP',
-        targetDomain: '終點網域',
-        cnameAlias: 'CNAME 指向',
-        ip: '伺服器 IP',
-        isp: '網路營運商',
-        city: '節點位置',
-        ping: '解析耗時',
-        riskScore: '風險評分',
-        noRisks: '未偵測到風險',
-        offlineLocalTag: '0ms 本機',
-        offlineLocalTitle: '由本機 <2MB LSGP 離線資料庫即時解析',
-        trackersRemoved: '已淨化追蹤參數',
-        phishingAlert: '⚠️ 偵測到疑似 Punycode 同形異義釣魚網域',
-        redirectUnwrapped: '已穿透跳轉',
-        pinTip: '釘選/取消釘選 (Esc 關閉)',
-        whoisDomainBtn: 'Whois',
-        whoisIpBtn: 'BGP / IP',
-        vtBtn: 'VirusTotal',
-        shodanBtn: 'Shodan',
-        waybackBtn: '快照',
-        rdapBtn: '⚡ 即時 RDAP',
-        rdapQuerying: '正在查詢 RIR RDAP 註冊庫...',
-        rdapUnavailable: '無法取得 RDAP 詳細資料',
-        rdapNetName: '網路名稱',
-        rdapIpRange: 'IP 網段',
-        rdapUpdated: '更新日期',
-        directBtn: '🚀 直達',
-        warRoomBtn: '🛡️ 戰情室',
-        warRoomPinToast: '已鎖定網域 — 請點擊 LinkScope 圖示開啟戰情室',
-        copyClean: '複製網址',
-        copyIp: '複製 IP',
-        copyMarkdown: '複製 MD 卡',
-        cleanUrlCopied: '已複製純淨目標網址',
-        ipCopied: '已複製伺服器 IP：',
-        markdownCopied: '已複製 Markdown 資安審查卡',
-        shodanPortsLabel: '開放埠口',
-        shodanScanning: '正透過 Service Worker 查詢 Shodan...',
-        shodanNone: '無公開開放埠口紀錄',
-        shodanUnavailable: '無法取得 Shodan 情報',
-        shodanZeroCves: '0 已知 CVE',
-        encryptTip: '未加密 HTTP 明文傳輸',
-        cloudTip: '前往該雲端/CDN 官網',
-        icannLookupBtn: 'ICANN',
-        priceHistoryBtn: '比價',
-        gameDealBtn: '史低',
-        sslAuditBtn: 'SSL 檢測',
-        urlscanBtn: 'URLScan',
-        barEcom: '購物比價：查詢商品歷史價格走勢 ↗',
-        barGaming: '遊戲情報：查詢 SteamDB / 史低紀錄 ↗',
-        barSecurity: '資安檢測：SSL Labs / URLScan 深度分析 ↗',
-        barAudit: '網域情報：ICANN 官方註冊資料庫查詢 ↗',
-        warRoomTitle: '即時連結情報戰情室',
-        waitingActivePage: '等待偵測目前網頁...',
-        noActivePage: '尚無作用中網頁',
-        threatPosture: '頁面風險態勢評級',
-        postureHealthy: '安全健康 · 零重大風險',
-        postureHighRisk: '個高風險節點告警',
-        postureHttp: '個未加密 HTTP 連結',
-        pillCleaned: '已淨化',
-        pillCritical: '高危',
-        countryDistTitle: '目標伺服器國家分佈',
-        resetFilterBtn: '重設',
-        topologyTitle: '網域與雲端基礎架構拓撲圖',
-        topoEmpty: '尚未偵測到外部連結節點',
-        topoNodesUnit: '節點',
-        topoDomainsUnit: '個網域',
-        countriesEmpty: '尚未解析任何國家',
-        unresolvedIp: '未解析',
-        filterAll: '全部',
-        filterRisk: '高風險',
-        filterHttp: 'HTTP 明文',
-        filterRedirect: '已穿透跳轉',
-        filterCloud: '雲端/CDN',
-        searchPlaceholder: '搜尋網域、IP、ASN、國家、CVE...',
-        exportHtml: 'HTML 戰情室',
-        exportCsv: 'CSV 報表',
-        exportMd: 'Markdown',
-        noLinksYet: '瀏覽或捲動網頁後，此處將即時呈現外連拓撲與資安情報。',
-        scanShodanBtn: '掃描 Shodan',
-        liveRdapBtn: '即時 RDAP',
-        toastRescanning: '正在重新掃描目前分頁...',
-        toastExportedHtml: '已匯出 HTML 戰情室報表',
-        toastExportedCsv: '已匯出 CSV 報表',
-        toastCopiedMdBrief: '已複製 Markdown 情報摘要',
-        toastDownloadedMdBrief: '已下載 Markdown 情報摘要',
-        toastShodanResult: 'Shodan 掃描完成',
-        resourcesTab: '推薦雲端與資安基礎設施 (合作夥伴連結)',
-        partnerDisclosure: '透明揭露：下列連結包含支持開源獨立開發之合作夥伴連結；本套件絕不向任何第三網頁注入廣告。'
-    },
-    'zh-CN': {
-        appName: 'LinkScope',
-        tagline: '0ms 离线 GeoIP · 实时链接情报战情室',
-        activeTabFallback: '当前标签页',
-        openWarRoom: '打开侧边栏情报战情室',
-        rescanPage: '重新扫描',
-        toggleSiteExclude: '排除此网站',
-        siteExcluded: '已排除此网站 (点击恢复)',
-        statLinks: '外链数',
-        statCountries: '国家数',
-        statCloud: '云端节点',
-        statRisks: '风险告警',
-        offlineDbReady: '0ms 离线 GeoIP',
-        tabMorph: '显示与变形',
-        tabStyle: '外观主题',
-        tabSecurity: '跳转安全',
-        tabLangData: '语言与数据',
-        morphPresetLabel: '智能变形徽章预设',
-        presetStealthFull: '极简国旗 → 完整展开',
-        presetCountryTelemetry: '国旗国名 → 完整展开',
-        presetCyberSwap: '国别 ⇄ IP 与云端',
-        presetClassicStatic: '经典静态 (不变形)',
-        normalModeFields: '通常模式 (静止显示)',
-        expandedModeFields: '展开模式 (浮层变形)',
-        morphTriggerLabel: '变形触发条件',
-        trigHoverBadge: '鼠标悬停于徽章 (推荐)',
-        trigHoverLink: '悬停于链接或徽章',
-        trigAltHover: '按住 Alt 键并悬停',
-        trigClickToggle: '点击徽章切换展开',
-        trigAlwaysExpanded: '始终展开显示',
-        trigOff: '停用变形 (仅通常模式)',
-        morphAnimLabel: '过渡动画曲线',
-        animGlide: '流畅弹性展开 (260ms)',
-        animSnap: '利落回弹 (185ms)',
-        animCinematic: '影院柔滑展开 (380ms)',
-        animInstant: '瞬时切换 (0ms)',
-        morphStyleLabel: '变形视觉风格',
-        styleAurora: '极光玻璃辉光 (Aurora)',
-        stylePrism: '棱镜侧边光轨 (Prism)',
-        styleNeon: '赛博霓虹光环 (Neon)',
-        styleMinimal: '极简细线 (Minimal)',
-        liveMorphPreview: '实时零重排变形预览',
-        hoverToTestMorph: '将鼠标移至徽章或点击测试 · 0px 零跳动',
-        previewToggleBtn: '切换预览',
-        fldFlag: '国旗',
-        fldCountry: '国家',
-        fldCity: '城市',
-        fldIp: 'IP',
-        fldCloud: '云端',
-        fldPing: '延迟',
-        badgePosLabel: '徽章显示位置',
-        optPosAfter: '链接文字后方 (默认)',
-        optPosBefore: '链接文字前方',
-        hoverCardSection: '悬停情报卡设置',
-        hoverModeLabel: '悬停情报卡触发方式',
-        optHoverAlways: '悬停于链接或徽章',
-        optHoverBadge: '仅悬停或点击徽章',
-        optHoverAlt: '按住 Alt 键悬停',
-        optHoverDisabled: '停用悬停卡',
-        hoverDelayLabel: '悬停触发延迟',
-        cardDensityLabel: '情报卡版面宽度',
-        optDensityCompact: '紧凑精巧 (310px)',
-        optDensityStandard: '标准均衡 (360px)',
-        optDensityWide: '宽幅情报 (410px)',
-        cardModulesLabel: '情报卡显示模块',
-        modHops: '跳转链路',
-        modCname: 'CNAME',
-        modIsp: 'ISP / ASN',
-        modShodan: 'Shodan CVE',
-        modActions: 'OSINT 工具',
-        modTips: '场景推荐栏',
-        uiThemeLabel: '界面与情报卡主题',
-        optThemeAuto: '自动跟随网页/系统深浅',
-        optThemeObsidian: '极夜黑曜 (Obsidian)',
-        optThemeFrosted: '纯净晨雾 (Frosted)',
-        optThemeCyber: '赛博霓虹 (Cyber)',
-        optThemeMinimal: '极简石墨 (Minimal)',
-        badgeThemeLabel: '行内徽章底色',
-        optBadgeAuto: '自动检测',
-        optBadgeDark: '深色胶囊',
-        optBadgeLight: '浅色胶囊',
-        optBadgeGlass: '毛玻璃透亮',
-        accentLabel: '主题强调色',
-        fontSizeLabel: '徽章字体大小',
-        radiusLabel: '圆角半径',
-        opacityLabel: '徽章透明度',
-        chkBadgeEnable: '启用 Shadow DOM 行内徽章',
-        chkUnwrap: '穿透跳转链接 (100% 保护 OAuth/登录/分享)',
-        chkProbeShorteners: '悬停时探测短网址 (bit.ly / t.co)',
-        chkStripTrackers: '净化追踪参数 (utm/fbclid/gclid)',
-        chkRewrite: '将页面链接改写为纯净网址',
-        chkFilterVisual: '视觉纯净过滤 (自动跳过导航栏与纯图标)',
-        chkExternal: '仅标记跨站外部链接 (eTLD+1)',
-        chkPhish: '检测 Punycode 同形异义钓鱼域名',
-        chkEnrichCity: '智能混合城市补全 (开启城市/悬停时缓存 24h)',
-        chkShodan: '悬停时自动查询 Shodan 端口与 CVE',
-        dohLabel: 'DNS-over-HTTPS 解析引擎',
-        blacklistLabel: '排除域名列表 (每行一个域名)',
-        blacklistPlaceholder: '例如：facebook.com\nintranet.corp',
-        btnExcludeCurrent: '排除当前网站',
-        btnEnableCurrent: '恢复当前网站',
-        langLabel: '界面显示语言',
-        nameFormatLabel: '国家名称显示格式',
-        optFmtLocal: '本地化国名',
-        optFmtBilingual: '本地化 + 英文双语',
-        optFmtEn: '纯英文国名',
-        optFmtCode: 'ISO 代码 (US / TW / JP)',
-        localePreviewLabel: '国名实时预览',
-        dataMgmtLabel: '缓存与配置管理',
-        cacheStatsLabel: '已缓存域名',
-        offlineDbLabel: '离线 BGP 库',
-        btnClearCache: '清除缓存',
-        btnExportCfg: '导出 JSON',
-        btnImportCfg: '导入 JSON',
-        btnResetCfg: '恢复默认',
-        toastCacheCleared: '已清除域名与 Shodan 缓存',
-        toastConfigExported: '已导出配置文件',
-        toastConfigImported: '已导入配置文件',
-        toastConfigInvalid: '配置文件 JSON 格式无效',
-        toastConfigReset: '已恢复默认设置',
-        loading: '正在解析目标节点与 0ms 离线 GeoIP...',
-        unknown: '未知地区',
-        resolveFailed: '无法解析目标 IP',
-        targetDomain: '终点域名',
-        cnameAlias: 'CNAME 指向',
-        ip: '服务器 IP',
-        isp: '网络运营商',
-        city: '节点位置',
-        ping: '解析耗时',
-        riskScore: '风险评分',
-        noRisks: '未检测到风险',
-        offlineLocalTag: '0ms 本地',
-        offlineLocalTitle: '由本地 <2MB LSGP 离线数据库即时解析',
-        trackersRemoved: '已净化追踪参数',
-        phishingAlert: '⚠️ 检测到疑似 Punycode 同形异义钓鱼域名',
-        redirectUnwrapped: '已穿透跳转',
-        pinTip: '固定/取消固定 (Esc 关闭)',
-        whoisDomainBtn: 'Whois',
-        whoisIpBtn: 'BGP / IP',
-        vtBtn: 'VirusTotal',
-        shodanBtn: 'Shodan',
-        waybackBtn: '快照',
-        rdapBtn: '⚡ 即时 RDAP',
-        rdapQuerying: '正在查询 RIR RDAP 注册库...',
-        rdapUnavailable: '无法获取 RDAP 详情',
-        rdapNetName: '网络名称',
-        rdapIpRange: 'IP 网段',
-        rdapUpdated: '更新日期',
-        directBtn: '🚀 直达',
-        warRoomBtn: '🛡️ 战情室',
-        warRoomPinToast: '已锁定域名 — 请点击 LinkScope 图标打开战情室',
-        copyClean: '复制网址',
-        copyIp: '复制 IP',
-        copyMarkdown: '复制 MD 卡',
-        cleanUrlCopied: '已复制纯净目标网址',
-        ipCopied: '已复制服务器 IP：',
-        markdownCopied: '已复制 Markdown 安全审查卡',
-        shodanPortsLabel: '开放端口',
-        shodanScanning: '正通过 Service Worker 查询 Shodan...',
-        shodanNone: '无公开开放端口记录',
-        shodanUnavailable: '无法获取 Shodan 情报',
-        shodanZeroCves: '0 已知 CVE',
-        encryptTip: '未加密 HTTP 明文传输',
-        cloudTip: '前往该云端/CDN 官网',
-        icannLookupBtn: 'ICANN',
-        priceHistoryBtn: '比价',
-        gameDealBtn: '史低',
-        sslAuditBtn: 'SSL 检测',
-        urlscanBtn: 'URLScan',
-        barEcom: '购物比价：查询商品历史价格走势 ↗',
-        barGaming: '游戏情报：查询 SteamDB / 史低记录 ↗',
-        barSecurity: '安全检测：SSL Labs / URLScan 深度分析 ↗',
-        barAudit: '域名情报：ICANN 官方注册数据库查询 ↗',
-        warRoomTitle: '实时链接情报战情室',
-        waitingActivePage: '等待检测当前网页...',
-        noActivePage: '暂无活动网页',
-        threatPosture: '页面风险态势评级',
-        postureHealthy: '安全健康 · 零重大风险',
-        postureHighRisk: '个高风险节点告警',
-        postureHttp: '个未加密 HTTP 链接',
-        pillCleaned: '已净化',
-        pillCritical: '高危',
-        countryDistTitle: '目标服务器国家分布',
-        resetFilterBtn: '重置',
-        topologyTitle: '域名与云端基础设施拓扑图',
-        topoEmpty: '尚未检测到外部链接节点',
-        topoNodesUnit: '节点',
-        topoDomainsUnit: '个域名',
-        countriesEmpty: '尚未解析任何国家',
-        unresolvedIp: '未解析',
-        filterAll: '全部',
-        filterRisk: '高风险',
-        filterHttp: 'HTTP 明文',
-        filterRedirect: '已穿透跳转',
-        filterCloud: '云端/CDN',
-        searchPlaceholder: '搜索域名、IP、ASN、国家、CVE...',
-        exportHtml: 'HTML 战情室',
-        exportCsv: 'CSV 报表',
-        exportMd: 'Markdown',
-        noLinksYet: '浏览或滚动网页后，此处将实时呈现外链拓扑与安全情报。',
-        scanShodanBtn: '扫描 Shodan',
-        liveRdapBtn: '即时 RDAP',
-        toastRescanning: '正在重新扫描当前标签页...',
-        toastExportedHtml: '已导出 HTML 战情室报表',
-        toastExportedCsv: '已导出 CSV 报表',
-        toastCopiedMdBrief: '已复制 Markdown 情报摘要',
-        toastDownloadedMdBrief: '已下载 Markdown 情报摘要',
-        toastShodanResult: 'Shodan 扫描完成',
-        resourcesTab: '推荐云端与安全基础设施 (合作伙伴链接)',
-        partnerDisclosure: '透明披露：以下链接包含支持开源独立开发的合作伙伴链接；本扩展绝不向任何第三方网页注入广告。'
-    },
-    'ja': {
-        appName: 'LinkScope',
-        tagline: '0ms オフライン GeoIP · リンク脅威・リダイレクト戦情室',
-        activeTabFallback: '現在のタブ',
-        openWarRoom: 'サイドパネル戦情室を開く',
-        rescanPage: '再スキャン',
-        toggleSiteExclude: 'このサイトを除外',
-        siteExcluded: '除外済み (クリックで解除)',
-        statLinks: 'リンク',
-        statCountries: '国・地域',
-        statCloud: 'クラウド',
-        statRisks: 'リスク警告',
-        offlineDbReady: '0ms オフライン GeoIP',
-        tabMorph: '表示・変形',
-        tabStyle: 'テーマ',
-        tabSecurity: 'セキュリティ',
-        tabLangData: '言語・データ',
-        morphPresetLabel: 'モーフィングプリセット',
-        presetStealthFull: '国旗のみ → 全情報展開',
-        presetCountryTelemetry: '国名 → 全情報展開',
-        presetCyberSwap: '国名 ⇄ IP・クラウド',
-        presetClassicStatic: '静的表示 (変形なし)',
-        normalModeFields: '通常モード (待機時)',
-        expandedModeFields: '展開モード (浮遊変形)',
-        morphTriggerLabel: '展開トリガー',
-        trigHoverBadge: 'バッジにホバー (推奨)',
-        trigHoverLink: 'リンクまたはバッジにホバー',
-        trigAltHover: 'Alt キーを押しながらホバー',
-        trigClickToggle: 'バッジクリックで切替',
-        trigAlwaysExpanded: '常に展開表示',
-        trigOff: '無効 (通常モードのみ)',
-        morphAnimLabel: 'アニメーション曲線',
-        animGlide: 'スプリンググライド (260ms)',
-        animSnap: 'スナップ弾性 (185ms)',
-        animCinematic: 'シネマティック展開 (380ms)',
-        animInstant: '即時切替 (0ms)',
-        morphStyleLabel: '展開スタイル',
-        styleAurora: 'オーロラグロー',
-        stylePrism: 'プリズムライン',
-        styleNeon: 'サイバーネオン',
-        styleMinimal: 'ミニマル',
-        liveMorphPreview: 'ライブ 0px リフロー変形プレビュー',
-        hoverToTestMorph: 'ホバーまたはクリックで確認 · レイアウト崩れゼロ',
-        previewToggleBtn: '展開テスト',
-        fldFlag: '国旗',
-        fldCountry: '国名',
-        fldCity: '都市',
-        fldIp: 'IP',
-        fldCloud: 'クラウド',
-        fldPing: '遅延',
-        badgePosLabel: 'バッジ配置位置',
-        optPosAfter: 'リンクの後 (標準)',
-        optPosBefore: 'リンクの前',
-        hoverCardSection: 'ホバー情報カード',
-        hoverModeLabel: '情報カード表示トリガー',
-        optHoverAlways: 'リンクまたはバッジにホバー',
-        optHoverBadge: 'バッジのみ',
-        optHoverAlt: 'Alt キー + ホバー',
-        optHoverDisabled: '無効',
-        hoverDelayLabel: 'ホバー遅延',
-        cardDensityLabel: 'カード幅',
-        optDensityCompact: 'コンパクト (310px)',
-        optDensityStandard: '標準 (360px)',
-        optDensityWide: 'ワイド (410px)',
-        cardModulesLabel: '表示モジュール',
-        modHops: 'リダイレクト経路',
-        modCname: 'CNAME',
-        modIsp: 'ISP / ASN',
-        modShodan: 'Shodan CVE',
-        modActions: 'OSINT ボタン',
-        modTips: 'ツールバー',
-        uiThemeLabel: 'UI テーマ',
-        optThemeAuto: '自動 (ページ/システム連動)',
-        optThemeObsidian: 'オブシディアン・ダーク',
-        optThemeFrosted: 'フロステッド・ライト',
-        optThemeCyber: 'サイバーネオン',
-        optThemeMinimal: 'ミニマルモノクロ',
-        badgeThemeLabel: 'バッジ配色',
-        optBadgeAuto: '自動適応',
-        optBadgeDark: 'ダーク',
-        optBadgeLight: 'ライト',
-        optBadgeGlass: 'すりガラス',
-        accentLabel: 'アクセントカラー',
-        fontSizeLabel: '文字サイズ',
-        radiusLabel: '角丸',
-        opacityLabel: '不透明度',
-        chkBadgeEnable: 'Shadow DOM インラインバッジを表示',
-        chkUnwrap: 'リダイレクト展開 (OAuth・ログイン保護)',
-        chkProbeShorteners: 'ホバー時に短縮URLを検証 (bit.ly / t.co)',
-        chkStripTrackers: '追跡パラメータを除去 (utm/fbclid/gclid)',
-        chkRewrite: 'リンクをクリーンURLへ書き換え',
-        chkFilterVisual: 'ビジュアル浄化フィルタ (ナビゲーション除外)',
-        chkExternal: '外部リンクのみ対象 (eTLD+1)',
-        chkPhish: 'Punycode フィッシングドメイン警告',
-        chkEnrichCity: 'スマート都市名補完 (24時間キャッシュ)',
-        chkShodan: 'ホバー時に Shodan ポート・CVE を自動取得',
-        dohLabel: 'DNS-over-HTTPS エンジン',
-        blacklistLabel: '除外ドメイン (1行につき1件)',
-        blacklistPlaceholder: '例: facebook.com\nintranet.corp',
-        btnExcludeCurrent: '現在のサイトを除外',
-        btnEnableCurrent: '現在のサイトを再有効化',
-        langLabel: 'インターフェース言語',
-        nameFormatLabel: '国名表示形式',
-        optFmtLocal: 'ローカライズ名',
-        optFmtBilingual: '現地語 + 英語',
-        optFmtEn: '英語のみ',
-        optFmtCode: 'ISO コード (US / TW / JP)',
-        localePreviewLabel: '国名プレビュー',
-        dataMgmtLabel: 'キャッシュと設定管理',
-        cacheStatsLabel: 'キャッシュ済ドメイン',
-        offlineDbLabel: 'オフライン BGP DB',
-        btnClearCache: 'キャッシュ消去',
-        btnExportCfg: 'JSON 出力',
-        btnImportCfg: 'JSON 読込',
-        btnResetCfg: '初期化',
-        toastCacheCleared: 'キャッシュを消去しました',
-        toastConfigExported: '設定をエクスポートしました',
-        toastConfigImported: '設定をインポートしました',
-        toastConfigInvalid: '無効な JSON 設定です',
-        toastConfigReset: '初期設定に戻しました',
-        loading: '0ms オフライン GeoIP と接続先を解析中...',
-        unknown: '不明',
-        resolveFailed: 'IP を解決できませんでした',
-        targetDomain: '接続先ドメイン',
-        cnameAlias: 'CNAME',
-        ip: 'サーバー IP',
-        isp: 'ISP / ASN',
-        city: '都市・拠点',
-        ping: '応答時間',
-        riskScore: 'リスク評価',
-        noRisks: 'リスク未検出',
-        offlineLocalTag: '0ms ローカル',
-        offlineLocalTitle: 'ローカル <2MB LSGP DB で即時解決',
-        trackersRemoved: '追跡除去',
-        phishingAlert: '⚠️ Punycode なりすましフィッシングの疑い',
-        redirectUnwrapped: '展開済',
-        pinTip: 'ピン留め切替 (Esc で閉じる)',
-        whoisDomainBtn: 'Whois',
-        whoisIpBtn: 'BGP / IP',
-        vtBtn: 'VirusTotal',
-        shodanBtn: 'Shodan',
-        waybackBtn: 'Wayback',
-        rdapBtn: '⚡ RDAP 照会',
-        rdapQuerying: 'RIR RDAP を照会中...',
-        rdapUnavailable: 'RDAP 情報を取得できません',
-        rdapNetName: 'ネットワーク名',
-        rdapIpRange: 'IP 範囲',
-        rdapUpdated: '更新日',
-        directBtn: '🚀 開く',
-        warRoomBtn: '🛡️ 戦情室',
-        warRoomPinToast: 'ドメインを固定しました — アイコンから戦情室を開けます',
-        copyClean: 'URL コピー',
-        copyIp: 'IP コピー',
-        copyMarkdown: 'MD カード',
-        cleanUrlCopied: 'クリーン URL をコピーしました',
-        ipCopied: 'IP をコピーしました: ',
-        markdownCopied: 'Markdown セキュリティカードをコピーしました',
-        shodanPortsLabel: '開放ポート',
-        shodanScanning: 'Service Worker 経由で Shodan 照会中...',
-        shodanNone: '公開ポート情報なし',
-        shodanUnavailable: 'Shodan 情報取得不可',
-        shodanZeroCves: '既知 CVE なし',
-        encryptTip: '暗号化されていない HTTP リンク',
-        cloudTip: 'クラウド/CDN 公式サイトを開く',
-        icannLookupBtn: 'ICANN',
-        priceHistoryBtn: '価格履歴',
-        gameDealBtn: 'SteamDB',
-        sslAuditBtn: 'SSL 診断',
-        urlscanBtn: 'URLScan',
-        barEcom: '価格履歴: 商品トレンドを確認 ↗',
-        barGaming: 'ゲーム情報: SteamDB / セール履歴 ↗',
-        barSecurity: 'セキュリティ監査: TLS & URLScan ↗',
-        barAudit: 'ドメイン調査: ICANN 公式 WHOIS ↗',
-        warRoomTitle: 'リンクインテリジェンス戦情室',
-        waitingActivePage: 'アクティブなページを待機中...',
-        noActivePage: 'アクティブなページなし',
-        threatPosture: 'ページ脅威スコア',
-        postureHealthy: '安全 · 重大なリスクなし',
-        postureHighRisk: '件の高リスク接続先',
-        postureHttp: '件の非暗号化 HTTP リンク',
-        pillCleaned: '浄化済',
-        pillCritical: '高リスク',
-        countryDistTitle: '接続先サーバー国別分布',
-        resetFilterBtn: '解除',
-        topologyTitle: 'インフラ・トポロジーマップ',
-        topoEmpty: '外部リンクはまだ検出されていません',
-        topoNodesUnit: 'ノード',
-        topoDomainsUnit: 'ドメイン',
-        countriesEmpty: '解決済みの国がありません',
-        unresolvedIp: '未解決',
-        filterAll: 'すべて',
-        filterRisk: '高リスク',
-        filterHttp: 'HTTP',
-        filterRedirect: 'リダイレクト',
-        filterCloud: 'クラウド',
-        searchPlaceholder: 'ドメイン・IP・ASN・国・CVE で絞り込み...',
-        exportHtml: 'HTML 戦情室',
-        exportCsv: 'CSV',
-        exportMd: 'Markdown',
-        noLinksYet: 'ページを閲覧またはスクロールするとリンク情報が表示されます。',
-        scanShodanBtn: 'Shodan 診断',
-        liveRdapBtn: 'RDAP 照会',
-        toastRescanning: '現在のタブを再スキャン中...',
-        toastExportedHtml: 'HTML 戦情室を出力しました',
-        toastExportedCsv: 'CSV を出力しました',
-        toastCopiedMdBrief: 'Markdown ブリーフィングをコピーしました',
-        toastDownloadedMdBrief: 'Markdown ブリーフィングを保存しました',
-        toastShodanResult: 'Shodan スキャン完了',
-        resourcesTab: '推奨クラウド・セキュリティツール (パートナー)',
-        partnerDisclosure: '透明性の開示: 以下には開発支援パートナーリンクが含まれます。Webページへの広告注入は一切行いません。'
-    },
-    'ko': {
-        appName: 'LinkScope',
-        tagline: '0ms 오프라인 GeoIP · 링크 위협 및 리디렉션 워룸',
-        activeTabFallback: '현재 탭',
-        openWarRoom: '사이드 패널 워룸 열기',
-        rescanPage: '다시 스캔',
-        toggleSiteExclude: '이 사이트 제외',
-        siteExcluded: '제외됨 (클릭하여 해제)',
-        statLinks: '링크',
-        statCountries: '국가',
-        statCloud: '클라우드',
-        statRisks: '위험 알림',
-        offlineDbReady: '0ms 오프라인 GeoIP',
-        tabMorph: '표시·변형',
-        tabStyle: '테마',
-        tabSecurity: '보안',
-        tabLangData: '언어·데이터',
-        morphPresetLabel: '모핑 배지 프리셋',
-        presetStealthFull: '국기만 → 전체 펼침',
-        presetCountryTelemetry: '국가명 → 전체 펼침',
-        presetCyberSwap: '국가명 ⇄ IP·클라우드',
-        presetClassicStatic: '고정 표시 (변형 없음)',
-        normalModeFields: '기본 모드 (대기)',
-        expandedModeFields: '확장 모드 (오버레이)',
-        morphTriggerLabel: '변형 트리거 조건',
-        trigHoverBadge: '배지에 마우스 올리기 (권장)',
-        trigHoverLink: '링크 또는 배지에 마우스 올리기',
-        trigAltHover: 'Alt 키 누른 채 호버',
-        trigClickToggle: '배지 클릭하여 전환',
-        trigAlwaysExpanded: '항상 확장 표시',
-        trigOff: '비활성화 (기본만)',
-        morphAnimLabel: '전환 애니메이션',
-        animGlide: '스프링 글라이드 (260ms)',
-        animSnap: '스냅 탄성 (185ms)',
-        animCinematic: '시네마틱 펼침 (380ms)',
-        animInstant: '즉시 전환 (0ms)',
-        morphStyleLabel: '변형 스타일',
-        styleAurora: '오로라 글로우',
-        stylePrism: '프리즘 레일',
-        styleNeon: '사이버 네온',
-        styleMinimal: '미니멀',
-        liveMorphPreview: '실시간 0px 리플로우 변형 미리보기',
-        hoverToTestMorph: '마우스를 올리거나 클릭해 테스트 · 레이아웃 밀림 없음',
-        previewToggleBtn: '변형 테스트',
-        fldFlag: '국기',
-        fldCountry: '국가',
-        fldCity: '도시',
-        fldIp: 'IP',
-        fldCloud: '클라우드',
-        fldPing: '지연',
-        badgePosLabel: '배지 위치',
-        optPosAfter: '링크 뒤 (기본)',
-        optPosBefore: '링크 앞',
-        hoverCardSection: '호버 정보 카드',
-        hoverModeLabel: '정보 카드 트리거',
-        optHoverAlways: '링크 또는 배지 호버',
-        optHoverBadge: '배지만 호버/클릭',
-        optHoverAlt: 'Alt 키 + 호버',
-        optHoverDisabled: '사용 안 함',
-        hoverDelayLabel: '호버 지연 시간',
-        cardDensityLabel: '카드 너비',
-        optDensityCompact: '컴팩트 (310px)',
-        optDensityStandard: '표준 (360px)',
-        optDensityWide: '와이드 (410px)',
-        cardModulesLabel: '카드 표시 모듈',
-        modHops: '리디렉션 경로',
-        modCname: 'CNAME',
-        modIsp: 'ISP / ASN',
-        modShodan: 'Shodan CVE',
-        modActions: 'OSINT 도구',
-        modTips: '유틸리티 바',
-        uiThemeLabel: 'UI 테마',
-        optThemeAuto: '자동 (페이지/시스템)',
-        optThemeObsidian: '옵시디언 다크',
-        optThemeFrosted: '프로스티드 라이트',
-        optThemeCyber: '사이버 네온',
-        optThemeMinimal: '미니멀 모노',
-        badgeThemeLabel: '인라인 배지 표면',
-        optBadgeAuto: '자동 적응',
-        optBadgeDark: '다크 슬레이트',
-        optBadgeLight: '라이트',
-        optBadgeGlass: '반투명 글래스',
-        accentLabel: '강조 색상',
-        fontSizeLabel: '글꼴 크기',
-        radiusLabel: '모서리 둥글기',
-        opacityLabel: '배지 투명도',
-        chkBadgeEnable: 'Shadow DOM 인라인 배지 표시',
-        chkUnwrap: '리디렉션 해제 (OAuth/로그인 보호)',
-        chkProbeShorteners: '호버 시 단축 URL 탐지 (bit.ly / t.co)',
-        chkStripTrackers: '추적 파라미터 제거 (utm/fbclid/gclid)',
-        chkRewrite: '페이지 링크를 클린 URL로 재작성',
-        chkFilterVisual: '시각 정화 필터 (네비게이션/아이콘 제외)',
-        chkExternal: '외부 링크만 표시 (eTLD+1)',
-        chkPhish: 'Punycode 피싱 도메인 경고',
-        chkEnrichCity: '스마트 하이브리드 도시 보강 (24h 캐시)',
-        chkShodan: '호버 시 Shodan 포트 및 CVE 자동 조회',
-        dohLabel: 'DNS-over-HTTPS 엔진',
-        blacklistLabel: '제외 도메인 (한 줄에 하나)',
-        blacklistPlaceholder: '예: facebook.com\nintranet.corp',
-        btnExcludeCurrent: '현재 사이트 제외',
-        btnEnableCurrent: '현재 사이트 다시 활성화',
-        langLabel: '인터페이스 언어',
-        nameFormatLabel: '국가 이름 형식',
-        optFmtLocal: '현지화 이름',
-        optFmtBilingual: '현지화 + 영어',
-        optFmtEn: '영어만',
-        optFmtCode: 'ISO 코드 (US / TW / KR)',
-        localePreviewLabel: '국가명 미리보기',
-        dataMgmtLabel: '캐시 및 설정 관리',
-        cacheStatsLabel: '캐시된 도메인',
-        offlineDbLabel: '오프라인 BGP DB',
-        btnClearCache: '캐시 지우기',
-        btnExportCfg: 'JSON 내보내기',
-        btnImportCfg: 'JSON 가져오기',
-        btnResetCfg: '기본값 복원',
-        toastCacheCleared: '캐시를 비웠습니다',
-        toastConfigExported: '설정을 내보냈습니다',
-        toastConfigImported: '설정을 가져왔습니다',
-        toastConfigInvalid: '잘못된 JSON 설정입니다',
-        toastConfigReset: '기본 설정으로 복원되었습니다',
-        loading: '0ms 오프라인 GeoIP 및 대상 확인 중...',
-        unknown: '알 수 없음',
-        resolveFailed: 'IP를 확인할 수 없음',
-        targetDomain: '대상 도메인',
-        cnameAlias: 'CNAME',
-        ip: '서버 IP',
-        isp: 'ISP / ASN',
-        city: '위치',
-        ping: '지연',
-        riskScore: '위험 점수',
-        noRisks: '위험 없음',
-        offlineLocalTag: '0ms 로컬',
-        offlineLocalTitle: '로컬 <2MB LSGP DB에서 즉시 조회',
-        trackersRemoved: '추적기 제거됨',
-        phishingAlert: '⚠️ Punycode 피싱 도메인 의심',
-        redirectUnwrapped: '해제됨',
-        pinTip: '카드 고정/해제 (Esc로 닫기)',
-        whoisDomainBtn: 'Whois',
-        whoisIpBtn: 'BGP / IP',
-        vtBtn: 'VirusTotal',
-        shodanBtn: 'Shodan',
-        waybackBtn: 'Wayback',
-        rdapBtn: '⚡ 실시간 RDAP',
-        rdapQuerying: 'RIR RDAP 조회 중...',
-        rdapUnavailable: 'RDAP 정보를 사용할 수 없음',
-        rdapNetName: '네트워크명',
-        rdapIpRange: 'IP 대역',
-        rdapUpdated: '업데이트',
-        directBtn: '🚀 열기',
-        warRoomBtn: '🛡️ 워룸',
-        warRoomPinToast: '도메인 고정됨 — LinkScope 아이콘을 클릭해 워룸을 여세요',
-        copyClean: 'URL 복사',
-        copyIp: 'IP 복사',
-        copyMarkdown: 'MD 카드 복사',
-        cleanUrlCopied: '클린 URL 복사됨',
-        ipCopied: '서버 IP 복사됨: ',
-        markdownCopied: 'Markdown 보안 카드 복사됨',
-        shodanPortsLabel: '열린 포트',
-        shodanScanning: 'Service Worker로 Shodan 조회 중...',
-        shodanNone: '공개된 포트 없음',
-        shodanUnavailable: 'Shodan 정보 없음',
-        shodanZeroCves: '알려진 CVE 없음',
-        encryptTip: '암호화되지 않은 HTTP 링크',
-        cloudTip: '클라우드/CDN 공식 페이지 열기',
-        icannLookupBtn: 'ICANN',
-        priceHistoryBtn: '가격 추이',
-        gameDealBtn: 'SteamDB',
-        sslAuditBtn: 'SSL 점검',
-        urlscanBtn: 'URLScan',
-        barEcom: '가격 기록: 상품 가격 추이 확인 ↗',
-        barGaming: '게임 정보: SteamDB / 할인 기록 ↗',
-        barSecurity: '보안 점검: TLS & URLScan 분석 ↗',
-        barAudit: '도메인 조회: ICANN 공식 WHOIS ↗',
-        warRoomTitle: '링크 인텔리전스 워룸',
-        waitingActivePage: '활성 웹페이지 대기 중...',
-        noActivePage: '활성 웹페이지 없음',
-        threatPosture: '페이지 위협 상태',
-        postureHealthy: '안전 · 심각한 위험 없음',
-        postureHighRisk: '개 고위험 대상 감지',
-        postureHttp: '개 비암호화 HTTP 링크',
-        pillCleaned: '정화됨',
-        pillCritical: '위험',
-        countryDistTitle: '대상 서버 국가 분포',
-        resetFilterBtn: '초기화',
-        topologyTitle: '인프라 토폴로지 맵',
-        topoEmpty: '매핑된 외부 링크가 없습니다',
-        topoNodesUnit: '노드',
-        topoDomainsUnit: '도메인',
-        countriesEmpty: '확인된 국가 없음',
-        unresolvedIp: '미확인',
-        filterAll: '전체',
-        filterRisk: '고위험',
-        filterHttp: 'HTTP',
-        filterRedirect: '리디렉션',
-        filterCloud: '클라우드',
-        searchPlaceholder: '도메인, IP, ASN, 국가, CVE 검색...',
-        exportHtml: 'HTML 워룸',
-        exportCsv: 'CSV',
-        exportMd: 'Markdown',
-        noLinksYet: '웹페이지를 탐색하거나 스크롤하면 실시간 링크 정보가 표시됩니다.',
-        scanShodanBtn: 'Shodan 스캔',
-        liveRdapBtn: '실시간 RDAP',
-        toastRescanning: '현재 탭을 다시 스캔 중...',
-        toastExportedHtml: 'HTML 워룸 내보내기 완료',
-        toastExportedCsv: 'CSV 내보내기 완료',
-        toastCopiedMdBrief: 'Markdown 브리핑 복사됨',
-        toastDownloadedMdBrief: 'Markdown 브리핑 다운로드됨',
-        toastShodanResult: 'Shodan 스캔 완료',
-        resourcesTab: '추천 인프라 및 보안 도구 (파트너 링크)',
-        partnerDisclosure: '투명 공개: 아래 링크 중 일부는 오픈소스 개발을 지원하는 파트너 링크이며 웹페이지에 광고를 절대 주입하지 않습니다.'
-    },
-    'de': {
-        appName: 'LinkScope',
-        tagline: '0ms Offline-GeoIP · Threat- & Redirect-War-Room',
-        activeTabFallback: 'Aktiver Tab',
-        openWarRoom: 'War-Room-Seitenleiste öffnen',
-        rescanPage: 'Neu scannen',
-        toggleSiteExclude: 'Website ausschließen',
-        siteExcluded: 'Ausgeschlossen (Klicken zum Aktivieren)',
-        statLinks: 'Links',
-        statCountries: 'Länder',
-        statCloud: 'Cloud/CDN',
-        statRisks: 'Risiken',
-        offlineDbReady: '0ms Offline-GeoIP',
-        tabMorph: 'Anzeige',
-        tabStyle: 'Themes',
-        tabSecurity: 'Sicherheit',
-        tabLangData: 'Sprache',
-        morphPresetLabel: 'Morph-Vorlage',
-        presetStealthFull: 'Flagge → Vollansicht',
-        presetCountryTelemetry: 'Land → Vollansicht',
-        presetCyberSwap: 'Land ⇄ IP & Cloud',
-        presetClassicStatic: 'Klassisch statisch',
-        normalModeFields: 'Normalmodus (Ruhend)',
-        expandedModeFields: 'Erweiterter Modus (Overlay)',
-        morphTriggerLabel: 'Morph-Auslöser',
-        trigHoverBadge: 'Hover über Badge (Empfohlen)',
-        trigHoverLink: 'Hover über Link oder Badge',
-        trigAltHover: 'Alt halten + Hover',
-        trigClickToggle: 'Klick zum Umschalten',
-        trigAlwaysExpanded: 'Immer erweitert',
-        trigOff: 'Deaktiviert (Nur Normal)',
-        morphAnimLabel: 'Übergangsanimation',
-        animGlide: 'Spring Glide (260ms)',
-        animSnap: 'Elastic Snap (185ms)',
-        animCinematic: 'Sanftes Entfalten (380ms)',
-        animInstant: 'Sofort (0ms)',
-        morphStyleLabel: 'Morph-Stil',
-        styleAurora: 'Aurora-Glasglanz',
-        stylePrism: 'Prism-Akzentlinie',
-        styleNeon: 'Cyber-Neon',
-        styleMinimal: 'Minimalistisch',
-        liveMorphPreview: 'Live-Vorschau ohne Reflow',
-        hoverToTestMorph: 'Hovern oder klicken · 0px Layout-Verschiebung',
-        previewToggleBtn: 'Morph testen',
-        fldFlag: 'Flagge',
-        fldCountry: 'Land',
-        fldCity: 'Stadt',
-        fldIp: 'IP',
-        fldCloud: 'Cloud',
-        fldPing: 'Ping',
-        badgePosLabel: 'Badge-Position',
-        optPosAfter: 'Nach dem Link (Standard)',
-        optPosBefore: 'Vor dem Link',
-        hoverCardSection: 'Hover-Informationskarte',
-        hoverModeLabel: 'Karten-Auslöser',
-        optHoverAlways: 'Hover über Link oder Badge',
-        optHoverBadge: 'Nur über Badge',
-        optHoverAlt: 'Alt halten + Hover',
-        optHoverDisabled: 'Deaktiviert',
-        hoverDelayLabel: 'Hover-Verzögerung',
-        cardDensityLabel: 'Kartenbreite',
-        optDensityCompact: 'Kompakt (310px)',
-        optDensityStandard: 'Standard (360px)',
-        optDensityWide: 'Breit (410px)',
-        cardModulesLabel: 'Kartenmodule',
-        modHops: 'Weiterleitungen',
-        modCname: 'CNAME',
-        modIsp: 'ISP / ASN',
-        modShodan: 'Shodan-CVEs',
-        modActions: 'OSINT-Aktionen',
-        modTips: 'Tool-Leiste',
-        uiThemeLabel: 'UI-Theme',
-        optThemeAuto: 'Auto (Seite/System)',
-        optThemeObsidian: 'Obsidian Dunkel',
-        optThemeFrosted: 'Frosted Hell',
-        optThemeCyber: 'Cyber Neon',
-        optThemeMinimal: 'Minimal Monochrom',
-        badgeThemeLabel: 'Badge-Oberfläche',
-        optBadgeAuto: 'Automatisch',
-        optBadgeDark: 'Dunkel',
-        optBadgeLight: 'Hell',
-        optBadgeGlass: 'Milchglas',
-        accentLabel: 'Akzentfarbe',
-        fontSizeLabel: 'Schriftgröße',
-        radiusLabel: 'Eckenradius',
-        opacityLabel: 'Deckkraft',
-        chkBadgeEnable: 'Shadow-DOM-Badges anzeigen',
-        chkUnwrap: 'Weiterleitungen auflösen (OAuth/Login sicher)',
-        chkProbeShorteners: 'Kurz-URLs bei Hover prüfen (bit.ly / t.co)',
-        chkStripTrackers: 'Tracking-Parameter entfernen (utm/fbclid)',
-        chkRewrite: 'Links auf bereinigte URLs umschreiben',
-        chkFilterVisual: 'Visueller Filter (Navigation & Icons überspringen)',
-        chkExternal: 'Nur externe Links (eTLD+1)',
-        chkPhish: 'Punycode-Phishing-Domains warnen',
-        chkEnrichCity: 'Smarte Online-Stadt-Anreicherung (24h Cache)',
-        chkShodan: 'Shodan-Ports & CVEs bei Hover abrufen',
-        dohLabel: 'DNS-over-HTTPS-Engine',
-        blacklistLabel: 'Ausgeschlossene Domains (eine pro Zeile)',
-        blacklistPlaceholder: 'z. B. facebook.com\nintranet.corp',
-        btnExcludeCurrent: 'Aktuelle Website ausschließen',
-        btnEnableCurrent: 'Aktuelle Website aktivieren',
-        langLabel: 'Sprache der Oberfläche',
-        nameFormatLabel: 'Ländernamen-Format',
-        optFmtLocal: 'Lokalisierter Name',
-        optFmtBilingual: 'Lokal + Englisch',
-        optFmtEn: 'Nur Englisch',
-        optFmtCode: 'ISO-Code (DE / US / TW)',
-        localePreviewLabel: 'Ländernamen-Vorschau',
-        dataMgmtLabel: 'Cache & Konfiguration',
-        cacheStatsLabel: 'Gecachte Domains',
-        offlineDbLabel: 'Offline-BGP-DB',
-        btnClearCache: 'Cache leeren',
-        btnExportCfg: 'JSON exportieren',
-        btnImportCfg: 'JSON importieren',
-        btnResetCfg: 'Zurücksetzen',
-        toastCacheCleared: 'Cache wurde geleert',
-        toastConfigExported: 'Konfiguration exportiert',
-        toastConfigImported: 'Konfiguration importiert',
-        toastConfigInvalid: 'Ungültiges JSON-Format',
-        toastConfigReset: 'Standardwerte wiederhergestellt',
-        loading: 'Ermittle Ziel & 0ms Offline-GeoIP...',
-        unknown: 'Unbekannt',
-        resolveFailed: 'IP konnte nicht aufgelöst werden für',
-        targetDomain: 'Zieldomain',
-        cnameAlias: 'CNAME',
-        ip: 'Server-IP',
-        isp: 'ISP / ASN',
-        city: 'Standort',
-        ping: 'Latenz',
-        riskScore: 'Risikowert',
-        noRisks: 'Keine Risiken erkannt',
-        offlineLocalTag: '0ms Lokal',
-        offlineLocalTitle: 'Aus lokaler <2MB LSGP-Datenbank gelöst',
-        trackersRemoved: 'Tracker entfernt',
-        phishingAlert: '⚠️ Verdächtige Punycode-Phishing-Domain',
-        redirectUnwrapped: 'Aufgelöst',
-        pinTip: 'Anheften / Lösen (Esc zum Schließen)',
-        whoisDomainBtn: 'Whois',
-        whoisIpBtn: 'BGP / IP',
-        vtBtn: 'VirusTotal',
-        shodanBtn: 'Shodan',
-        waybackBtn: 'Wayback',
-        rdapBtn: '⚡ Live-RDAP',
-        rdapQuerying: 'Frage RIR RDAP ab...',
-        rdapUnavailable: 'RDAP nicht verfügbar',
-        rdapNetName: 'Netzname',
-        rdapIpRange: 'IP-Bereich',
-        rdapUpdated: 'Aktualisiert',
-        directBtn: '🚀 Öffnen',
-        warRoomBtn: '🛡️ War-Room',
-        warRoomPinToast: 'Domain fixiert — LinkScope-Symbol für War-Room klicken',
-        copyClean: 'URL kopieren',
-        copyIp: 'IP kopieren',
-        copyMarkdown: 'MD-Karte',
-        cleanUrlCopied: 'Bereinigte URL kopiert',
-        ipCopied: 'Server-IP kopiert: ',
-        markdownCopied: 'Markdown-Sicherheitskarte kopiert',
-        shodanPortsLabel: 'Offene Ports',
-        shodanScanning: 'Frage Shodan InternetDB ab...',
-        shodanNone: 'Keine offenen Dienste indexiert',
-        shodanUnavailable: 'Shodan nicht verfügbar',
-        shodanZeroCves: '0 bekannte CVEs',
-        encryptTip: 'Unverschlüsselter HTTP-Link',
-        cloudTip: 'Offizielle Cloud/CDN-Website öffnen',
-        icannLookupBtn: 'ICANN',
-        priceHistoryBtn: 'Preise',
-        gameDealBtn: 'SteamDB',
-        sslAuditBtn: 'SSL-Check',
-        urlscanBtn: 'URLScan',
-        barEcom: 'Preisverlauf: Produkttrends prüfen ↗',
-        barGaming: 'Spiele-Intel: SteamDB / Angebote ↗',
-        barSecurity: 'Sicherheitsprüfung: TLS & URLScan ↗',
-        barAudit: 'Domain-Check: Offizielles ICANN WHOIS ↗',
-        warRoomTitle: 'Link-Intelligence-War-Room',
-        waitingActivePage: 'Warte auf aktive Webseite...',
-        noActivePage: 'Keine aktive Webseite',
-        threatPosture: 'Seiten-Bedrohungslage',
-        postureHealthy: 'Sicher · Keine kritischen Risiken',
-        postureHighRisk: 'Hochrisiko-Ziel(e) markiert',
-        postureHttp: 'unverschlüsselte HTTP-Link(s)',
-        pillCleaned: 'Bereinigt',
-        pillCritical: 'Kritisch',
-        countryDistTitle: 'Zielserver nach Ländern',
-        resetFilterBtn: 'Zurücksetzen',
-        topologyTitle: 'Infrastruktur-Topologie',
-        topoEmpty: 'Noch keine externen Links erfasst',
-        topoNodesUnit: 'Knoten',
-        topoDomainsUnit: 'Domains',
-        countriesEmpty: 'Noch keine Länder ermittelt',
-        unresolvedIp: 'Ungelöst',
-        filterAll: 'Alle',
-        filterRisk: 'Hohes Risiko',
-        filterHttp: 'HTTP',
-        filterRedirect: 'Weiterleitung',
-        filterCloud: 'Cloud/CDN',
-        searchPlaceholder: 'Domains, IPs, ASNs, Länder, CVEs filtern...',
-        exportHtml: 'HTML War-Room',
-        exportCsv: 'CSV',
-        exportMd: 'Markdown',
-        noLinksYet: 'Surfen oder scrollen Sie, um Echtzeit-Link-Telemetrie zu erfassen.',
-        scanShodanBtn: 'Shodan-Scan',
-        liveRdapBtn: 'Live-RDAP',
-        toastRescanning: 'Aktiver Tab wird neu gescannt...',
-        toastExportedHtml: 'HTML War-Room exportiert',
-        toastExportedCsv: 'CSV exportiert',
-        toastCopiedMdBrief: 'Markdown-Briefing kopiert',
-        toastDownloadedMdBrief: 'Markdown-Briefing gespeichert',
-        toastShodanResult: 'Shodan-Scan abgeschlossen',
-        resourcesTab: 'Empfohlene Infrastruktur- & Sicherheitstools (Partner)',
-        partnerDisclosure: 'Transparenzhinweis: Einige Links sind Partner-Links zur Unterstützung der Open-Source-Entwicklung. Es werden niemals Werbeanzeigen in Webseiten eingefügt.'
-    },
-    'fr': {
-        appName: 'LinkScope',
-        tagline: 'GeoIP hors ligne 0ms · Salle de veille Menaces & Redirections',
-        activeTabFallback: 'Onglet actif',
-        openWarRoom: 'Ouvrir le panneau War-Room',
-        rescanPage: 'Rescanner',
-        toggleSiteExclude: 'Exclure ce site',
-        siteExcluded: 'Site exclu (Cliquer pour réactiver)',
-        statLinks: 'Liens',
-        statCountries: 'Pays',
-        statCloud: 'Cloud/CDN',
-        statRisks: 'Alertes',
-        offlineDbReady: 'GeoIP hors ligne 0ms',
-        tabMorph: 'Affichage',
-        tabStyle: 'Thèmes',
-        tabSecurity: 'Sécurité',
-        tabLangData: 'Langue',
-        morphPresetLabel: 'Préréglage Morph',
-        presetStealthFull: 'Drapeau → Complet',
-        presetCountryTelemetry: 'Pays → Complet',
-        presetCyberSwap: 'Pays ⇄ IP & Cloud',
-        presetClassicStatic: 'Statique classique',
-        normalModeFields: 'Mode normal (Repos)',
-        expandedModeFields: 'Mode étendu (Flottant)',
-        morphTriggerLabel: 'Déclencheur Morph',
-        trigHoverBadge: 'Survol du badge (Recommandé)',
-        trigHoverLink: 'Survol du lien ou badge',
-        trigAltHover: 'Maintenir Alt + Survol',
-        trigClickToggle: 'Clic sur le badge',
-        trigAlwaysExpanded: 'Toujours étendu',
-        trigOff: 'Désactivé (Normal)',
-        morphAnimLabel: 'Animation',
-        animGlide: 'Glissement fluide (260ms)',
-        animSnap: 'Rebond vif (185ms)',
-        animCinematic: 'Déploiement lent (380ms)',
-        animInstant: 'Instantané (0ms)',
-        morphStyleLabel: 'Style visuel',
-        styleAurora: 'Halo Aurora',
-        stylePrism: 'Bordure Prism',
-        styleNeon: 'Néon Cyber',
-        styleMinimal: 'Minimaliste',
-        liveMorphPreview: 'Aperçu Morph sans reflow',
-        hoverToTestMorph: 'Survolez ou cliquez · 0px de décalage',
-        previewToggleBtn: 'Tester Morph',
-        fldFlag: 'Drapeau',
-        fldCountry: 'Pays',
-        fldCity: 'Ville',
-        fldIp: 'IP',
-        fldCloud: 'Cloud',
-        fldPing: 'Ping',
-        badgePosLabel: 'Position du badge',
-        optPosAfter: 'Après le lien (Défaut)',
-        optPosBefore: 'Avant le lien',
-        hoverCardSection: 'Carte de survol',
-        hoverModeLabel: 'Déclencheur de carte',
-        optHoverAlways: 'Survol lien ou badge',
-        optHoverBadge: 'Badge uniquement',
-        optHoverAlt: 'Alt + Survol',
-        optHoverDisabled: 'Désactivé',
-        hoverDelayLabel: 'Délai de survol',
-        cardDensityLabel: 'Largeur de carte',
-        optDensityCompact: 'Compact (310px)',
-        optDensityStandard: 'Standard (360px)',
-        optDensityWide: 'Large (410px)',
-        cardModulesLabel: 'Modules de carte',
-        modHops: 'Chaîne redirect',
-        modCname: 'CNAME',
-        modIsp: 'FAI / ASN',
-        modShodan: 'Shodan CVE',
-        modActions: 'Actions OSINT',
-        modTips: 'Barre outils',
-        uiThemeLabel: 'Thème UI',
-        optThemeAuto: 'Auto (Page/Système)',
-        optThemeObsidian: 'Obsidienne sombre',
-        optThemeFrosted: 'Givré clair',
-        optThemeCyber: 'Cyber Néon',
-        optThemeMinimal: 'Minimal monochrome',
-        badgeThemeLabel: 'Surface du badge',
-        optBadgeAuto: 'Auto-adaptatif',
-        optBadgeDark: 'Sombre',
-        optBadgeLight: 'Clair',
-        optBadgeGlass: 'Verre dépoli',
-        accentLabel: 'Couleur d’accent',
-        fontSizeLabel: 'Taille police',
-        radiusLabel: 'Rayon bordure',
-        opacityLabel: 'Opacité badge',
-        chkBadgeEnable: 'Afficher les badges Shadow DOM',
-        chkUnwrap: 'Déplier les redirections (OAuth/Connexion sûr)',
-        chkProbeShorteners: 'Sonder les liens courts au survol (bit.ly / t.co)',
-        chkStripTrackers: 'Supprimer les traceurs (utm/fbclid/gclid)',
-        chkRewrite: 'Réécrire les liens en URL propres',
-        chkFilterVisual: 'Filtre visuel (ignorer menus et icônes)',
-        chkExternal: 'Liens externes uniquement (eTLD+1)',
-        chkPhish: 'Alerter sur le phishing Punycode',
-        chkEnrichCity: 'Enrichissement ville hybride (cache 24h)',
-        chkShodan: 'Charger ports & CVE Shodan au survol',
-        dohLabel: 'Moteur DNS-over-HTTPS',
-        blacklistLabel: 'Domaines exclus (un par ligne)',
-        blacklistPlaceholder: 'ex. facebook.com\nintranet.corp',
-        btnExcludeCurrent: 'Exclure ce site',
-        btnEnableCurrent: 'Réactiver ce site',
-        langLabel: 'Langue de l’interface',
-        nameFormatLabel: 'Format des noms de pays',
-        optFmtLocal: 'Nom localisé',
-        optFmtBilingual: 'Localisé + Anglais',
-        optFmtEn: 'Anglais seul',
-        optFmtCode: 'Code ISO (FR / US / TW)',
-        localePreviewLabel: 'Aperçu des pays',
-        dataMgmtLabel: 'Cache et configuration',
-        cacheStatsLabel: 'Domaines en cache',
-        offlineDbLabel: 'Base BGP locale',
-        btnClearCache: 'Vider le cache',
-        btnExportCfg: 'Exporter JSON',
-        btnImportCfg: 'Importer JSON',
-        btnResetCfg: 'Réinitialiser',
-        toastCacheCleared: 'Cache vidé',
-        toastConfigExported: 'Configuration exportée',
-        toastConfigImported: 'Configuration importée',
-        toastConfigInvalid: 'JSON invalide',
-        toastConfigReset: 'Paramètres par défaut restaurés',
-        loading: 'Résolution GeoIP hors ligne 0ms...',
-        unknown: 'Inconnu',
-        resolveFailed: 'Impossible de résoudre l’IP pour',
-        targetDomain: 'Destination',
-        cnameAlias: 'CNAME',
-        ip: 'IP serveur',
-        isp: 'FAI / ASN',
-        city: 'Ville',
-        ping: 'Latence',
-        riskScore: 'Score risque',
-        noRisks: 'Aucun risque détecté',
-        offlineLocalTag: '0ms Local',
-        offlineLocalTitle: 'Résolu depuis la base LSGP <2Mo locale',
-        trackersRemoved: 'Traceurs retirés',
-        phishingAlert: '⚠️ Domaine phishing Punycode suspect',
-        redirectUnwrapped: 'Déplié',
-        pinTip: 'Épingler / Détacher (Esc pour fermer)',
-        whoisDomainBtn: 'Whois',
-        whoisIpBtn: 'BGP / IP',
-        vtBtn: 'VirusTotal',
-        shodanBtn: 'Shodan',
-        waybackBtn: 'Wayback',
-        rdapBtn: '⚡ RDAP direct',
-        rdapQuerying: 'Interrogation RIR RDAP...',
-        rdapUnavailable: 'RDAP indisponible',
-        rdapNetName: 'Réseau',
-        rdapIpRange: 'Plage IP',
-        rdapUpdated: 'Mis à jour',
-        directBtn: '🚀 Ouvrir',
-        warRoomBtn: '🛡️ War-Room',
-        warRoomPinToast: 'Domaine épinglé — cliquez l’icône LinkScope',
-        copyClean: 'Copier URL',
-        copyIp: 'Copier IP',
-        copyMarkdown: 'Carte MD',
-        cleanUrlCopied: 'URL propre copiée',
-        ipCopied: 'IP copiée : ',
-        markdownCopied: 'Carte sécurité Markdown copiée',
-        shodanPortsLabel: 'Ports ouverts',
-        shodanScanning: 'Interrogation Shodan InternetDB...',
-        shodanNone: 'Aucun service exposé indexé',
-        shodanUnavailable: 'Shodan indisponible',
-        shodanZeroCves: '0 CVE connue',
-        encryptTip: 'Lien HTTP non chiffré',
-        cloudTip: 'Ouvrir la page Cloud/CDN officielle',
-        icannLookupBtn: 'ICANN',
-        priceHistoryBtn: 'Prix',
-        gameDealBtn: 'SteamDB',
-        sslAuditBtn: 'Audit SSL',
-        urlscanBtn: 'URLScan',
-        barEcom: 'Historique prix : suivre les tendances ↗',
-        barGaming: 'Jeux : consulter SteamDB / offres ↗',
-        barSecurity: 'Audit sécurité : TLS & URLScan ↗',
-        barAudit: 'Domaine : ICANN WHOIS officiel ↗',
-        warRoomTitle: 'War-Room d’intelligence des liens',
-        waitingActivePage: 'En attente de la page active...',
-        noActivePage: 'Aucune page active',
-        threatPosture: 'Posture de sécurité',
-        postureHealthy: 'Sain · Aucun risque critique',
-        postureHighRisk: 'cible(s) à haut risque',
-        postureHttp: 'lien(s) HTTP non chiffré(s)',
-        pillCleaned: 'Nettoyé',
-        pillCritical: 'Critique',
-        countryDistTitle: 'Pays de destination',
-        resetFilterBtn: 'Réinit.',
-        topologyTitle: 'Topologie d’infrastructure',
-        topoEmpty: 'Aucun lien externe cartographié',
-        topoNodesUnit: 'nœuds',
-        topoDomainsUnit: 'domaines',
-        countriesEmpty: 'Aucun pays résolu',
-        unresolvedIp: 'Non résolu',
-        filterAll: 'Tous',
-        filterRisk: 'Haut risque',
-        filterHttp: 'HTTP',
-        filterRedirect: 'Redirections',
-        filterCloud: 'Cloud/CDN',
-        searchPlaceholder: 'Filtrer domaines, IP, ASN, pays, CVE...',
-        exportHtml: 'HTML War-Room',
-        exportCsv: 'CSV',
-        exportMd: 'Markdown',
-        noLinksYet: 'Parcourez une page pour afficher la télémétrie des liens en temps réel.',
-        scanShodanBtn: 'Scan Shodan',
-        liveRdapBtn: 'RDAP direct',
-        toastRescanning: 'Rescan de l’onglet actif...',
-        toastExportedHtml: 'HTML War-Room exporté',
-        toastExportedCsv: 'CSV exporté',
-        toastCopiedMdBrief: 'Synthèse Markdown copiée',
-        toastDownloadedMdBrief: 'Synthèse Markdown téléchargée',
-        toastShodanResult: 'Scan Shodan terminé',
-        resourcesTab: 'Outils infrastructure & sécurité recommandés (Partenaires)',
-        partnerDisclosure: 'Transparence : certains liens ci-dessous soutiennent le développement open-source. Aucune publicité n’est injectée sur vos pages.'
-    },
-    'es': {
-        appName: 'LinkScope',
-        tagline: 'GeoIP sin conexión 0ms · War-Room de Amenazas y Redirecciones',
-        activeTabFallback: 'Pestaña activa',
-        openWarRoom: 'Abrir panel lateral War-Room',
-        rescanPage: 'Reescanear',
-        toggleSiteExclude: 'Excluir este sitio',
-        siteExcluded: 'Sitio excluido (Clic para reactivar)',
-        statLinks: 'Enlaces',
-        statCountries: 'Países',
-        statCloud: 'Cloud/CDN',
-        statRisks: 'Alertas',
-        offlineDbReady: 'GeoIP 0ms sin conexión',
-        tabMorph: 'Pantalla',
-        tabStyle: 'Temas',
-        tabSecurity: 'Seguridad',
-        tabLangData: 'Idioma',
-        morphPresetLabel: 'Preajuste Morph',
-        presetStealthFull: 'Bandera → Completo',
-        presetCountryTelemetry: 'País → Completo',
-        presetCyberSwap: 'País ⇄ IP y Cloud',
-        presetClassicStatic: 'Estático clásico',
-        normalModeFields: 'Modo normal (Reposo)',
-        expandedModeFields: 'Modo expandido (Flotante)',
-        morphTriggerLabel: 'Disparador de Morph',
-        trigHoverBadge: 'Pasar cursor por insignia (Rec.)',
-        trigHoverLink: 'Pasar cursor por enlace o insignia',
-        trigAltHover: 'Mantener Alt + Hover',
-        trigClickToggle: 'Clic en insignia',
-        trigAlwaysExpanded: 'Siempre expandido',
-        trigOff: 'Desactivado (Solo normal)',
-        morphAnimLabel: 'Animación',
-        animGlide: 'Deslizamiento suave (260ms)',
-        animSnap: 'Rebote elástico (185ms)',
-        animCinematic: 'Despliegue lento (380ms)',
-        animInstant: 'Instantáneo (0ms)',
-        morphStyleLabel: 'Estilo visual',
-        styleAurora: 'Brillo Aurora',
-        stylePrism: 'Riel Prism',
-        styleNeon: 'Neón Cyber',
-        styleMinimal: 'Minimalista',
-        liveMorphPreview: 'Vista previa sin reflujo',
-        hoverToTestMorph: 'Pasa el cursor o haz clic · 0px de salto',
-        previewToggleBtn: 'Probar Morph',
-        fldFlag: 'Bandera',
-        fldCountry: 'País',
-        fldCity: 'Ciudad',
-        fldIp: 'IP',
-        fldCloud: 'Cloud',
-        fldPing: 'Ping',
-        badgePosLabel: 'Posición de insignia',
-        optPosAfter: 'Después del enlace',
-        optPosBefore: 'Antes del enlace',
-        hoverCardSection: 'Tarjeta emergente',
-        hoverModeLabel: 'Disparador de tarjeta',
-        optHoverAlways: 'Enlace o insignia',
-        optHoverBadge: 'Solo insignia',
-        optHoverAlt: 'Mantener Alt + Hover',
-        optHoverDisabled: 'Desactivado',
-        hoverDelayLabel: 'Retardo hover',
-        cardDensityLabel: 'Ancho de tarjeta',
-        optDensityCompact: 'Compacto (310px)',
-        optDensityStandard: 'Estándar (360px)',
-        optDensityWide: 'Ancho (410px)',
-        cardModulesLabel: 'Módulos de tarjeta',
-        modHops: 'Redirecciones',
-        modCname: 'CNAME',
-        modIsp: 'ISP / ASN',
-        modShodan: 'Shodan CVE',
-        modActions: 'Acciones OSINT',
-        modTips: 'Barra utilidad',
-        uiThemeLabel: 'Tema de interfaz',
-        optThemeAuto: 'Auto (Página/Sistema)',
-        optThemeObsidian: 'Obsidian Oscuro',
-        optThemeFrosted: 'Frosted Claro',
-        optThemeCyber: 'Cyber Neón',
-        optThemeMinimal: 'Minimal Mono',
-        badgeThemeLabel: 'Superficie de insignia',
-        optBadgeAuto: 'Automático',
-        optBadgeDark: 'Oscuro',
-        optBadgeLight: 'Claro',
-        optBadgeGlass: 'Cristal esmerilado',
-        accentLabel: 'Color de acento',
-        fontSizeLabel: 'Tamaño fuente',
-        radiusLabel: 'Radio borde',
-        opacityLabel: 'Opacidad',
-        chkBadgeEnable: 'Mostrar insignias Shadow DOM',
-        chkUnwrap: 'Desenvolver redirecciones (seguro para OAuth)',
-        chkProbeShorteners: 'Sondear acortadores al pasar cursor (bit.ly / t.co)',
-        chkStripTrackers: 'Eliminar rastreadores (utm/fbclid/gclid)',
-        chkRewrite: 'Reescribir enlaces a URLs limpias',
-        chkFilterVisual: 'Filtro visual (omitir menús e iconos)',
-        chkExternal: 'Solo enlaces externos (eTLD+1)',
-        chkPhish: 'Alertar phishing Punycode',
-        chkEnrichCity: 'Enriquecimiento híbrido de ciudad (caché 24h)',
-        chkShodan: 'Consultar puertos y CVEs de Shodan al pasar cursor',
-        dohLabel: 'Motor DNS-over-HTTPS',
-        blacklistLabel: 'Dominios excluidos (uno por línea)',
-        blacklistPlaceholder: 'ej. facebook.com\nintranet.corp',
-        btnExcludeCurrent: 'Excluir sitio actual',
-        btnEnableCurrent: 'Reactivar sitio actual',
-        langLabel: 'Idioma de interfaz',
-        nameFormatLabel: 'Formato de país',
-        optFmtLocal: 'Nombre localizado',
-        optFmtBilingual: 'Localizado + Inglés',
-        optFmtEn: 'Solo inglés',
-        optFmtCode: 'Código ISO (ES / US / TW)',
-        localePreviewLabel: 'Vista previa de países',
-        dataMgmtLabel: 'Caché y configuración',
-        cacheStatsLabel: 'Dominios en caché',
-        offlineDbLabel: 'BD BGP local',
-        btnClearCache: 'Limpiar caché',
-        btnExportCfg: 'Exportar JSON',
-        btnImportCfg: 'Importar JSON',
-        btnResetCfg: 'Restablecer',
-        toastCacheCleared: 'Caché limpiada',
-        toastConfigExported: 'Configuración exportada',
-        toastConfigImported: 'Configuración importada',
-        toastConfigInvalid: 'JSON de configuración inválido',
-        toastConfigReset: 'Valores predeterminados restaurados',
-        loading: 'Resolviendo destino y GeoIP 0ms...',
-        unknown: 'Desconocido',
-        resolveFailed: 'No se pudo resolver la IP de',
-        targetDomain: 'Destino',
-        cnameAlias: 'CNAME',
-        ip: 'IP del servidor',
-        isp: 'ISP / ASN',
-        city: 'Ubicación',
-        ping: 'Latencia',
-        riskScore: 'Riesgo',
-        noRisks: 'Sin riesgos detectados',
-        offlineLocalTag: '0ms Local',
-        offlineLocalTitle: 'Resuelto desde BD local LSGP <2MB',
-        trackersRemoved: 'Rastreadores eliminados',
-        phishingAlert: '⚠️ Posible dominio phishing Punycode',
-        redirectUnwrapped: 'Desenvuelto',
-        pinTip: 'Fijar / Soltar (Esc para cerrar)',
-        whoisDomainBtn: 'Whois',
-        whoisIpBtn: 'BGP / IP',
-        vtBtn: 'VirusTotal',
-        shodanBtn: 'Shodan',
-        waybackBtn: 'Wayback',
-        rdapBtn: '⚡ RDAP en vivo',
-        rdapQuerying: 'Consultando RIR RDAP...',
-        rdapUnavailable: 'RDAP no disponible',
-        rdapNetName: 'Red',
-        rdapIpRange: 'Rango IP',
-        rdapUpdated: 'Actualizado',
-        directBtn: '🚀 Abrir',
-        warRoomBtn: '🛡️ War-Room',
-        warRoomPinToast: 'Dominio fijado — haz clic en LinkScope para War-Room',
-        copyClean: 'Copiar URL',
-        copyIp: 'Copiar IP',
-        copyMarkdown: 'Tarjeta MD',
-        cleanUrlCopied: 'URL limpia copiada',
-        ipCopied: 'IP copiada: ',
-        markdownCopied: 'Tarjeta Markdown copiada',
-        shodanPortsLabel: 'Puertos abiertos',
-        shodanScanning: 'Consultando Shodan InternetDB...',
-        shodanNone: 'Sin servicios expuestos indexados',
-        shodanUnavailable: 'Shodan no disponible',
-        shodanZeroCves: '0 CVEs conocidos',
-        encryptTip: 'Enlace HTTP sin cifrar',
-        cloudTip: 'Abrir web oficial del proveedor',
-        icannLookupBtn: 'ICANN',
-        priceHistoryBtn: 'Precios',
-        gameDealBtn: 'SteamDB',
-        sslAuditBtn: 'SSL Audit',
-        urlscanBtn: 'URLScan',
-        barEcom: 'Historial de precios: ver tendencias ↗',
-        barGaming: 'Juegos: revisar SteamDB / ofertas ↗',
-        barSecurity: 'Auditoría: análisis TLS y URLScan ↗',
-        barAudit: 'Dominio: consulta oficial ICANN WHOIS ↗',
-        warRoomTitle: 'War-Room de Inteligencia de Enlaces',
-        waitingActivePage: 'Esperando página activa...',
-        noActivePage: 'Sin página activa',
-        threatPosture: 'Postura de amenaza',
-        postureHealthy: 'Seguro · Sin riesgos críticos',
-        postureHighRisk: 'destino(s) de alto riesgo',
-        postureHttp: 'enlace(s) HTTP sin cifrar',
-        pillCleaned: 'Limpiados',
-        pillCritical: 'Crítico',
-        countryDistTitle: 'Países de destino',
-        resetFilterBtn: 'Reiniciar',
-        topologyTitle: 'Mapa de topología',
-        topoEmpty: 'Sin enlaces externos mapeados',
-        topoNodesUnit: 'nodos',
-        topoDomainsUnit: 'dominios',
-        countriesEmpty: 'Sin países resueltos',
-        unresolvedIp: 'Sin resolver',
-        filterAll: 'Todos',
-        filterRisk: 'Alto riesgo',
-        filterHttp: 'HTTP',
-        filterRedirect: 'Redirecciones',
-        filterCloud: 'Cloud/CDN',
-        searchPlaceholder: 'Filtrar dominios, IPs, ASNs, países, CVEs...',
-        exportHtml: 'HTML War-Room',
-        exportCsv: 'CSV',
-        exportMd: 'Markdown',
-        noLinksYet: 'Navega o desplázate por una página para ver telemetría en tiempo real.',
-        scanShodanBtn: 'Escanear Shodan',
-        liveRdapBtn: 'RDAP en vivo',
-        toastRescanning: 'Reescaneando pestaña activa...',
-        toastExportedHtml: 'HTML War-Room exportado',
-        toastExportedCsv: 'CSV exportado',
-        toastCopiedMdBrief: 'Resumen Markdown copiado',
-        toastDownloadedMdBrief: 'Resumen Markdown descargado',
-        toastShodanResult: 'Escaneo Shodan completado',
-        resourcesTab: 'Herramientas recomendadas de seguridad e infraestructura',
-        partnerDisclosure: 'Transparencia: algunos enlaces son de socios para apoyar el desarrollo open-source. Nunca inyectamos anuncios en páginas web.'
-    },
-    'pt-BR': {
-        appName: 'LinkScope',
-        tagline: 'GeoIP Offline 0ms · War-Room de Ameaças e Redirecionamentos',
-        activeTabFallback: 'Aba ativa',
-        openWarRoom: 'Abrir Painel Lateral War-Room',
-        rescanPage: 'Reescanear',
-        toggleSiteExclude: 'Excluir este site',
-        siteExcluded: 'Site excluído (Clique para reativar)',
-        statLinks: 'Links',
-        statCountries: 'Países',
-        statCloud: 'Cloud/CDN',
-        statRisks: 'Alertas',
-        offlineDbReady: 'GeoIP Offline 0ms',
-        tabMorph: 'Exibição',
-        tabStyle: 'Temas',
-        tabSecurity: 'Segurança',
-        tabLangData: 'Idioma',
-        morphPresetLabel: 'Predefinição Morph',
-        presetStealthFull: 'Bandeira → Completo',
-        presetCountryTelemetry: 'País → Completo',
-        presetCyberSwap: 'País ⇄ IP e Cloud',
-        presetClassicStatic: 'Estático clássico',
-        normalModeFields: 'Modo normal (Repouso)',
-        expandedModeFields: 'Modo expandido (Flutuante)',
-        morphTriggerLabel: 'Gatilho de Morph',
-        trigHoverBadge: 'Passar mouse no selo (Rec.)',
-        trigHoverLink: 'Passar mouse no link ou selo',
-        trigAltHover: 'Segurar Alt + Hover',
-        trigClickToggle: 'Clicar no selo',
-        trigAlwaysExpanded: 'Sempre expandido',
-        trigOff: 'Desativado (Apenas normal)',
-        morphAnimLabel: 'Animação',
-        animGlide: 'Deslize suave (260ms)',
-        animSnap: 'Elástico rápido (185ms)',
-        animCinematic: 'Abertura suave (380ms)',
-        animInstant: 'Instantâneo (0ms)',
-        morphStyleLabel: 'Estilo visual',
-        styleAurora: 'Brilho Aurora',
-        stylePrism: 'Linha Prism',
-        styleNeon: 'Neon Cyber',
-        styleMinimal: 'Minimalista',
-        liveMorphPreview: 'Prévia Morph sem reflow',
-        hoverToTestMorph: 'Passe o mouse ou clique · 0px de salto',
-        previewToggleBtn: 'Testar Morph',
-        fldFlag: 'Bandeira',
-        fldCountry: 'País',
-        fldCity: 'Cidade',
-        fldIp: 'IP',
-        fldCloud: 'Cloud',
-        fldPing: 'Ping',
-        badgePosLabel: 'Posição do selo',
-        optPosAfter: 'Após o link (Padrão)',
-        optPosBefore: 'Antes do link',
-        hoverCardSection: 'Cartão flutuante',
-        hoverModeLabel: 'Gatilho do cartão',
-        optHoverAlways: 'Link ou selo',
-        optHoverBadge: 'Apenas selo',
-        optHoverAlt: 'Segurar Alt + Hover',
-        optHoverDisabled: 'Desativado',
-        hoverDelayLabel: 'Atraso hover',
-        cardDensityLabel: 'Largura do cartão',
-        optDensityCompact: 'Compacto (310px)',
-        optDensityStandard: 'Padrão (360px)',
-        optDensityWide: 'Amplo (410px)',
-        cardModulesLabel: 'Módulos do cartão',
-        modHops: 'Redirecionamentos',
-        modCname: 'CNAME',
-        modIsp: 'ISP / ASN',
-        modShodan: 'Shodan CVEs',
-        modActions: 'Ações OSINT',
-        modTips: 'Barra útil',
-        uiThemeLabel: 'Tema da interface',
-        optThemeAuto: 'Auto (Página/Sistema)',
-        optThemeObsidian: 'Obsidian Escuro',
-        optThemeFrosted: 'Frosted Claro',
-        optThemeCyber: 'Cyber Neon',
-        optThemeMinimal: 'Minimal Mono',
-        badgeThemeLabel: 'Superfície do selo',
-        optBadgeAuto: 'Auto-adaptar',
-        optBadgeDark: 'Escuro',
-        optBadgeLight: 'Claro',
-        optBadgeGlass: 'Vidro fosco',
-        accentLabel: 'Cor de destaque',
-        fontSizeLabel: 'Tamanho fonte',
-        radiusLabel: 'Raio da borda',
-        opacityLabel: 'Opacidade',
-        chkBadgeEnable: 'Exibir selos Shadow DOM',
-        chkUnwrap: 'Abrir redirecionamentos (seguro p/ OAuth)',
-        chkProbeShorteners: 'Sondar encurtadores no hover (bit.ly / t.co)',
-        chkStripTrackers: 'Remover rastreadores (utm/fbclid/gclid)',
-        chkRewrite: 'Reescrever links para URLs limpas',
-        chkFilterVisual: 'Filtro visual (pular menus e ícones)',
-        chkExternal: 'Apenas links externos (eTLD+1)',
-        chkPhish: 'Alertar phishing Punycode',
-        chkEnrichCity: 'Enriquecimento híbrido de cidade (cache 24h)',
-        chkShodan: 'Buscar portas e CVEs Shodan no hover',
-        dohLabel: 'Motor DNS-over-HTTPS',
-        blacklistLabel: 'Domínios excluídos (um por linha)',
-        blacklistPlaceholder: 'ex. facebook.com\nintranet.corp',
-        btnExcludeCurrent: 'Excluir site atual',
-        btnEnableCurrent: 'Reativar site atual',
-        langLabel: 'Idioma da interface',
-        nameFormatLabel: 'Formato do país',
-        optFmtLocal: 'Nome localizado',
-        optFmtBilingual: 'Localizado + Inglês',
-        optFmtEn: 'Somente inglês',
-        optFmtCode: 'Código ISO (BR / US / TW)',
-        localePreviewLabel: 'Prévia de países',
-        dataMgmtLabel: 'Cache e configuração',
-        cacheStatsLabel: 'Domínios em cache',
-        offlineDbLabel: 'BD BGP offline',
-        btnClearCache: 'Limpar cache',
-        btnExportCfg: 'Exportar JSON',
-        btnImportCfg: 'Importar JSON',
-        btnResetCfg: 'Restaurar padrão',
-        toastCacheCleared: 'Cache limpo',
-        toastConfigExported: 'Configuração exportada',
-        toastConfigImported: 'Configuração importada',
-        toastConfigInvalid: 'JSON inválido',
-        toastConfigReset: 'Padrões restaurados',
-        loading: 'Resolvendo destino e GeoIP 0ms...',
-        unknown: 'Desconhecido',
-        resolveFailed: 'Não foi possível resolver IP para',
-        targetDomain: 'Destino',
-        cnameAlias: 'CNAME',
-        ip: 'IP do servidor',
-        isp: 'ISP / ASN',
-        city: 'Localização',
-        ping: 'Latência',
-        riskScore: 'Risco',
-        noRisks: 'Nenhum risco detectado',
-        offlineLocalTag: '0ms Local',
-        offlineLocalTitle: 'Resolvido no BD local LSGP <2MB',
-        trackersRemoved: 'Rastreadores removidos',
-        phishingAlert: '⚠️ Suspeita de phishing Punycode',
-        redirectUnwrapped: 'Aberto',
-        pinTip: 'Fixar / Soltar (Esc fecha)',
-        whoisDomainBtn: 'Whois',
-        whoisIpBtn: 'BGP / IP',
-        vtBtn: 'VirusTotal',
-        shodanBtn: 'Shodan',
-        waybackBtn: 'Wayback',
-        rdapBtn: '⚡ RDAP ao vivo',
-        rdapQuerying: 'Consultando RIR RDAP...',
-        rdapUnavailable: 'RDAP indisponível',
-        rdapNetName: 'Rede',
-        rdapIpRange: 'Faixa IP',
-        rdapUpdated: 'Atualizado',
-        directBtn: '🚀 Abrir',
-        warRoomBtn: '🛡️ War-Room',
-        warRoomPinToast: 'Domínio fixado — clique no ícone LinkScope',
-        copyClean: 'Copiar URL',
-        copyIp: 'Copiar IP',
-        copyMarkdown: 'Cartão MD',
-        cleanUrlCopied: 'URL limpa copiada',
-        ipCopied: 'IP copiado: ',
-        markdownCopied: 'Cartão Markdown copiado',
-        shodanPortsLabel: 'Portas abertas',
-        shodanScanning: 'Consultando Shodan InternetDB...',
-        shodanNone: 'Nenhum serviço exposto indexado',
-        shodanUnavailable: 'Shodan indisponível',
-        shodanZeroCves: '0 CVEs conhecidos',
-        encryptTip: 'Link HTTP sem criptografia',
-        cloudTip: 'Abrir site oficial da Cloud/CDN',
-        icannLookupBtn: 'ICANN',
-        priceHistoryBtn: 'Preços',
-        gameDealBtn: 'SteamDB',
-        sslAuditBtn: 'SSL Audit',
-        urlscanBtn: 'URLScan',
-        barEcom: 'Histórico de preços: ver tendências ↗',
-        barGaming: 'Jogos: conferir SteamDB / ofertas ↗',
-        barSecurity: 'Auditoria: TLS e URLScan ↗',
-        barAudit: 'Domínio: ICANN WHOIS oficial ↗',
-        warRoomTitle: 'War-Room de Inteligência de Links',
-        waitingActivePage: 'Aguardando página ativa...',
-        noActivePage: 'Nenhuma página ativa',
-        threatPosture: 'Postura de ameaça',
-        postureHealthy: 'Saudável · Zero riscos críticos',
-        postureHighRisk: 'destino(s) de alto risco',
-        postureHttp: 'link(s) HTTP sem criptografia',
-        pillCleaned: 'Limpos',
-        pillCritical: 'Crítico',
-        countryDistTitle: 'Países de destino',
-        resetFilterBtn: 'Limpar',
-        topologyTitle: 'Mapa de topologia',
-        topoEmpty: 'Nenhum link externo mapeado ainda',
-        topoNodesUnit: 'nós',
-        topoDomainsUnit: 'domínios',
-        countriesEmpty: 'Nenhum país resolvido ainda',
-        unresolvedIp: 'Não resolvido',
-        filterAll: 'Todos',
-        filterRisk: 'Alto risco',
-        filterHttp: 'HTTP',
-        filterRedirect: 'Redireções',
-        filterCloud: 'Cloud/CDN',
-        searchPlaceholder: 'Filtrar domínios, IPs, ASNs, países, CVEs...',
-        exportHtml: 'HTML War-Room',
-        exportCsv: 'CSV',
-        exportMd: 'Markdown',
-        noLinksYet: 'Navegue ou role a página para exibir telemetria em tempo real.',
-        scanShodanBtn: 'Escanear Shodan',
-        liveRdapBtn: 'RDAP ao vivo',
-        toastRescanning: 'Reescaneando aba ativa...',
-        toastExportedHtml: 'HTML War-Room exportado',
-        toastExportedCsv: 'CSV exportado',
-        toastCopiedMdBrief: 'Resumo Markdown copiado',
-        toastDownloadedMdBrief: 'Resumo Markdown baixado',
-        toastShodanResult: 'Scan Shodan concluído',
-        resourcesTab: 'Ferramentas recomendadas de infraestrutura e segurança',
-        partnerDisclosure: 'Transparência: alguns links abaixo apoiam o desenvolvimento open-source. Zero anúncios são injetados em páginas.'
-    },
-    'ru': {
-        appName: 'LinkScope',
-        tagline: 'Офлайн GeoIP 0мс · Панель угроз и редиректов',
-        activeTabFallback: 'Текущая вкладка',
-        openWarRoom: 'Открыть боковую панель War-Room',
-        rescanPage: 'Пересканировать',
-        toggleSiteExclude: 'Исключить сайт',
-        siteExcluded: 'Сайт исключён (нажмите для возврата)',
-        statLinks: 'Ссылки',
-        statCountries: 'Страны',
-        statCloud: 'Облако',
-        statRisks: 'Риски',
-        offlineDbReady: 'Офлайн GeoIP 0мс',
-        tabMorph: 'Вид',
-        tabStyle: 'Темы',
-        tabSecurity: 'Защита',
-        tabLangData: 'Язык',
-        morphPresetLabel: 'Пресет морфинга',
-        presetStealthFull: 'Флаг → Полный вид',
-        presetCountryTelemetry: 'Страна → Полный вид',
-        presetCyberSwap: 'Страна ⇄ IP и Облако',
-        presetClassicStatic: 'Статический',
-        normalModeFields: 'Обычный режим (Покой)',
-        expandedModeFields: 'Расширенный режим (Оверлей)',
-        morphTriggerLabel: 'Условие раскрытия',
-        trigHoverBadge: 'Наведение на значок (Рек.)',
-        trigHoverLink: 'Наведение на ссылку или значок',
-        trigAltHover: 'Alt + наведение',
-        trigClickToggle: 'Клик по значку',
-        trigAlwaysExpanded: 'Всегда раскрыто',
-        trigOff: 'Отключено',
-        morphAnimLabel: 'Анимация',
-        animGlide: 'Плавный пружинный (260ms)',
-        animSnap: 'Быстрый отскок (185ms)',
-        animCinematic: 'Плавное раскрытие (380ms)',
-        animInstant: 'Мгновенно (0ms)',
-        morphStyleLabel: 'Стиль раскрытия',
-        styleAurora: 'Сияние Aurora',
-        stylePrism: 'Линия Prism',
-        styleNeon: 'Кибер-неон',
-        styleMinimal: 'Минимализм',
-        liveMorphPreview: 'Предпросмотр без сдвига макета',
-        hoverToTestMorph: 'Наведите или кликните · 0px сдвига',
-        previewToggleBtn: 'Тест',
-        fldFlag: 'Флаг',
-        fldCountry: 'Страна',
-        fldCity: 'Город',
-        fldIp: 'IP',
-        fldCloud: 'Облако',
-        fldPing: 'Пинг',
-        badgePosLabel: 'Позиция значка',
-        optPosAfter: 'После ссылки',
-        optPosBefore: 'Перед ссылкой',
-        hoverCardSection: 'Всплывающая карточка',
-        hoverModeLabel: 'Триггер карточки',
-        optHoverAlways: 'Ссылка или значок',
-        optHoverBadge: 'Только значок',
-        optHoverAlt: 'Alt + наведение',
-        optHoverDisabled: 'Отключено',
-        hoverDelayLabel: 'Задержка',
-        cardDensityLabel: 'Ширина карточки',
-        optDensityCompact: 'Компактная (310px)',
-        optDensityStandard: 'Стандарт (360px)',
-        optDensityWide: 'Широкая (410px)',
-        cardModulesLabel: 'Модули карточки',
-        modHops: 'Редиректы',
-        modCname: 'CNAME',
-        modIsp: 'ISP / ASN',
-        modShodan: 'Shodan CVE',
-        modActions: 'OSINT-кнопки',
-        modTips: 'Панель ссылок',
-        uiThemeLabel: 'Тема интерфейса',
-        optThemeAuto: 'Авто (Страница/Система)',
-        optThemeObsidian: 'Обсидиан тёмная',
-        optThemeFrosted: 'Светлая матовая',
-        optThemeCyber: 'Кибер-неон',
-        optThemeMinimal: 'Минимал моно',
-        badgeThemeLabel: 'Поверхность значка',
-        optBadgeAuto: 'Авто',
-        optBadgeDark: 'Тёмный',
-        optBadgeLight: 'Светлый',
-        optBadgeGlass: 'Стекло',
-        accentLabel: 'Акцентный цвет',
-        fontSizeLabel: 'Размер шрифта',
-        radiusLabel: 'Скругление',
-        opacityLabel: 'Прозрачность',
-        chkBadgeEnable: 'Показывать Shadow DOM значки',
-        chkUnwrap: 'Раскрывать редиректы (безопасно для OAuth)',
-        chkProbeShorteners: 'Проверять короткие ссылки при наведении',
-        chkStripTrackers: 'Удалять трекеры (utm/fbclid/gclid)',
-        chkRewrite: 'Заменять ссылки на чистые URL',
-        chkFilterVisual: 'Визуальный фильтр (пропуск меню и иконок)',
-        chkExternal: 'Только внешние ссылки (eTLD+1)',
-        chkPhish: 'Предупреждать о Punycode-фишинге',
-        chkEnrichCity: 'Умное определение города (кэш 24ч)',
-        chkShodan: 'Автозапрос портов и CVE Shodan',
-        dohLabel: 'Движок DNS-over-HTTPS',
-        blacklistLabel: 'Исключённые домены (по одному в строке)',
-        blacklistPlaceholder: 'напр. facebook.com\nintranet.corp',
-        btnExcludeCurrent: 'Исключить текущий сайт',
-        btnEnableCurrent: 'Включить текущий сайт',
-        langLabel: 'Язык интерфейса',
-        nameFormatLabel: 'Формат названий стран',
-        optFmtLocal: 'Локализованное имя',
-        optFmtBilingual: 'Локально + Англ.',
-        optFmtEn: 'Только английский',
-        optFmtCode: 'Код ISO (RU / US / TW)',
-        localePreviewLabel: 'Предпросмотр стран',
-        dataMgmtLabel: 'Кэш и настройки',
-        cacheStatsLabel: 'Доменов в кэше',
-        offlineDbLabel: 'Офлайн БД BGP',
-        btnClearCache: 'Очистить кэш',
-        btnExportCfg: 'Экспорт JSON',
-        btnImportCfg: 'Импорт JSON',
-        btnResetCfg: 'Сброс',
-        toastCacheCleared: 'Кэш очищен',
-        toastConfigExported: 'Настройки экспортированы',
-        toastConfigImported: 'Настройки импортированы',
-        toastConfigInvalid: 'Неверный JSON настроек',
-        toastConfigReset: 'Настройки сброшены',
-        loading: 'Определение IP и офлайн GeoIP 0мс...',
-        unknown: 'Неизвестно',
-        resolveFailed: 'Не удалось определить IP для',
-        targetDomain: 'Домен',
-        cnameAlias: 'CNAME',
-        ip: 'IP сервера',
-        isp: 'Провайдер / ASN',
-        city: 'Город',
-        ping: 'Задержка',
-        riskScore: 'Риск',
-        noRisks: 'Рисков не найдено',
-        offlineLocalTag: '0мс Локально',
-        offlineLocalTitle: 'Из локальной БД LSGP <2МБ',
-        trackersRemoved: 'Трекеры удалены',
-        phishingAlert: '⚠️ Подозрение на Punycode-фишинг',
-        redirectUnwrapped: 'Раскрыто',
-        pinTip: 'Закрепить / Открепить (Esc — закрыть)',
-        whoisDomainBtn: 'Whois',
-        whoisIpBtn: 'BGP / IP',
-        vtBtn: 'VirusTotal',
-        shodanBtn: 'Shodan',
-        waybackBtn: 'Wayback',
-        rdapBtn: '⚡ RDAP',
-        rdapQuerying: 'Запрос RIR RDAP...',
-        rdapUnavailable: 'RDAP недоступен',
-        rdapNetName: 'Сеть',
-        rdapIpRange: 'Диапазон IP',
-        rdapUpdated: 'Обновлено',
-        directBtn: '🚀 Открыть',
-        warRoomBtn: '🛡️ War-Room',
-        warRoomPinToast: 'Домен закреплён — откройте War-Room через значок',
-        copyClean: 'Копир. URL',
-        copyIp: 'Копир. IP',
-        copyMarkdown: 'MD-карта',
-        cleanUrlCopied: 'Чистый URL скопирован',
-        ipCopied: 'IP скопирован: ',
-        markdownCopied: 'Markdown-карта скопирована',
-        shodanPortsLabel: 'Открытые порты',
-        shodanScanning: 'Запрос Shodan InternetDB...',
-        shodanNone: 'Открытых служб не найдено',
-        shodanUnavailable: 'Shodan недоступен',
-        shodanZeroCves: '0 известных CVE',
-        encryptTip: 'Нешифрованная HTTP-ссылка',
-        cloudTip: 'Открыть сайт облачного провайдера',
-        icannLookupBtn: 'ICANN',
-        priceHistoryBtn: 'Цены',
-        gameDealBtn: 'SteamDB',
-        sslAuditBtn: 'SSL Аудит',
-        urlscanBtn: 'URLScan',
-        barEcom: 'История цен: проверить тренды ↗',
-        barGaming: 'Игры: проверить SteamDB / скидки ↗',
-        barSecurity: 'Аудит безопасности: TLS и URLScan ↗',
-        barAudit: 'Домен: официальный ICANN WHOIS ↗',
-        warRoomTitle: 'Панель анализа ссылок War-Room',
-        waitingActivePage: 'Ожидание активной страницы...',
-        noActivePage: 'Нет активной страницы',
-        threatPosture: 'Уровень безопасности',
-        postureHealthy: 'Безопасно · Нет критических угроз',
-        postureHighRisk: 'целей высокого риска',
-        postureHttp: 'нешифрованных HTTP-ссылок',
-        pillCleaned: 'Очищено',
-        pillCritical: 'Критично',
-        countryDistTitle: 'Страны назначения',
-        resetFilterBtn: 'Сброс',
-        topologyTitle: 'Топология инфраструктуры',
-        topoEmpty: 'Внешние ссылки ещё не найдены',
-        topoNodesUnit: 'узлов',
-        topoDomainsUnit: 'доменов',
-        countriesEmpty: 'Страны ещё не определены',
-        unresolvedIp: 'Не определён',
-        filterAll: 'Все',
-        filterRisk: 'Высокий риск',
-        filterHttp: 'HTTP',
-        filterRedirect: 'Редиректы',
-        filterCloud: 'Облако',
-        searchPlaceholder: 'Фильтр: домены, IP, ASN, страны, CVE...',
-        exportHtml: 'HTML War-Room',
-        exportCsv: 'CSV',
-        exportMd: 'Markdown',
-        noLinksYet: 'Откройте или прокрутите страницу для сбора телеметрии.',
-        scanShodanBtn: 'Скан Shodan',
-        liveRdapBtn: 'Запрос RDAP',
-        toastRescanning: 'Пересканирование вкладки...',
-        toastExportedHtml: 'HTML War-Room экспортирован',
-        toastExportedCsv: 'CSV экспортирован',
-        toastCopiedMdBrief: 'Markdown-сводка скопирована',
-        toastDownloadedMdBrief: 'Markdown-сводка сохранена',
-        toastShodanResult: 'Сканирование Shodan завершено',
-        resourcesTab: 'Рекомендуемые инструменты безопасности (Партнёрские)',
-        partnerDisclosure: 'Прозрачность: часть ссылок поддерживает open-source разработку. Расширение никогда не вставляет рекламу на сайты.'
-    }
-};
-
-function matchBuiltInUiLang(rawTag) {
-    if (!rawTag) return 'en';
-    const str = String(rawTag).trim();
-    if (EXT_I18N[str]) return str;
-    const low = str.toLowerCase();
+const RTL_LANGS = new Set(['ar', 'he', 'iw', 'fa', 'ur', 'yi', 'ps', 'sd', 'ug', 'ckb']);
+const LANG_ALIAS_MAP = Object.freeze({
+    'iw': 'he',
+    'jw': 'jv',
+    'zh': 'zh-CN',
+    'zh-sg': 'zh-CN',
+    'zh-hans': 'zh-CN',
+    'zh-cn': 'zh-CN',
+    'zh-tw': 'zh-TW',
+    'zh-hk': 'zh-TW',
+    'zh-mo': 'zh-TW',
+    'zh-hant': 'zh-TW',
+    'pt-br': 'pt-BR',
+    'mni-mtei': 'mni-Mtei'
+});
+const EXT_I18N_EN = Object.freeze({
+    activeTabFallback: 'Active Tab',
+    openWarRoom: 'Open War-Room Side Panel',
+    openInPageStudio: 'In-Page Studio',
+    studioTitle: 'LinkScope Studio',
+    rescanPage: 'Rescan',
+    toggleSiteExclude: 'Exclude This Site',
+    siteExcluded: 'Site Excluded (Click to Re-enable)',
+    statLinks: 'Links',
+    statCountries: 'Countries',
+    statCloud: 'Cloud/CDN',
+    statRisks: 'Risk Alerts',
+    // 4 Tabs
+    tabMorph: 'Display',
+    tabStyle: 'Themes',
+    tabSecurity: 'Security',
+    tabLangData: 'Lang & Data',
+    // Onboarding Tip
+    onboardTitle: 'Quick Start — 3 LinkScope Superpowers',
+    onboardTip1: 'Zero-Reflow Morph Badges: Hover any flag pill to expand IP, City, Cloud & Ping with 0px shift.',
+    onboardTip2: 'In-Page Studio: Press Alt+S or click the edge-docked tab on any webpage to customize live.',
+    onboardTip3: 'Live War-Room: Open the Side Panel for threat posture, topology map & HTML/CSV/MD exports.',
+    onboardDismiss: 'Got it',
+    // Display / Morph Studio
+    morphPresetLabel: 'Kinetic Morph Preset',
+    presetStealthFull: 'Stealth Flag → Full',
+    presetCountryTelemetry: 'Country → Full',
+    presetCyberSwap: 'Country ⇄ IP & Cloud',
+    presetClassicStatic: 'Classic Static',
+    normalModeFields: 'Normal Mode (Resting)',
+    expandedModeFields: 'Expanded Mode (Morphed)',
+    morphTriggerLabel: 'Morph Trigger Condition',
+    trigHoverBadge: 'Hover on Badge (Recommended)',
+    trigHoverLink: 'Hover on Link or Badge',
+    trigAltHover: 'Hold Alt + Hover',
+    trigClickToggle: 'Click Badge to Toggle',
+    trigAlwaysExpanded: 'Always Expanded',
+    trigOff: 'Disabled (Normal Only)',
+    morphAnimLabel: 'Transition Motion',
+    animGlide: 'Spring Glide (260ms)',
+    animSnap: 'Elastic Snap (185ms)',
+    animCinematic: 'Cinematic Unfold (380ms)',
+    animInstant: 'Instant (0ms)',
+    morphStyleLabel: 'Morph Aesthetic',
+    styleAurora: 'Aurora Glass Glow',
+    stylePrism: 'Prism Accent Rail',
+    styleNeon: 'Cyber Neon Halo',
+    styleMinimal: 'Minimal Hairline',
+    liveMorphPreview: 'Live Zero-Reflow Morph Preview',
+    hoverToTestMorph: 'Hover pill or click toggle — 0px layout shift',
+    previewToggleBtn: 'Test Morph',
+    fldFlag: 'Flag',
+    fldCountry: 'Country',
+    fldCity: 'City',
+    fldIp: 'IP',
+    fldCloud: 'Cloud',
+    fldPing: 'Ping',
+    badgePosLabel: 'Badge Position',
+    optPosAfter: 'After Link (Default)',
+    optPosBefore: 'Before Link',
+    hoverCardSection: 'Hover Intelligence Card',
+    hoverModeLabel: 'Hover Card Trigger',
+    optHoverAlways: 'Hover Link or Badge',
+    optHoverBadge: 'Hover/Click Badge Only',
+    optHoverAlt: 'Hold Alt + Hover',
+    optHoverDisabled: 'Disabled',
+    hoverDelayLabel: 'Hover Delay',
+    cardDensityLabel: 'Card Density',
+    optDensityCompact: 'Compact (310px)',
+    optDensityStandard: 'Standard (360px)',
+    optDensityWide: 'Wide (410px)',
+    cardModulesLabel: 'Hover Card Modules',
+    modHops: 'Redirect Chain',
+    modCname: 'CNAME',
+    modIsp: 'ISP / ASN',
+    modShodan: 'Shodan CVEs',
+    modActions: 'OSINT Actions',
+    modTips: 'Utility Bar',
+    // Themes & Style
+    uiThemeLabel: 'UI Theme',
+    optThemeAuto: 'Auto (Follow Page/System)',
+    optThemeObsidian: 'Obsidian Dark',
+    optThemeFrosted: 'Frosted Light',
+    optThemeCyber: 'Cyber Neon',
+    optThemeMinimal: 'Minimal Monochrome',
+    badgeThemeLabel: 'Inline Badge Surface',
+    optBadgeAuto: 'Auto-Adapt',
+    optBadgeDark: 'Dark Slate',
+    optBadgeLight: 'Light Crisp',
+    optBadgeGlass: 'Frosted Glass',
+    accentLabel: 'Accent Color',
+    fontSizeLabel: 'Font Size',
+    radiusLabel: 'Border Radius',
+    opacityLabel: 'Badge Opacity',
+    triggerStyleLabel: 'Floating Studio Trigger',
+    optTrigDock: 'Edge-Docked Tab (Default)',
+    optTrigPill: 'Draggable Pill Button',
+    optTrigDot: 'Minimal Draggable Dot',
+    optTrigHidden: 'Hidden (Alt+S / Toolbar)',
+    // Security & Redirects
+    chkBadgeEnable: 'Show inline Shadow DOM badges',
+    chkUnwrap: 'Unwrap redirects (OAuth/Login/Share safe)',
+    chkProbeShorteners: 'Probe opaque shorteners on hover (bit.ly / t.co)',
+    chkStripTrackers: 'Strip tracking parameters (utm/fbclid/gclid)',
+    chkRewrite: 'Rewrite page links to clean URLs',
+    chkFilterVisual: 'Visual purity filter (skip navbars & icons)',
+    chkExternal: 'External links only (eTLD+1)',
+    chkPhish: 'Flag Punycode homograph phishing',
+    chkEnrichCity: 'Smart Hybrid online City enrichment (24h cache)',
+    dohLabel: 'DNS-over-HTTPS Engine',
+    blacklistLabel: 'Excluded Domains (one per line)',
+    blacklistPlaceholder: 'e.g. facebook.com\nintranet.corp',
+    btnExcludeCurrent: 'Exclude Current Site',
+    btnEnableCurrent: 'Re-enable Current Site',
+    // Language & Data
+    langLabel: 'Interface Language (196+ Languages)',
+    langSearchPlaceholder: 'Search 196+ languages or ISO code (e.g. ja, ar, is)...',
+    customLangLabel: 'Custom ISO / BCP-47 Tag',
+    customLangPlaceholder: 'e.g. zh-HK, pt-BR, ar-EG, sa, is...',
+    i18nRelayLabel: 'Optional Custom Translation Relay (HTTPS)',
+    i18nRelayPlaceholder: 'https://your-relay.workers.dev/translate',
+    nameFormatLabel: 'Country Name Format',
+    optFmtLocal: 'Localized Native Name',
+    optFmtBilingual: 'Localized + English',
+    optFmtEn: 'English Only',
+    optFmtCode: 'ISO Code (US / TW / JP)',
+    localePreviewLabel: 'Country Name Preview',
+    dataMgmtLabel: 'Cache & Configuration',
+    cacheStatsLabel: 'Cached Domains',
+    offlineDbLabel: 'Offline BGP DB',
+    btnClearCache: 'Clear Cache',
+    btnExportCfg: 'Export JSON',
+    btnImportCfg: 'Import JSON',
+    btnResetCfg: 'Reset Defaults',
+    btnExportHtml: 'Export HTML War-Room',
+    btnExportCsv: 'Export CSV',
+    saveApplyBtn: 'Save & Apply',
+    importModalTitle: 'Paste LinkScope JSON Configuration',
+    importModalPlaceholder: 'Paste exported JSON configuration here...',
+    importApplyBtn: 'Apply JSON',
+    importCancelBtn: 'Cancel',
+    importFileBtn: 'Load JSON File',
+    toastSettingsSaved: 'Settings saved & applied',
+    toastCacheCleared: 'Domain & Shodan cache cleared',
+    toastConfigExported: 'Configuration exported',
+    toastConfigCopied: 'Configuration exported & copied',
+    toastConfigImported: 'Configuration imported',
+    toastConfigInvalid: 'Invalid configuration JSON',
+    toastConfigReset: 'Default settings restored',
+    // Hover card strings
+    loading: 'Resolving endpoint & 0ms offline GeoIP...',
+    unknown: 'Unknown',
+    resolveFailed: 'Unable to resolve IP for',
+    targetDomain: 'Destination',
+    cnameAlias: 'CNAME',
+    ip: 'Server IP',
+    isp: 'ISP / ASN',
+    city: 'Location',
+    ping: 'Latency',
+    riskScore: 'Risk Score',
+    noRisks: 'No risks detected',
+    offlineLocalTag: '0ms Local',
+    offlineLocalTitle: 'Resolved from local <2MB LSGP binary DB',
+    trackersRemoved: 'Trackers stripped',
+    phishingAlert: '⚠️ Suspected Punycode Homograph Phishing Domain',
+    redirectUnwrapped: 'Unwrapped',
+    pinTip: 'Pin / Unpin card (Esc to close)',
+    whoisDomainBtn: 'Whois',
+    whoisIpBtn: 'BGP / IP',
+    vtBtn: 'VirusTotal',
+    shodanBtn: 'Shodan',
+    waybackBtn: 'Wayback',
+    rdapBtn: '⚡ Live RDAP',
+    rdapQuerying: 'Querying RIR RDAP Registry...',
+    rdapUnavailable: 'RDAP details unavailable',
+    rdapNetName: 'NetName',
+    rdapIpRange: 'IP Range',
+    rdapUpdated: 'Updated',
+    directBtn: '🚀 Direct Open',
+    warRoomBtn: '🛡️ War-Room',
+    warRoomPinToast: 'Domain pinned — click LinkScope icon to open War-Room',
+    copyClean: 'Copy URL',
+    copyIp: 'Copy IP',
+    copyMarkdown: 'Copy MD Card',
+    cleanUrlCopied: 'Clean URL copied',
+    ipCopied: 'Server IP copied: ',
+    markdownCopied: 'Markdown Security Card copied',
+    shodanPortsLabel: 'Open Ports',
+    shodanScanning: 'Querying Shodan InternetDB via Service Worker...',
+    shodanNone: 'No exposed services indexed',
+    shodanUnavailable: 'Shodan intel unavailable',
+    shodanZeroCves: '0 known CVEs',
+    encryptTip: 'Unencrypted HTTP link (plaintext)',
+    cloudTip: 'Open official cloud/CDN homepage',
+    icannLookupBtn: 'ICANN',
+    priceHistoryBtn: 'Prices',
+    gameDealBtn: 'SteamDB',
+    sslAuditBtn: 'SSL Audit',
+    urlscanBtn: 'URLScan',
+    barEcom: 'Price History: Inspect product trends ↗',
+    barGaming: 'Game Intel: Check SteamDB / Deal history ↗',
+    barSecurity: 'Security Audit: Deep TLS & URLScan check ↗',
+    barAudit: 'Domain Lookup: Official ICANN WHOIS ↗',
+    // Side panel War-Room strings
+    warRoomTitle: 'Link Intelligence War-Room',
+    waitingActivePage: 'Waiting for active webpage...',
+    noActivePage: 'No active webpage',
+    threatPosture: 'Page Threat Posture',
+    postureHealthy: 'Healthy · Zero critical risks',
+    postureHighRisk: 'high-risk endpoint(s) flagged',
+    postureHttp: 'unencrypted HTTP link(s)',
+    pillCleaned: 'Cleaned',
+    pillCritical: 'Critical',
+    countryDistTitle: 'Destination Countries',
+    resetFilterBtn: 'Reset',
+    topologyTitle: 'Infrastructure Topology Map',
+    topoEmpty: 'No external links mapped yet',
+    topoNodesUnit: 'nodes',
+    topoDomainsUnit: 'domains',
+    countriesEmpty: 'No resolved countries yet',
+    unresolvedIp: 'Unresolved',
+    filterAll: 'All',
+    filterRisk: 'High Risk',
+    filterHttp: 'HTTP',
+    filterRedirect: 'Redirects',
+    filterCloud: 'Cloud/CDN',
+    searchPlaceholder: 'Filter domains, IPs, ASNs, countries, CVEs...',
+    exportHtml: 'HTML War-Room',
+    exportCsv: 'CSV',
+    exportMd: 'Markdown',
+    noLinksYet: 'Navigate or scroll a webpage to populate real-time link telemetry.',
+    scanShodanBtn: 'Scan Shodan',
+    liveRdapBtn: 'Live RDAP',
+    toastRescanning: 'Rescanning active tab...',
+    toastExportedHtml: 'Exported HTML War-Room',
+    toastExportedCsv: 'Exported CSV',
+    toastCopiedMdBrief: 'Copied Markdown Briefing',
+    toastDownloadedMdBrief: 'Downloaded Markdown Briefing',
+    toastShodanResult: 'Shodan scan complete',
+    resourcesTab: 'Recommended Infrastructure & Security Tools (Partner Links)',
+    partnerDisclosure: 'Transparent Disclosure: Some links below are partner links that support independent open-source development. Zero ads are ever injected into webpages.'
+});
+function isRtlLang(langTag) {
+    if (!langTag || typeof langTag !== 'string') return false;
+    const base = langTag.trim().toLowerCase().split(/[-_]/)[0];
+    return RTL_LANGS.has(base);
+}
+function canonicalizeLangCode(rawTag) {
+    if (!rawTag || typeof rawTag !== 'string') return 'en';
+    const trimmed = rawTag.trim().replace(/_/g, '-');
+    if (!trimmed || trimmed.toLowerCase() === 'auto') return 'en';
+    const low = trimmed.toLowerCase();
+    if (LANG_ALIAS_MAP[low]) return LANG_ALIAS_MAP[low];
     if (low.includes('zh-tw') || low.includes('zh-hk') || low.includes('zh-mo') || low.includes('zh-hant')) return 'zh-TW';
     if (low.startsWith('zh')) return 'zh-CN';
-    if (low.startsWith('ja')) return 'ja';
-    if (low.startsWith('ko')) return 'ko';
-    if (low.startsWith('de')) return 'de';
-    if (low.startsWith('fr')) return 'fr';
-    if (low.startsWith('es')) return 'es';
-    if (low.startsWith('pt')) return 'pt-BR';
-    if (low.startsWith('ru')) return 'ru';
-    return 'en';
+    if (low.startsWith('pt-br')) return 'pt-BR';
+    const exactMatch = FULL_GOOGLE_LANG_CODES.find(c => c.toLowerCase() === low);
+    if (exactMatch && exactMatch !== 'auto') return exactMatch;
+    const base = low.split('-')[0];
+    if (LANG_ALIAS_MAP[base]) return LANG_ALIAS_MAP[base];
+    const baseMatch = FULL_GOOGLE_LANG_CODES.find(c => c.toLowerCase() === base);
+    if (baseMatch && baseMatch !== 'auto') return baseMatch;
+    return trimmed;
 }
-
-function getBrowserLocale(navOverride = null) {
-    if (navOverride) return String(navOverride);
-    if (typeof navigator !== 'undefined') {
-        if (Array.isArray(navigator.languages) && navigator.languages[0]) return String(navigator.languages[0]);
-        if (navigator.language) return String(navigator.language);
+function detectSmartAutoLang(navOverride = null, docLangOverride = null) {
+    let langs = [];
+    if (Array.isArray(navOverride) && navOverride.length) {
+        langs = navOverride.map(String).filter(Boolean);
+    } else if (typeof navOverride === 'string' && navOverride.trim()) {
+        langs = [navOverride.trim()];
+    } else if (typeof navigator !== 'undefined') {
+        if (Array.isArray(navigator.languages) && navigator.languages.length) {
+            langs = navigator.languages.map(String).filter(Boolean);
+        } else if (navigator.language) {
+            langs = [String(navigator.language)];
+        }
     }
-    return 'en';
-}
-function resolveExtLang(configuredLang = 'auto', navOverride = null) {
-    if (configuredLang && configuredLang !== 'auto') {
-        return matchBuiltInUiLang(configuredLang);
+    for (const l of langs) {
+        const lower = l.toLowerCase();
+        if (lower.includes('zh-tw') || lower.includes('zh-hk') || lower.includes('zh-mo') || lower.includes('zh-hant')) return 'zh-TW';
+        if (lower.includes('zh-cn') || lower.includes('zh-sg') || lower.includes('zh-hans') || lower === 'zh') return 'zh-CN';
     }
-    return matchBuiltInUiLang(getBrowserLocale(navOverride));
+    const rawDocLang = typeof docLangOverride === 'string'
+        ? docLangOverride
+        : (typeof document !== 'undefined' && document.documentElement ? (document.documentElement.lang || '') : '');
+    const docLow = rawDocLang.toLowerCase();
+    if (docLow.includes('zh-tw') || docLow.includes('zh-hk') || docLow.includes('zh-mo') || docLow.includes('zh-hant')) return 'zh-TW';
+    if (docLow.includes('zh-cn') || docLow.includes('zh-sg') || docLow.includes('zh-hans')) return 'zh-CN';
+    return langs[0] || rawDocLang || 'en';
 }
-
-/**
- * Preserves the user's real BCP-47 browser locale when `lang === 'auto'`
- * so `Intl.DisplayNames` renders country names in ANY browser language (ja, de, it, vi, th, nl, etc.)
- * rather than collapsing unsupported UI languages to English.
- */
-function resolveDisplayLocale(configuredLang = 'auto', navOverride = null) {
+function resolveDisplayLocale(configuredLang = 'auto', navOverride = null, customLangInput = '', docLangOverride = null) {
+    if (customLangInput && typeof customLangInput === 'string' && customLangInput.trim()) {
+        return customLangInput.trim();
+    }
     if (configuredLang && configuredLang !== 'auto') {
         return String(configuredLang).trim() || 'en';
     }
-    return getBrowserLocale(navOverride) || 'en';
+    return detectSmartAutoLang(navOverride, docLangOverride) || 'en';
 }
-function createTranslator(configuredLang = 'auto', navOverride = null) {
-    const lang = resolveExtLang(configuredLang, navOverride);
-    const locale = resolveDisplayLocale(configuredLang, navOverride);
-    const dict = EXT_I18N[lang] || EXT_I18N.en;
+function resolveExtLang(configuredLang = 'auto', navOverride = null, customLangInput = '', docLangOverride = null) {
+    const raw = resolveDisplayLocale(configuredLang, navOverride, customLangInput, docLangOverride);
+    return canonicalizeLangCode(raw);
+}
+
+/**
+ * Deterministic lightweight FNV-1a source hash of the English UI dictionary
+ * used to key persistent dynamic translation cache entries (`ls_dynamic_i18n_v1`).
+ */
+function computeI18nSourceHash(dict = EXT_I18N_EN) {
+    let h = 0x811c9dc5;
+    const keys = Object.keys(dict).sort();
+    for (const k of keys) {
+        const chunk = `${k}=${dict[k]}\n`;
+        for (let i = 0; i < chunk.length; i++) {
+            h ^= chunk.charCodeAt(i);
+            h = Math.imul(h, 0x01000193) >>> 0;
+        }
+    }
+    return h.toString(16).padStart(8, '0');
+}
+
+const langListMemo = new Map();
+function buildFullLanguageList(uiLangOverride = 'en', navOverride = null, docLangOverride = null) {
+    const uiLang = uiLangOverride || detectSmartAutoLang(navOverride, docLangOverride) || 'en';
+    const autoDetected = detectSmartAutoLang(navOverride, docLangOverride);
+    const memoKey = `${uiLang}|${autoDetected}`;
+    if (langListMemo.has(memoKey)) return langListMemo.get(memoKey);
+
+    let displayResolver = null;
+    let enResolver = null;
+    try { displayResolver = new Intl.DisplayNames([uiLang], { type: 'language' }); } catch (e) {
+        try { displayResolver = new Intl.DisplayNames(['en'], { type: 'language' }); } catch (e2) {}
+    }
+    try { enResolver = new Intl.DisplayNames(['en'], { type: 'language' }); } catch (e) {}
+
+    const list = [{ code: 'auto', name: `🌐 Auto (${autoDetected})`, search: `auto ${autoDetected.toLowerCase()}` }];
+    const seen = new Set(['auto']);
+    for (const code of FULL_GOOGLE_LANG_CODES) {
+        if (seen.has(code)) continue;
+        seen.add(code);
+        let localName = code;
+        let nativeName = '';
+        let enName = '';
+        try { if (displayResolver) localName = displayResolver.of(code) || code; } catch (e) {}
+        try { nativeName = new Intl.DisplayNames([code], { type: 'language' }).of(code) || ''; } catch (e) {}
+        try { if (enResolver) enName = enResolver.of(code) || ''; } catch (e) {}
+        const label = (nativeName && nativeName.toLowerCase() !== localName.toLowerCase())
+            ? `${localName} (${nativeName} / ${code})`
+            : `${localName} (${code})`;
+        list.push({
+            code,
+            name: label,
+            search: `${localName} ${nativeName} ${enName} ${code}`.toLowerCase()
+        });
+    }
+    langListMemo.set(memoKey, list);
+    return list;
+}
+function createTranslator(configuredLang = 'auto', navOverride = null, externalDict = null, opts = {}) {
+    const customLang = opts.customLangInput || '';
+    const docLang = opts.docLang || null;
+    const locale = resolveDisplayLocale(configuredLang, navOverride, customLang, docLang);
+    const lang = canonicalizeLangCode(locale);
+    const rtl = isRtlLang(locale) || isRtlLang(lang);
+    const dict = (externalDict && typeof externalDict === 'object') ? externalDict : EXT_I18N_EN;
     return {
         lang,
         locale,
-        t: (key) => dict[key] || EXT_I18N.en[key] || key
+        rtl,
+        t: (key) => (typeof dict[key] === 'string' && dict[key]) ? dict[key] : (EXT_I18N_EN[key] || key)
+    };
+}
+
+/**
+ * Decompress & parse `assets/i18n/packs.json.gz` using native Web DecompressionStream (Chrome/Edge/Firefox/Node 24+).
+ */
+async function loadI18nPackFromGzip(gzipBytes) {
+    if (typeof DecompressionStream === 'undefined') {
+        throw new Error('DecompressionStream is unavailable in this environment');
+    }
+    const stream = new Blob([gzipBytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+    const text = await new Response(stream).text();
+    const pack = JSON.parse(text);
+    if (!pack || !Array.isArray(pack.keys) || !pack.langs || typeof pack.langs !== 'object') {
+        throw new Error('Invalid i18n pack format');
+    }
+    return pack;
+}
+
+/**
+ * Reconstruct a flat `{ [key]: string }` dictionary from a loaded `packs.json.gz` bundle.
+ */
+function resolveDictFromPack(pack, requestedTag) {
+    if (!pack || !Array.isArray(pack.keys) || !pack.langs) {
+        return { matchedCode: 'en', exactMatch: false, dict: { ...EXT_I18N_EN } };
+    }
+    const raw = String(requestedTag || 'en').trim().replace(/_/g, '-');
+    const low = raw.toLowerCase();
+    const aliases = pack.aliases || LANG_ALIAS_MAP;
+
+    let candidate = raw;
+    if (aliases[low]) candidate = aliases[low];
+    else if (low.includes('zh-tw') || low.includes('zh-hk') || low.includes('zh-mo') || low.includes('zh-hant')) candidate = 'zh-TW';
+    else if (low.startsWith('zh')) candidate = 'zh-CN';
+    else if (low.startsWith('pt-br')) candidate = 'pt-BR';
+
+    let matchedCode = '';
+    let exactMatch = false;
+
+    if (pack.langs[candidate]) {
+        matchedCode = candidate;
+        exactMatch = true;
+    } else {
+        const ciKey = Object.keys(pack.langs).find(k => k.toLowerCase() === candidate.toLowerCase());
+        if (ciKey) {
+            matchedCode = ciKey;
+            exactMatch = true;
+        } else {
+            const base = low.split('-')[0];
+            const mappedBase = aliases[base] || base;
+            if (pack.langs[mappedBase]) {
+                matchedCode = mappedBase;
+                exactMatch = !raw.includes('-');
+            }
+        }
+    }
+
+    const enArr = pack.langs.en || [];
+    const targetArr = matchedCode ? pack.langs[matchedCode] : null;
+    const dict = { ...EXT_I18N_EN };
+    for (let i = 0; i < pack.keys.length; i++) {
+        const k = pack.keys[i];
+        const v = (targetArr && typeof targetArr[i] === 'string' && targetArr[i])
+            ? targetArr[i]
+            : (typeof enArr[i] === 'string' && enArr[i] ? enArr[i] : EXT_I18N_EN[k]);
+        if (v) dict[k] = v;
+    }
+
+    return {
+        matchedCode: matchedCode || 'en',
+        exactMatch,
+        dict
     };
 }
 
 
   // --- extension/src/content.source.js ---
 // LinkScope MV3 Content Script Source (Bundled into apps/extension/src/content.bundle.js)
-// - Cross-World Auto-Yield Sentinel (cleanly coordinates with UserScript if both are installed)
+// - One-Way Capability-Negotiated Mutual-DLC Sentinel (0% webpage-spoofable inbound bridges!)
+// - Translator-Exclusion Shield (translate="no", notranslate, skiptranslate — immune to Immersive Translate)
 // - True Shadow DOM Inline Badges (100% immune to host-page CSS via shared adoptedStyleSheets)
 // - Zero-Reflow Detached Overlay Kinetic Morphing Badge (0px layout shift, 0Hz oscillation)
-// - Smart Hybrid Online City Enrichment with domain-wide badge broadcast
-// - Shadow DOM Hover Intelligence Card (5 themes, 216+ offline SVG flags, Shodan ports/CVEs, RDAP, Risk Score, Markdown Card)
+// - Full 400px In-Page Shadow DOM 4-Tab Studio Drawer + Edge-Docked Floating Trigger + Onboarding Tip
+// - Smart Hybrid Physical PoP GeoIP Reconciliation + Shortener->Badge Live Sync + Capture-Phase JIT Sanitization
 // - Zero direct network calls from content script — 100% routed through MV3 Service Worker (zero webpage CSP issues!)
 
 
@@ -4848,24 +2982,50 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
     if (window.__LINKSCOPE_EXT_MOUNTED__) return;
     window.__LINKSCOPE_EXT_MOUNTED__ = true;
 
-    // Cross-World Auto-Yield Sentinel — set SYNCHRONOUSLY before any await so UserScript yields cleanly
+    // One-Way Capability-Negotiated Mutual-DLC Sentinel — set SYNCHRONOUSLY before any await.
+    // STRICT SECURITY RULE: Extension NEVER listens to webpage-spoofable window events to invoke SW fetch/storage!
+    const EXT_VERSION = '2.3.0';
+    const EXT_CAPABILITIES = Object.freeze([
+        'badges', 'card', 'drawer', 'i18n-196', 'jit-sanitize', 'warroom', 'offline-geoip'
+    ]);
     try {
         if (document.documentElement) {
             document.documentElement.dataset.linkscopeExt = 'active';
-            document.documentElement.dataset.linkscopeExtVersion = '2.2.1';
+            document.documentElement.dataset.linkscopeExtVersion = EXT_VERSION;
+            document.documentElement.dataset.linkscopeExtCaps = EXT_CAPABILITIES.join(',');
         }
-        window.dispatchEvent(new CustomEvent('linkscope:ext-ready', { detail: { version: '2.2.1' } }));
+        window.dispatchEvent(new CustomEvent('linkscope:ext-ready', {
+            detail: { version: EXT_VERSION, capabilities: Array.from(EXT_CAPABILITIES) }
+        }));
     } catch (e) {}
+
+    const LOCAL_TRIGGER_POS_KEY = 'linkscope_ext_trigger_pos_v1';
+    const LOCAL_ONBOARDING_KEY = 'linkscope_ext_onboarding_dismissed_v1';
 
     let config = { ...DEFAULT_EXTENSION_CONFIG };
     let i18n = createTranslator('auto');
+    let i18nPackCount = 196;
+    let swCacheCount = 0;
+    let swDbRangeCount = 406000;
+    let onboardingDismissed = false;
     const t = (k) => i18n.t(k);
 
     const domainCache = new Map();
+    const shortenerCache = new Map();
     const cityEnrichInflight = new Set();
     const badgeHosts = new Set(); // tracks mounted Shadow DOM resting badge hosts
     const reportedQueue = [];
     let reportTimer = null;
+
+    function applyNoTranslate(el) {
+        if (!el) return el;
+        try {
+            el.setAttribute('translate', 'no');
+            el.setAttribute('data-no-translation', 'true');
+            el.classList.add('notranslate', 'skiptranslate');
+        } catch (e) {}
+        return el;
+    }
 
     function sendBg(msg) {
         return new Promise((resolve) => {
@@ -4878,6 +3038,42 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
                 resolve({ ok: false });
             }
         });
+    }
+
+    function getNavLangs() {
+        try {
+            if (Array.isArray(navigator.languages) && navigator.languages.length) {
+                return Array.from(navigator.languages);
+            }
+            if (navigator.language) return [navigator.language];
+        } catch (e) {}
+        return ['en'];
+    }
+
+    function getDocLang() {
+        try {
+            return document.documentElement?.lang || '';
+        } catch (e) {
+            return '';
+        }
+    }
+
+    function applyI18nPayload(payload) {
+        if (payload && typeof payload === 'object' && payload.dict) {
+            if (typeof payload.packLangCount === 'number' && payload.packLangCount > 1) {
+                i18nPackCount = payload.packLangCount;
+            }
+            i18n = createTranslator(config.lang, getNavLangs(), payload.dict, {
+                customLangInput: config.customLangInput,
+                docLang: getDocLang()
+            });
+        } else {
+            i18n = createTranslator(config.lang, getNavLangs(), null, {
+                customLangInput: config.customLangInput,
+                docLang: getDocLang()
+            });
+        }
+        applyOverlayDirection();
     }
 
     function isHostPageDark() {
@@ -4930,7 +3126,7 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
     function copyText(text) {
         try {
             if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-                navigator.clipboard.writeText(text);
+                navigator.clipboard.writeText(text).catch(() => {});
                 return;
             }
         } catch (e) {}
@@ -4943,6 +3139,19 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
             document.execCommand('copy');
             ta.remove();
         } catch (e) {}
+    }
+
+    function downloadTextFile(filename, content, mime) {
+        const blob = new Blob([content], { type: mime });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        a.style.display = 'none';
+        (document.body || document.documentElement).appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 2500);
     }
 
     function formatBadgeCountry(code, raw) {
@@ -4969,10 +3178,10 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
     let lastBadgeCssText = '';
 
     // ---------------------------------------------------------------------------
-    // Shadow DOM Overlay Host for Detached Morph Pill, Hover Intelligence Card & Toast
+    // Shadow DOM Overlay Host for Detached Morph Pill, Hover Card, 4-Tab Studio Drawer, Trigger & Toast
     // Mounted on document.documentElement so body transform/filter/contain never shifts fixed coords
     // ---------------------------------------------------------------------------
-    const overlayHost = document.createElement('div');
+    const overlayHost = applyNoTranslate(document.createElement('div'));
     overlayHost.id = 'linkscope-ext-overlay';
     overlayHost.style.cssText = 'position:fixed; top:0; left:0; width:0; height:0; z-index:2147483647; pointer-events:none;';
     (document.documentElement || document.body).appendChild(overlayHost);
@@ -4983,28 +3192,49 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
     overlayShadow.appendChild(overlayStyle);
     overlayShadow.appendChild(morphOverlayStyle);
 
-    const uiWrap = document.createElement('div');
+    const uiWrap = applyNoTranslate(document.createElement('div'));
     uiWrap.id = 'ls-ext-wrap';
     overlayShadow.appendChild(uiWrap);
 
-    const toastEl = document.createElement('div');
+    const toastEl = applyNoTranslate(document.createElement('div'));
     toastEl.id = 'ls-toast';
     uiWrap.appendChild(toastEl);
 
     // Detached Floating Morph Overlay Pill (zero reflow, 0px resting box shift, 0Hz oscillation)
-    const morphOverlayPill = document.createElement('span');
+    const morphOverlayPill = applyNoTranslate(document.createElement('span'));
     morphOverlayPill.id = 'ls-morph-overlay-pill';
-    morphOverlayPill.className = 'ls-badge ls-morph-overlay-pill ls-morph-overlay-hidden';
+    morphOverlayPill.className = 'ls-badge ls-morph-overlay-pill ls-morph-overlay-hidden notranslate skiptranslate';
     morphOverlayPill.style.setProperty('display', 'none', 'important');
     uiWrap.appendChild(morphOverlayPill);
 
-    const card = document.createElement('div');
+    const card = applyNoTranslate(document.createElement('div'));
     card.id = 'ls-card';
     uiWrap.appendChild(card);
 
-    function syncBadgeStyles() {
+    const drawer = applyNoTranslate(document.createElement('div'));
+    drawer.id = 'ls-drawer';
+    uiWrap.appendChild(drawer);
+
+    const triggerEl = applyNoTranslate(document.createElement('div'));
+    triggerEl.id = 'ls-trigger';
+    uiWrap.appendChild(triggerEl);
+
+    function applyOverlayDirection() {
+        const isRtl = Boolean(i18n.rtl);
+        const dir = isRtl ? 'rtl' : 'ltr';
+        const align = isRtl ? 'right' : 'left';
+        card.dir = dir;
+        card.style.direction = dir;
+        card.style.textAlign = align;
+        drawer.dir = dir;
+        drawer.style.direction = dir;
+        drawer.style.textAlign = align;
+        uiWrap.classList.toggle('ls-rtl', isRtl);
+    }
+
+    function syncBadgeStyles(cfg = config) {
         const darkPage = isHostPageDark();
-        const css = buildMorphBadgeCss(config, { darkPage, shadowScoped: true });
+        const css = buildMorphBadgeCss(cfg, { darkPage, shadowScoped: true });
         lastBadgeCssText = css;
         if (sharedBadgeSheet && typeof sharedBadgeSheet.replaceSync === 'function') {
             sharedBadgeSheet.replaceSync(css);
@@ -5013,7 +3243,7 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
                 if (host._lsFallbackStyle) host._lsFallbackStyle.textContent = css;
             }
         }
-        morphOverlayStyle.textContent = buildMorphBadgeCss(config, { darkPage, shadowScoped: false });
+        morphOverlayStyle.textContent = buildMorphBadgeCss(cfg, { darkPage, shadowScoped: false });
     }
 
     let toastTimer = null;
@@ -5024,12 +3254,12 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
         toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2500);
     }
 
-    function syncOverlayStyles() {
-        const p = getResolvedThemePalette(config, isHostPageDark());
+    function syncOverlayStyles(cfg = config) {
+        const p = getResolvedThemePalette(cfg, isHostPageDark());
         const cardWidths = { compact: '310px', standard: '360px', wide: '410px' };
-        const cardW = cardWidths[config.cardDensity] || '360px';
-        const isCompact = config.cardDensity === 'compact';
-        const isWide = config.cardDensity === 'wide';
+        const cardW = cardWidths[cfg.cardDensity] || '360px';
+        const isCompact = cfg.cardDensity === 'compact';
+        const isWide = cfg.cardDensity === 'wide';
         const isLight = p.scheme === 'light';
         const riskyColor = isLight ? '#b45309' : '#fbbf24';
         const riskyBorder = isLight ? '#d97706' : '#f59e0b';
@@ -5045,9 +3275,23 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
                 from { opacity: 0; transform: translateY(4px) scale(0.985); }
                 to { opacity: 1; transform: translateY(0) scale(1); }
             }
-            #ls-card .ls-flag-svg {
-                display: inline-block; width: 22px; height: 15px; min-width: 22px; min-height: 15px;
-                border-radius: 2.5px; overflow: hidden; flex: 0 0 auto;
+            @keyframes lsDrawerIn {
+                from { opacity: 0; transform: translateX(18px); }
+                to { opacity: 1; transform: translateX(0); }
+            }
+            @keyframes lsDrawerInRtl {
+                from { opacity: 0; transform: translateX(-18px); }
+                to { opacity: 1; transform: translateX(0); }
+            }
+            .ls-flag-svg {
+                display: inline-block; width: 16px; height: 11px; min-width: 16px; min-height: 11px;
+                border-radius: 2px; overflow: hidden; flex: 0 0 auto; vertical-align: middle;
+                box-shadow: 0 0 0 0.5px rgba(128,128,128,0.28), 0 1px 2px rgba(0,0,0,0.16);
+            }
+            .ls-flag-svg.ls-flag-sm { width: 15px; height: 10px; min-width: 15px; min-height: 10px; }
+            #ls-card .ls-flag-svg.ls-flag-lg {
+                width: 22px; height: 15px; min-width: 22px; min-height: 15px;
+                border-radius: 2.5px;
                 box-shadow: 0 0 0 0.5px rgba(128,128,128,0.32), 0 2px 5px rgba(0,0,0,0.22);
             }
             #ls-card {
@@ -5055,7 +3299,7 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
                 background: ${p.bg}; backdrop-filter: blur(16px); color: ${p.fg};
                 border: 1px solid ${p.border}; border-radius: 14px; box-shadow: ${p.cardShadow};
                 font-size: 12px; font-variant-numeric: tabular-nums;
-                padding: 14px 16px; width: ${cardW}; max-width: calc(100vw - 24px);
+                padding: ${isCompact ? '12px 13px' : '14px 16px'}; width: ${cardW}; max-width: calc(100vw - 24px);
                 display: none; line-height: 1.5;
             }
             #ls-card.ls-card-enter { animation: lsCardIn 120ms cubic-bezier(0.16, 1, 0.3, 1); }
@@ -5067,10 +3311,12 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
             }
             .ls-icon-btn:hover { background: ${p.bgSub}; opacity: 1 !important; }
             .ls-hop-chain {
-                background: ${p.bgSub}; border: 1px solid ${p.border}; border-left: 3px solid ${p.accent};
+                background: ${p.bgSub}; border: 1px solid ${p.border}; border-inline-start: 3px solid ${p.accent};
                 border-radius: 8px; padding: 6px 10px; margin-bottom: 8px; font-size: 11px;
                 display: flex; flex-wrap: wrap; align-items: center; gap: 5px; word-break: break-all;
+                direction: ltr; unicode-bidi: isolate;
             }
+            #ls-card code { direction: ltr; unicode-bidi: isolate; }
             .ls-shodan-box {
                 background: ${p.bgSub}; border: 1px solid ${p.border}; border-radius: 8px;
                 padding: 7px 10px; margin: 6px 0 9px; font-size: 11px;
@@ -5085,34 +3331,217 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
             .ls-cve-badge {
                 display: inline-flex; align-items: center; gap: 3px; padding: 1.5px 7px;
                 border-radius: 5px; font-size: 10.5px; font-weight: 700; text-decoration: none;
+                margin-inline-start: auto;
             }
             .ls-cve-danger { background: ${cveDangerBg}; border: 1px solid #ef4444; color: ${cveDangerFg}; }
             .ls-cve-safe { background: ${cveSafeBg}; border: 1px solid rgba(16, 185, 129, 0.45); color: ${cveSafeFg}; }
             .ls-risk-chip {
                 display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px;
-                border-radius: 99px; font-size: 10px; font-weight: 700;
+                border-radius: 99px; font-size: 10px; font-weight: 700; white-space: nowrap;
             }
             .ls-offline-pill {
                 display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px;
-                border-radius: 99px; font-size: 10px; font-weight: 600;
+                border-radius: 99px; font-size: 10px; font-weight: 600; white-space: nowrap;
                 background: rgba(16, 185, 129, 0.14); color: ${cveSafeFg}; border: 1px solid rgba(16, 185, 129, 0.3);
+            }
+            .ls-ping-pill {
+                font-size: 10.5px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums;
             }
             .ls-btn {
                 background: ${p.bgSub}; border: 1px solid ${p.border}; color: ${p.fg};
-                text-decoration: none; padding: ${isCompact ? '5px 5px' : '5.5px 7px'};
-                border-radius: 6px; font-size: ${isCompact ? '10.5px' : '11px'}; font-weight: 500;
-                cursor: pointer; transition: filter 0.14s ease, border-color 0.14s ease;
+                text-decoration: none; padding: ${isCompact ? '5px 4px' : '5.5px 7px'};
+                border-radius: 6px; font-size: ${isCompact ? '10.3px' : '11px'}; font-weight: 500;
+                cursor: pointer; transition: filter 0.14s ease, border-color 0.14s ease, background 0.14s ease;
                 display: inline-flex; align-items: center; justify-content: center; gap: 4px;
                 min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
             }
             .ls-btn:hover { border-color: ${p.accent}; filter: brightness(1.08); }
-            .ls-btn-primary { background: ${p.accent}; border-color: ${p.accent}; color: #ffffff !important; }
+            .ls-btn-primary { background: ${p.accent}; border-color: ${p.accent}; color: #ffffff !important; font-weight: 600; }
             .ls-btn-direct { background: #059669; border-color: #10b981; color: #ffffff !important; font-weight: 600; }
-            .ls-actions-primary { display: grid; grid-template-columns: 1.15fr 0.9fr 1.1fr; gap: 5px; margin-top: 6px; }
+            .ls-btn-danger:hover { border-color: #ef4444; color: #f87171; }
+            .ls-actions-primary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin-top: 6px; }
             .ls-actions-osint { display: grid; grid-template-columns: ${isWide ? 'repeat(4, minmax(0, 1fr))' : 'repeat(2, minmax(0, 1fr))'}; gap: 5px; margin-top: 5px; }
+            .ls-actions-copy { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin-top: 5px; }
+            .ls-actions-hero { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 5px; }
             .ls-domain-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 3px; font-size: 11.5px; }
             .ls-domain-left { min-width: 0; word-break: break-word; }
             .ls-ssl-pill { white-space: nowrap; flex-shrink: 0; font-size: 10.5px; font-weight: 600; }
+            .ls-context-bar {
+                display: flex; align-items: center; justify-content: space-between; gap: 6px;
+                margin-top: 7px; padding: 5.5px 8px; border-radius: 6px;
+                background: ${p.bgSub}; border: 1px dashed ${p.border}; color: ${p.fgMuted};
+                font-size: 10.5px; text-decoration: none; transition: border-color 0.15s ease, color 0.15s ease;
+            }
+            .ls-context-bar:hover { border-color: ${p.accent}; color: ${p.fg}; }
+
+            /* ---- In-Page Shadow DOM 4-Tab Studio Drawer (400px) ---- */
+            #ls-drawer {
+                pointer-events: auto; position: fixed; top: 0; right: 0; bottom: 0;
+                width: 400px; max-width: 100vw;
+                background: ${p.bg}; color: ${p.fg}; backdrop-filter: blur(20px);
+                border-left: 1px solid ${p.border}; box-shadow: -12px 0 36px rgba(0,0,0,0.38);
+                z-index: 2147483647; display: none; flex-direction: column;
+                font-size: 12px; font-variant-numeric: tabular-nums;
+                animation: lsDrawerIn 160ms cubic-bezier(0.16, 1, 0.3, 1);
+            }
+            #ls-ext-wrap.ls-rtl #ls-drawer {
+                right: auto; left: 0; border-left: none; border-right: 1px solid ${p.border};
+                box-shadow: 12px 0 36px rgba(0,0,0,0.38);
+                animation: lsDrawerInRtl 160ms cubic-bezier(0.16, 1, 0.3, 1);
+            }
+            .ls-drawer-header {
+                display: flex; justify-content: space-between; align-items: center; gap: 8px;
+                padding: 12px 16px; border-bottom: 1px solid ${p.border};
+            }
+            .ls-drawer-title-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; }
+            .ls-drawer-badge {
+                font-size: 9.8px; font-weight: 700; padding: 1.5px 6px; border-radius: 99px;
+                background: rgba(16, 185, 129, 0.14); color: ${cveSafeFg}; border: 1px solid rgba(16, 185, 129, 0.3);
+                white-space: nowrap;
+            }
+            .ls-onboard-card {
+                margin: 8px 14px 2px; padding: 9px 11px; border-radius: 9px;
+                background: linear-gradient(135deg, ${p.accent}18, ${p.bgSub});
+                border: 1px solid ${p.accent}55; font-size: 11px; line-height: 1.45;
+            }
+            .ls-onboard-head {
+                display: flex; align-items: center; justify-content: space-between; gap: 6px;
+                font-weight: 700; color: ${p.accent}; margin-bottom: 5px; font-size: 11.2px;
+            }
+            .ls-onboard-list { margin: 0; padding-inline-start: 16px; display: flex; flex-direction: column; gap: 3px; color: ${p.fg}; }
+            .ls-onboard-dismiss {
+                margin-top: 7px; padding: 3px 9px; border-radius: 6px; border: 1px solid ${p.accent};
+                background: ${p.accent}; color: #fff; font-size: 10.5px; font-weight: 600; cursor: pointer;
+            }
+            .ls-tabs {
+                display: grid; grid-template-columns: repeat(4, 1fr);
+                background: ${p.bgSub}; border: 1px solid ${p.border};
+                padding: 3px; margin: 9px 14px 4px; border-radius: 9px; gap: 3px;
+            }
+            .ls-tab-btn {
+                border: none; background: transparent; color: ${p.fgMuted};
+                padding: 5.5px 4px; border-radius: 6px; font-size: 11px; font-weight: 600;
+                cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+                transition: background 0.1s ease, color 0.1s ease;
+            }
+            .ls-tab-btn.active { background: ${p.accent}; color: #ffffff; box-shadow: 0 2px 6px rgba(0,0,0,0.2); }
+            .ls-tab-panel { display: none; padding: 8px 16px 14px; flex: 1; overflow-y: auto; }
+            .ls-tab-panel.active { display: block; }
+            .ls-tab-panel::-webkit-scrollbar { width: 6px; }
+            .ls-tab-panel::-webkit-scrollbar-thumb { background: rgba(148,163,184,0.28); border-radius: 99px; }
+            .ls-sec-title {
+                font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+                color: ${p.accent}; margin: 11px 0 6px;
+            }
+            .ls-sec-title:first-child { margin-top: 2px; }
+            .ls-field { margin-bottom: 9px; }
+            .ls-two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+            .ls-label { display: block; font-weight: 600; margin-bottom: 4px; font-size: 11.2px; color: ${p.fg}; }
+            .ls-label-muted { color: ${p.fgMuted}; font-size: 10.8px; }
+            .ls-input, .ls-select, .ls-textarea {
+                width: 100%; padding: 6px 8px; border-radius: 7px; border: 1px solid ${p.border};
+                background: ${p.bgInput}; color: ${p.fg}; font-size: 11.5px; outline: none;
+            }
+            .ls-textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; resize: vertical; }
+            .ls-input:focus, .ls-select:focus, .ls-textarea:focus { border-color: ${p.accent}; }
+            .ls-chip-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-bottom: 8px; }
+            .ls-chip {
+                display: flex; align-items: center; gap: 4.5px; padding: 4.5px 6px; border-radius: 6px;
+                border: 1px solid ${p.border}; background: ${p.bgSub}; font-size: 10.8px;
+                cursor: pointer; user-select: none; min-width: 0;
+            }
+            .ls-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+            .ls-chip input { margin: 0; accent-color: ${p.accent}; flex-shrink: 0; }
+            .ls-check-row {
+                display: flex; align-items: flex-start; gap: 7px; padding: 4.5px 7px; margin-bottom: 5px;
+                border-radius: 7px; border: 1px solid ${p.border}; background: ${p.bgSub};
+                cursor: pointer; font-size: 11.3px; line-height: 1.38;
+            }
+            .ls-check-row input { margin-top: 2px; accent-color: ${p.accent}; flex-shrink: 0; }
+            .ls-range-row { display: flex; align-items: center; gap: 8px; }
+            .ls-range-row input[type="range"] { flex: 1; accent-color: ${p.accent}; }
+            .ls-swatch-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+            .ls-swatch {
+                width: 22px; height: 22px; border-radius: 50%; cursor: pointer;
+                border: 2px solid transparent; transition: transform 0.14s ease;
+            }
+            .ls-swatch.active { border-color: ${p.fg}; transform: scale(1.14); }
+            .ls-stage-box {
+                background: ${p.bgSub}; border: 1px solid ${p.border}; border-radius: 9px;
+                padding: 8px 10px; margin-bottom: 9px;
+            }
+            .ls-stage-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; }
+            .ls-stage-lbl { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: ${p.accent}; }
+            .ls-stage-toggle {
+                background: ${p.bgInput}; color: ${p.fg}; border: 1px solid ${p.border}; border-radius: 6px;
+                padding: 2px 8px; font-size: 10.2px; font-weight: 600; cursor: pointer;
+            }
+            .ls-stage-toggle:hover, .ls-stage-toggle.active { border-color: ${p.accent}; color: ${p.accent}; }
+            .ls-stage-canvas {
+                display: flex; align-items: center; flex-wrap: nowrap; gap: 6px; height: 34px;
+                padding: 0 9px; border-radius: 7px; background: ${p.bgInput}; border: 1px dashed ${p.border};
+                overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
+            }
+            .ls-stage-canvas::-webkit-scrollbar { display: none; }
+            .ls-mock-link { color: ${isLight ? '#2563eb' : '#60a5fa'}; text-decoration: underline; font-size: 11.5px; font-weight: 500; flex-shrink: 0; }
+            .ls-quick-langs { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 7px; }
+            .ls-ql-btn {
+                display: inline-flex; align-items: center; gap: 5px; padding: 3.5px 7.5px; border-radius: 6px;
+                border: 1px solid ${p.border}; background: ${p.bgSub}; color: ${p.fg};
+                font-size: 10.8px; font-weight: 500; cursor: pointer; transition: all 0.14s ease;
+            }
+            .ls-ql-btn:hover, .ls-ql-btn.active { border-color: ${p.accent}; background: ${p.accent}; color: #fff; }
+            .ls-preview-box {
+                background: ${p.bgSub}; border: 1px dashed ${p.border}; border-radius: 8px;
+                padding: 7px 10px; margin: 7px 0; font-size: 11px;
+            }
+            .ls-lang-preview-row { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+            .ls-lang-sample { display: inline-flex; align-items: center; gap: 4px; }
+            .ls-preset-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-bottom: 8px; }
+            .ls-preset-btn.active { border-color: ${p.accent}; background: ${p.accent}22; box-shadow: 0 0 0 1px ${p.accent}; }
+            .ls-metrics-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-bottom: 8px; }
+            .ls-metric-tile {
+                background: ${p.bgSub}; border: 1px solid ${p.border}; border-radius: 7px;
+                padding: 5px 6px; text-align: center;
+            }
+            .ls-metric-val { font-size: 12px; font-weight: 700; color: ${p.accent}; }
+            .ls-metric-lbl { font-size: 9.5px; color: ${p.fgMuted}; margin-top: 1px; }
+            .ls-import-panel {
+                display: none; background: ${p.bgSub}; border: 1px solid ${p.accent};
+                border-radius: 8px; padding: 9px; margin-top: 8px;
+            }
+            .ls-import-panel.open { display: block; }
+            .ls-drawer-footer {
+                padding: 10px 16px; border-top: 1px solid ${p.border}; display: flex; gap: 8px;
+            }
+
+            /* ---- Draggable Floating Studio Trigger (dock default) ---- */
+            #ls-trigger {
+                pointer-events: auto; position: fixed; z-index: 2147483645;
+                background: ${p.bg}; color: ${p.fg}; border: 1px solid ${p.border};
+                box-shadow: 0 4px 16px rgba(0,0,0,0.3); backdrop-filter: blur(10px);
+                cursor: pointer; user-select: none;
+                display: flex; align-items: center; gap: 5px;
+                font-size: 11.5px; font-weight: 600; opacity: 0.86;
+                transition: opacity 0.18s ease, transform 0.18s ease, border-color 0.18s ease;
+            }
+            #ls-trigger:hover { opacity: 1; border-color: ${p.accent}; }
+            #ls-trigger.style-pill { padding: 6px 11px; border-radius: 99px; cursor: move; }
+            #ls-trigger.style-dot { width: 32px; height: 32px; border-radius: 50%; justify-content: center; padding: 0; cursor: move; }
+            #ls-trigger.style-dock {
+                right: 0 !important; left: auto !important; bottom: 28px !important; top: auto !important;
+                padding: 6px 8px 6px 9px; border-radius: 10px 0 0 10px; border-right: none;
+                transform: translateX(52%);
+            }
+            #ls-trigger.style-dock:hover { transform: translateX(0); }
+            #ls-ext-wrap.ls-rtl #ls-trigger.style-dock {
+                left: 0 !important; right: auto !important;
+                padding: 6px 9px 6px 8px; border-radius: 0 10px 10px 0; border-left: none; border-right: 1px solid ${p.border};
+                transform: translateX(-52%);
+            }
+            #ls-ext-wrap.ls-rtl #ls-trigger.style-dock:hover { transform: translateX(0); }
+            #ls-trigger.style-hidden { display: none !important; }
+
             #ls-toast {
                 pointer-events: none; position: fixed; bottom: 24px; right: 24px; z-index: 2147483647;
                 background: ${p.bg}; color: ${p.fg}; border: 1px solid ${p.accent};
@@ -5125,32 +3554,98 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
     }
 
     // ---------------------------------------------------------------------------
-    // Link Sanitization & Reporting to Background Service Worker War-Room
+    // Link Sanitization (Capture-Phase JIT + rwt() strip + Direct Guard) & Telemetry
     // ---------------------------------------------------------------------------
+    function restoreOriginalLinkHref(linkEl) {
+        if (!linkEl || !linkEl.dataset) return;
+        if (linkEl.dataset.lsExtOrigHref && typeof linkEl.href === 'string' && linkEl.dataset.lsExtCleanHref && linkEl.href === linkEl.dataset.lsExtCleanHref) {
+            linkEl.href = linkEl.dataset.lsExtOrigHref;
+        }
+        delete linkEl.dataset.lsExtCleanHref;
+    }
+
     function sanitizeLinkElement(linkEl, resolved) {
-        if (!linkEl) return;
+        if (!linkEl) return null;
         if (!linkEl.dataset) linkEl.dataset = {};
         const orig = getLinkHref(linkEl);
         if (!linkEl.dataset.lsExtOrigHref && orig) linkEl.dataset.lsExtOrigHref = orig;
 
-        const shouldRewrite = Boolean(config.rewriteLinks && resolved && ((config.unwrapRedirects && resolved.isRedirect) || resolved.strippedCount > 0));
+        if (!config.rewriteLinks) {
+            restoreOriginalLinkHref(linkEl);
+            return resolved;
+        }
+
+        const shouldRewrite = Boolean(resolved && ((config.unwrapRedirects && resolved.isRedirect) || resolved.strippedCount > 0));
         if (shouldRewrite && resolved.finalUrl && /^https?:\/\//i.test(resolved.finalUrl) && typeof linkEl.href === 'string') {
             linkEl.dataset.lsExtCleanHref = resolved.finalUrl;
             linkEl.href = resolved.finalUrl;
-        } else if (linkEl.dataset.lsExtOrigHref && linkEl.dataset.lsExtCleanHref && typeof linkEl.href === 'string' && linkEl.href === linkEl.dataset.lsExtCleanHref) {
-            linkEl.href = linkEl.dataset.lsExtOrigHref;
-            delete linkEl.dataset.lsExtCleanHref;
+        } else if (!shouldRewrite) {
+            restoreOriginalLinkHref(linkEl);
         }
-        if (config.rewriteLinks && resolved) {
+
+        if (resolved && typeof linkEl.hasAttribute === 'function') {
             if (linkEl.hasAttribute('ping')) linkEl.removeAttribute('ping');
             if (linkEl.hasAttribute('data-jsarwt')) linkEl.removeAttribute('data-jsarwt');
+            const omd = linkEl.getAttribute('onmousedown');
+            if (omd && /\brwt\s*\(/i.test(omd)) linkEl.removeAttribute('onmousedown');
+        }
+
+        if (shouldRewrite && !linkEl.dataset.lsExtDirectGuard && typeof linkEl.addEventListener === 'function') {
+            linkEl.dataset.lsExtDirectGuard = 'true';
+            linkEl.addEventListener('mousedown', () => {
+                getLinkHref(linkEl);
+                if (config.rewriteLinks && linkEl.dataset.lsExtCleanHref) {
+                    linkEl.href = linkEl.dataset.lsExtCleanHref;
+                }
+            }, true);
+        }
+        return resolved;
+    }
+
+    function resolveLinkStaticFromEl(linkEl) {
+        const rawHref = getLinkHref(linkEl);
+        if (!rawHref) return null;
+        const resolved = resolveUrlStatic(rawHref, {
+            baseHref: window.location.href,
+            unwrapRedirects: config.unwrapRedirects !== false,
+            stripTrackers: config.stripTrackers !== false,
+            expandedUrl: linkEl?.dataset?.expandedUrl || linkEl?.dataset?.fullUrl || '',
+            pingAttr: typeof linkEl?.getAttribute === 'function' ? (linkEl.getAttribute('ping') || '') : '',
+            pageHost: window.location.hostname || ''
+        });
+        if (resolved) resolved.rawUrl = rawHref;
+        return resolved;
+    }
+
+    function sanitizeLinkSync(linkEl) {
+        const resolved = resolveLinkStaticFromEl(linkEl);
+        if (!resolved) return null;
+        if (!shouldProcessTarget(resolved.finalDomain)) {
+            restoreOriginalLinkHref(linkEl);
+            return null;
+        }
+        return sanitizeLinkElement(linkEl, resolved);
+    }
+
+    // Capture-phase Just-In-Time (JIT) sanitization so clicks/middle-clicks/right-clicks are ALWAYS clean
+    function handleJustInTimeLinkInteraction(e) {
+        const link = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+        if (!link || !link.href) return;
+        getLinkHref(link);
+        if (!link.dataset || !link.dataset.lsExtCleanHref) {
+            sanitizeLinkSync(link);
+        } else if (config.rewriteLinks) {
+            link.href = link.dataset.lsExtCleanHref;
         }
     }
+    document.addEventListener('mousedown', handleJustInTimeLinkInteraction, true);
+    document.addEventListener('auxclick', handleJustInTimeLinkInteraction, true);
+    document.addEventListener('contextmenu', handleJustInTimeLinkInteraction, true);
 
     function queueIntelReport(resolved, info) {
         if (!resolved || !info) return;
         const cleanUrl = resolved.cleanUrl || resolved.finalUrl;
-        const country = formatBadgeCountry(info.code, info.rawCountry);
+        const enCountry = info.rawCountry || formatCountryName(info.code, '', { lang: 'en', nameFormat: 'en' });
         reportedQueue.push({
             rawUrl: resolved.rawUrl || cleanUrl,
             finalUrl: resolved.finalUrl,
@@ -5159,7 +3654,7 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
             rootDom: info.rootDomain,
             ip: info.ip || '',
             code: (info.code || '').toUpperCase(),
-            country,
+            country: enCountry,
             city: info.city || '-',
             isp: info.isp || '-',
             ping: info.ping,
@@ -5189,7 +3684,7 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
     }
 
     // ---------------------------------------------------------------------------
-    // Smart Hybrid City Enrichment & Domain-Wide Badge Broadcast
+    // Smart Hybrid Physical PoP GeoIP & Domain-Wide Badge Broadcast
     // ---------------------------------------------------------------------------
     const CITY_RETRY_COOLDOWN_MS = 5 * 60 * 1000;
 
@@ -5199,11 +3694,15 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
         const prev = domainCache.get(cleanDom);
         const merged = { ...incoming };
         if (prev) {
-            if ((!merged.city || merged.city === '-') && prev.city && prev.city !== '-') {
-                merged.city = prev.city;
-                if (prev.geoSource && prev.geoSource.includes('+city')) merged.geoSource = prev.geoSource;
+            const sameCountry = !merged.code || !prev.code || String(merged.code).toLowerCase() === String(prev.code).toLowerCase();
+            // Only inherit prev city/rawCountry when country code matches (NEVER glue old country's city to a reconciled PoP!)
+            if (sameCountry) {
+                if ((!merged.city || merged.city === '-') && prev.city && prev.city !== '-') {
+                    merged.city = prev.city;
+                    if (prev.geoSource && prev.geoSource.includes('+city')) merged.geoSource = prev.geoSource;
+                }
+                if (!merged.rawCountry && prev.rawCountry) merged.rawCountry = prev.rawCountry;
             }
-            if (!merged.rawCountry && prev.rawCountry) merged.rawCountry = prev.rawCountry;
             if (!merged.shodan && prev.shodan) merged.shodan = prev.shodan;
             if (!merged.cityAttemptedAt && prev.cityAttemptedAt) merged.cityAttemptedAt = prev.cityAttemptedAt;
         }
@@ -5219,9 +3718,14 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
         for (const host of badgeHosts) {
             if (!host.isConnected) { badgeHosts.delete(host); continue; }
             if (host._lsDomain === cleanDom) {
-                updateShadowBadgeHost(host, merged);
-                if (activeMorphHost === host && morphOverlayPill.style.display !== 'none') {
+                if (activeMorphHost === host && isMorphOverlayVisible()) {
+                    // Keep resting inline badge frozen (0.0px layout shift) while actively hovered;
+                    // immediately show reconciled country/city inside the detached overlay pill, then sync resting pill on close.
+                    host._lsPendingEnrichInfo = merged;
                     refreshActiveMorphOverlayContent(host, merged);
+                } else {
+                    host._lsPendingEnrichInfo = null;
+                    updateShadowBadgeHost(host, merged);
                 }
             }
         }
@@ -5303,7 +3807,6 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
         morphOverlayPill.style.top = `${Math.round(top - dy)}px`;
     }
 
-    // Re-clamp right edge smoothly throughout CSS Grid transition (glide 260ms / cinematic 380ms)
     if (typeof ResizeObserver === 'function') {
         try {
             const morphResizeObs = new ResizeObserver(() => {
@@ -5343,7 +3846,6 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
         clearTimeout(morphClampTimer);
         if (morphRafId) { cancelAnimationFrame(morphRafId); morphRafId = null; }
 
-        // Smart Hybrid City Enrichment on morph/hover
         if (needsAnyCity(config) && (!info.city || info.city === '-')) {
             requestCityEnrichment(host._lsDomain);
         }
@@ -5361,7 +3863,7 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
         const anchorRect = host._lsBadgeEl.getBoundingClientRect();
         if (anchorRect.width === 0 || anchorRect.height === 0) return;
 
-        morphOverlayPill.className = 'ls-badge ls-morph-overlay-pill';
+        morphOverlayPill.className = 'ls-badge ls-morph-overlay-pill notranslate skiptranslate';
         if (host._lsIsRedirect) morphOverlayPill.classList.add('ls-redirected');
         if (info.isPhish) morphOverlayPill.classList.add('ls-phishing');
         morphOverlayPill.dataset.morphTrigger = plan.trigger;
@@ -5389,11 +3891,9 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
             morphOverlayPill.classList.add('ls-morphed');
             syncMorphOverlayPosition();
         } else {
-            // Force synchronous layout flush of initial 0fr state so CSS Grid transition animates smoothly without rAF throttling
             void morphOverlayPill.offsetWidth;
             morphOverlayPill.classList.add('ls-morphed');
             syncMorphOverlayPosition();
-            // Re-clamp right edge as transition settles (ResizeObserver + transitionend also track continuously)
             morphClampTimer = setTimeout(syncMorphOverlayPosition, 220);
         }
     }
@@ -5407,7 +3907,14 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
         if (!activeMorphHost && !isMorphOverlayVisible()) return;
         const closingHost = activeMorphHost;
         activeMorphHost = null;
-        if (closingHost) closingHost._lsClickExpanded = false;
+        if (closingHost) {
+            closingHost._lsClickExpanded = false;
+            if (closingHost._lsPendingEnrichInfo && closingHost.isConnected) {
+                const pendingInfo = closingHost._lsPendingEnrichInfo;
+                closingHost._lsPendingEnrichInfo = null;
+                updateShadowBadgeHost(closingHost, pendingInfo);
+            }
+        }
         morphOverlayPill.classList.remove('ls-morphed');
         if (immediate || config.badgeMorphAnim === 'instant') {
             morphOverlayPill.classList.add('ls-morph-overlay-hidden');
@@ -5467,7 +3974,6 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
         if (!movingIntoOwnZone && !morphPinnedClick) {
             scheduleMorphOverlayCollapse(host);
         }
-        // Keep Hover Card corridor intact when moving from morph pill into Hover Card or link
         if (!isCardPinned) {
             const movingToCard = Boolean(rel && (rel === card || card.contains(rel) || rel === overlayHost));
             const movingToLinkOrHost = Boolean(rel && ((link && link.contains(rel)) || (host && host.contains(rel))));
@@ -5510,7 +4016,6 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
     window.addEventListener('resize', () => {
         if (activeMorphHost && isMorphOverlayVisible()) syncMorphOverlayPosition(false);
     }, { passive: true });
-    // Dismiss click-pinned detached morph overlay when clicking outside its pill / resting badge
     document.addEventListener('click', (e) => {
         if (!morphPinnedClick || !activeMorphHost || !isMorphOverlayVisible()) return;
         const path = typeof e.composedPath === 'function' ? e.composedPath() : [e.target];
@@ -5548,14 +4053,15 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
         if (!host || !host._lsBadgeEl || !info || !info.ip || !info.code) return;
         const badgeEl = host._lsBadgeEl;
         const plan = computeBadgeMorphPlan(config);
-        badgeEl.className = 'ls-badge';
+        badgeEl.className = 'ls-badge notranslate skiptranslate';
+        badgeEl.setAttribute('translate', 'no');
+        badgeEl.setAttribute('data-no-translation', 'true');
         if (host._lsIsRedirect) badgeEl.classList.add('ls-redirected');
         if (info.isPhish) badgeEl.classList.add('ls-phishing');
         badgeEl.dataset.morphTrigger = plan.trigger;
         badgeEl.dataset.morphStyle = plan.style;
         badgeEl.dataset.geoSource = info.geoSource || '';
 
-        // Always render ONLY the static resting state inside document flow (0px reflow!)
         const html = renderMorphBadgeHtml(info, config, {
             renderState: 'resting',
             isHttp: typeof opts.isHttp === 'boolean' ? opts.isHttp : Boolean(host._lsIsHttp),
@@ -5567,8 +4073,8 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
     }
 
     function createShadowBadgeHost(link, resolved, info) {
-        const host = document.createElement('span');
-        host.className = 'ls-ext-badge-host';
+        const host = applyNoTranslate(document.createElement('span'));
+        host.className = 'ls-ext-badge-host notranslate skiptranslate';
         host.setAttribute('data-ls-domain', resolved.finalDomain);
         host.style.cssText = 'display:inline-flex !important; vertical-align:middle !important; align-items:center !important; line-height:1 !important; margin:0 4px !important; padding:0 !important; border:0 !important; background:transparent !important; position:static !important; float:none !important;';
 
@@ -5582,8 +4088,8 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
             host._lsFallbackStyle = st;
         }
 
-        const badgeEl = document.createElement('span');
-        badgeEl.className = 'ls-badge';
+        const badgeEl = applyNoTranslate(document.createElement('span'));
+        badgeEl.className = 'ls-badge notranslate skiptranslate';
         sr.appendChild(badgeEl);
 
         const cleanUrl = resolved.cleanUrl || resolved.finalUrl || '';
@@ -5640,7 +4146,6 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
             }
         });
 
-        // Parent link hover triggers for 'hover_link' & 'alt_hover'
         if (!link.dataset.lsExtMorphBound) {
             link.dataset.lsExtMorphBound = 'true';
             link.addEventListener('mouseenter', (e) => {
@@ -5669,7 +4174,43 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
         return host;
     }
 
-    // Alt-key quick peek on hovered badge/link + clean window blur/Esc dismissal
+    function insertBadgeHostForLink(link, host) {
+        const heading = link.querySelector('h1, h2, h3, h4');
+        if (heading) {
+            if (config.badgePosition === 'before') heading.prepend(host);
+            else heading.appendChild(host);
+        } else {
+            // Google flipped container parity (scaleY(-1) compensation)
+            const parentEl = link.parentElement;
+            const needFlip = Boolean(
+                parentEl &&
+                window.location.hostname.includes('google.') &&
+                (window.getComputedStyle(parentEl).transform || '').includes('-1')
+            );
+            if (needFlip) {
+                host.style.setProperty('transform', 'scaleY(-1)', 'important');
+            }
+            if (config.badgePosition === 'before') link.before(host);
+            else link.after(host);
+        }
+    }
+
+    function isEditableTarget(e) {
+        const path = typeof e.composedPath === 'function' ? e.composedPath() : [e.target];
+        for (const node of path) {
+            if (!node || typeof node !== 'object') continue;
+            const tag = node.tagName ? String(node.tagName).toUpperCase() : '';
+            if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+            if (node.isContentEditable) return true;
+            if (typeof node.getAttribute === 'function') {
+                const ce = node.getAttribute('contenteditable');
+                if (ce !== null && ce !== 'false') return true;
+            }
+        }
+        return false;
+    }
+
+    // Alt-key quick peek, Esc dismissal & Alt+S Studio Toggle (strictly ignored in editable fields!)
     function collapseAltHoverOverlay() {
         if (config.badgeMorphTrigger === 'alt_hover') {
             closeMorphOverlay(false);
@@ -5682,6 +4223,13 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
         if (e.key === 'Escape') {
             hideHoverCard();
             closeMorphOverlay(true);
+            if (drawer.style.display === 'flex') closeSettingsDrawer(true);
+        }
+        if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 's' || e.key === 'S')) {
+            if (isEditableTarget(e)) return;
+            e.preventDefault();
+            if (drawer.style.display === 'flex') closeSettingsDrawer(true);
+            else openSettingsDrawer();
         }
     });
     document.addEventListener('keyup', (e) => {
@@ -5690,7 +4238,7 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
     window.addEventListener('blur', collapseAltHoverOverlay);
 
     // ---------------------------------------------------------------------------
-    // Hover Intelligence Card (Shadow DOM + Shodan + RDAP + Risk Score + War-Room Link)
+    // Hover Intelligence Card (Full Parity + Shortener->Badge Live Sync + RTL)
     // ---------------------------------------------------------------------------
     let isCardPinned = false;
     let isMouseOverCard = false;
@@ -5729,7 +4277,7 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
         if (isCardPinned && card.style.display === 'block' && !forceReposition) return;
         const pad = 14;
         const cardW = card.offsetWidth || 360;
-        const cardH = card.offsetHeight || 290;
+        const cardH = card.offsetHeight || 300;
         let left = clientX + 16;
         let top = clientY + 16;
         if (left + cardW + pad > window.innerWidth) left = Math.max(pad, clientX - cardW - 12);
@@ -5752,8 +4300,8 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
         }).join('') || '<span style="opacity:0.65;">-</span>';
         const morePorts = ports.length > 8 ? `<span style="opacity:0.7; font-size:10px;">+${ports.length - 8}</span>` : '';
         const cveBadge = vulns.length > 0
-            ? `<a href="${safeHref(getShodanHostUrl(ip))}" target="_blank" rel="noopener" class="ls-cve-badge ls-cve-danger" title="${vulns.slice(0, 6).map(escHtml).join(', ')}" style="margin-left:auto;">🚨 ${vulns.length} CVE${vulns.length > 1 ? 's' : ''} ↗</a>`
-            : `<span class="ls-cve-badge ls-cve-safe" style="margin-left:auto;">✅ ${escHtml(t('shodanZeroCves'))}</span>`;
+            ? `<a href="${safeHref(getShodanHostUrl(ip))}" target="_blank" rel="noopener" class="ls-cve-badge ls-cve-danger" title="${vulns.slice(0, 6).map(escHtml).join(', ')}">🚨 ${vulns.length} CVE${vulns.length > 1 ? 's' : ''} ↗</a>`
+            : `<span class="ls-cve-badge ls-cve-safe">✅ ${escHtml(t('shodanZeroCves'))}</span>`;
         return `<span style="font-weight:600;">📡 ${escHtml(t('shodanPortsLabel'))}:</span> ${portPills}${morePorts}${cveBadge}`;
     }
 
@@ -5763,19 +4311,22 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
 
         const mySeq = ++hoverRequestSeq;
         const rawHref = getLinkHref(targetLink);
-        let resolved = resolveUrlStatic(rawHref, {
-            baseHref: window.location.href,
-            unwrapRedirects: config.unwrapRedirects !== false,
-            stripTrackers: config.stripTrackers !== false,
-            expandedUrl: targetLink?.dataset?.expandedUrl || targetLink?.dataset?.fullUrl || ''
-        });
+        let resolved = resolveLinkStaticFromEl(targetLink);
         if (!resolved) return;
+
         if (resolved.unprobedShortener && config.probeShorteners !== false) {
-            const probedRes = await sendBg({ type: 'LS_PROBE_SHORTENER', url: rawHref });
-            if (mySeq !== hoverRequestSeq) return;
-            if (probedRes?.ok && probedRes.resolved) resolved = probedRes.resolved;
+            const cachedShort = shortenerCache.get(rawHref);
+            if (cachedShort) {
+                resolved = { ...cachedShort, rawUrl: rawHref };
+            } else {
+                const probedRes = await sendBg({ type: 'LS_PROBE_SHORTENER', url: rawHref });
+                if (mySeq !== hoverRequestSeq) return;
+                if (probedRes?.ok && probedRes.resolved) {
+                    resolved = { ...probedRes.resolved, rawUrl: rawHref };
+                    if (!resolved.unprobedShortener) shortenerCache.set(rawHref, resolved);
+                }
+            }
         }
-        resolved.rawUrl = rawHref;
         if (!shouldProcessTarget(resolved.finalDomain)) return;
 
         sanitizeLinkElement(targetLink, resolved);
@@ -5787,6 +4338,7 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
         }
         clearTimeout(cardHideTimer);
         clearTimeout(transitTimer);
+        applyOverlayDirection();
 
         card.style.display = 'block';
         if (switching) {
@@ -5799,23 +4351,42 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
 
         const bgRes = await sendBg({ type: 'LS_RESOLVE_DOMAIN', domain: resolved.finalDomain, enrichCity: true });
         if (mySeq !== hoverRequestSeq) return;
-        const info = bgRes?.ok ? bgRes.info : null;
-        if (!info || !info.ip) {
+        const rawInfo = bgRes?.ok ? bgRes.info : null;
+        if (!rawInfo || !rawInfo.ip) {
             card.innerHTML = `<div style="color:#f87171;">❌ ${escHtml(t('resolveFailed'))}: ${escHtml(resolved.finalDomain)}</div>`;
             return;
+        }
+        const info = mergeDomainCacheEntry(resolved.finalDomain, rawInfo);
+        const targetCleanUrl = resolved.cleanUrl || resolved.finalUrl;
+        const isHttpTarget = /^http:\/\//i.test(targetCleanUrl);
+
+        // BUG FIX #2: Shortener Hover -> Inline Badge Live Sync!
+        if (targetLink._lsBadgeHost && targetLink._lsBadgeHost.isConnected) {
+            const bh = targetLink._lsBadgeHost;
+            bh._lsDomain = resolved.finalDomain;
+            bh.setAttribute('data-ls-domain', resolved.finalDomain);
+            bh._lsIsRedirect = Boolean(resolved.isRedirect);
+            bh._lsIsHttp = isHttpTarget;
+            if (activeMorphHost === bh && isMorphOverlayVisible()) {
+                bh._lsPendingEnrichInfo = info;
+                refreshActiveMorphOverlayContent(bh, info);
+            } else {
+                bh._lsPendingEnrichInfo = null;
+                updateShadowBadgeHost(bh, info, { isHttp: isHttpTarget });
+            }
         }
         applyEnrichedDomainInfo(resolved.finalDomain, info);
         queueIntelReport(resolved, info);
 
         const p = getResolvedThemePalette(config, isHostPageDark());
-        const targetCleanUrl = resolved.cleanUrl || resolved.finalUrl;
         const countryDisplay = formatBadgeCountry(info.code, info.rawCountry);
-        const flagHtml = renderCountryFlagSvg(info.code, { width: 22, height: 15, className: 'ls-flag-svg' });
+        const flagHtml = renderCountryFlagSvg(info.code, { width: 22, height: 15, className: 'ls-flag-svg ls-flag-lg' });
 
         const risk = computeLinkRisk({
             domain: resolved.finalDomain,
             url: targetCleanUrl,
             isPhish: info.isPhish,
+            detectPhishing: config.detectPhishing !== false,
             shodan: info.shodan,
             isRedirect: resolved.isRedirect,
             hopsCount: (resolved.hops || []).length,
@@ -5834,11 +4405,17 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
             ? `<span class="ls-offline-pill" title="${escHtml(t('offlineLocalTitle'))} (${info.offlineGeoMs ?? 0}ms)">⚡ ${escHtml(t('offlineLocalTag'))}</span>`
             : '';
 
+        const hasPing = typeof info.ping === 'number' && info.ping >= 0;
+        const pingColor = !hasPing ? p.fgMuted : (info.ping < 80 ? '#10b981' : (info.ping < 180 ? '#f59e0b' : '#ef4444'));
+        const pingHtml = hasPing
+            ? `<span class="ls-ping-pill" style="color:${pingColor};" title="${escHtml(t('ping'))}: ${escHtml(info.ping)}ms">⚡ ${escHtml(info.ping)}ms</span>`
+            : '';
+
         const cloudUrl = info.provider ? (CLOUD_PROVIDER_LINKS[info.provider.name] || '') : '';
         const cloudBadge = info.provider
             ? (cloudUrl
-                ? `<a href="${safeHref(cloudUrl)}" target="_blank" rel="noopener" title="${escHtml(t('cloudTip'))}" style="background:${p.bgSub}; color:${p.fg}; text-decoration:none; border:1px solid ${p.border}; padding:1px 6px; border-radius:4px; font-size:10px; margin-left:6px; display:inline-flex; align-items:center; gap:3px;">${escHtml(info.provider.icon)} ${escHtml(info.provider.name)} ↗</a>`
-                : `<span style="background:${p.bgSub}; color:${p.fg}; border:1px solid ${p.border}; padding:1px 6px; border-radius:4px; font-size:10px; margin-left:6px; display:inline-flex; align-items:center; gap:3px;">${escHtml(info.provider.icon)} ${escHtml(info.provider.name)}</span>`)
+                ? `<a href="${safeHref(cloudUrl)}" target="_blank" rel="noopener" title="${escHtml(t('cloudTip'))}" style="background:${p.bgSub}; color:${p.fg}; text-decoration:none; border:1px solid ${p.border}; padding:1px 6px; border-radius:4px; font-size:10px; margin-inline-start:6px; display:inline-flex; align-items:center; gap:3px;">${escHtml(info.provider.icon)} ${escHtml(info.provider.name)} ↗</a>`
+                : `<span style="background:${p.bgSub}; color:${p.fg}; border:1px solid ${p.border}; padding:1px 6px; border-radius:4px; font-size:10px; margin-inline-start:6px; display:inline-flex; align-items:center; gap:3px;">${escHtml(info.provider.icon)} ${escHtml(info.provider.name)}</span>`)
             : '';
 
         const vtUrl = getVirusTotalDomainUrl(resolved.finalDomain);
@@ -5849,7 +4426,7 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
         const isHttps = /^https:\/\//i.test(targetCleanUrl);
         const sslBadge = isHttps
             ? `<span class="ls-ssl-pill" style="color:#10b981;">🔒 HTTPS</span>`
-            : `<a href="${safeHref('https://www.ssllabs.com/ssltest/analyze.html?d=' + encodeURIComponent(resolved.finalDomain))}" target="_blank" rel="noopener" class="ls-ssl-pill" style="color:#ef4444; text-decoration:underline dotted;">🔓 HTTP ⚠️</a>`;
+            : `<a href="${safeHref('https://www.ssllabs.com/ssltest/analyze.html?d=' + encodeURIComponent(resolved.finalDomain))}" target="_blank" rel="noopener" title="${escHtml(t('encryptTip'))}" class="ls-ssl-pill" style="color:#ef4444; text-decoration:underline dotted;">🔓 HTTP ⚠️</a>`;
 
         const utility = resolveContextualUtility(info, resolved, i18n.locale, t);
 
@@ -5859,8 +4436,8 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
                 ? resolved.hops.map((h, i) => i === resolved.hops.length - 1 ? `<b style="color:${p.accent};">${escHtml(h)}</b>` : `<span style="opacity:0.75;">${escHtml(h)}</span>`).join(` <span style="color:${p.accent};">➔</span> `)
                 : `<b style="color:${p.accent};">${escHtml(resolved.finalDomain)}</b>`;
             const trackerTag = resolved.strippedCount > 0
-                ? `<span style="font-size:10px; color:#10b981; margin-left:auto; font-weight:600;">🧹 ${escHtml(t('trackersRemoved'))} (${resolved.strippedCount})</span>`
-                : `<span style="font-size:10px; color:#10b981; margin-left:auto;">[${escHtml(t('redirectUnwrapped'))}]</span>`;
+                ? `<span style="font-size:10px; color:#10b981; margin-inline-start:auto; font-weight:600;">🧹 ${escHtml(t('trackersRemoved'))} (${resolved.strippedCount})</span>`
+                : `<span style="font-size:10px; color:#10b981; margin-inline-start:auto;">[${escHtml(t('redirectUnwrapped'))}]</span>`;
             hopChainHtml = `<div class="ls-hop-chain"><span>🔀 ${hopsStr}</span>${trackerTag}</div>`;
         }
 
@@ -5873,7 +4450,7 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
             <div class="ls-actions-primary">
                 <a href="${safeHref(getDomainWhoisUrl(info.rootDomain))}" target="_blank" rel="noopener" class="ls-btn ls-btn-primary">🔍 ${escHtml(t('whoisDomainBtn'))}</a>
                 <a href="${safeHref(getIpWhoisUrl(info.ip))}" target="_blank" rel="noopener" class="ls-btn ls-btn-primary">🌐 ${escHtml(t('whoisIpBtn'))}</a>
-                <button id="ls-open-warroom" class="ls-btn ls-btn-primary">${escHtml(t('warRoomBtn'))}</button>
+                <a href="${safeHref(utility.btnUrl)}" target="_blank" rel="noopener" class="ls-btn ls-btn-primary" title="${escHtml(info.rootDomain)}">${escHtml(utility.btnLabel)}</a>
             </div>
             <div class="ls-actions-osint">
                 <button id="ls-rdap-btn" class="ls-btn">${escHtml(t('rdapBtn'))}</button>
@@ -5881,15 +4458,19 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
                 <a href="${safeHref(getShodanHostUrl(info.ip))}" target="_blank" rel="noopener" class="ls-btn">📡 ${escHtml(t('shodanBtn'))}</a>
                 <a href="${safeHref(getWaybackUrl(targetCleanUrl))}" target="_blank" rel="noopener" class="ls-btn">🏛️ ${escHtml(t('waybackBtn'))}</a>
             </div>
-            <div style="display:grid; grid-template-columns:1fr 1fr 1.15fr; gap:5px; margin-top:5px;">
+            <div class="ls-actions-copy">
                 <button id="ls-copy-clean" class="ls-btn">📋 ${escHtml(t('copyClean'))}</button>
                 <button id="ls-copy-ip" class="ls-btn">📋 ${escHtml(t('copyIp'))}</button>
                 <button id="ls-copy-md" class="ls-btn">📝 ${escHtml(t('copyMarkdown'))}</button>
             </div>
+            <div class="ls-actions-hero">
+                <button id="ls-open-warroom" class="ls-btn ls-btn-primary">${escHtml(t('warRoomBtn'))}</button>
+                <a href="${safeHref(resolved.finalUrl)}" target="_blank" rel="noopener" class="ls-btn ls-btn-direct">${escHtml(t('directBtn'))}</a>
+            </div>
         ` : '';
 
         const contextBarHtml = config.cardShowTips !== false ? `
-            <a href="${safeHref(utility.barUrl)}" target="_blank" rel="noopener" style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-top:7px; padding:5px 8px; border-radius:6px; background:${p.bgSub}; border:1px dashed ${p.border}; color:${p.fgMuted}; font-size:10.5px; text-decoration:none;">
+            <a href="${safeHref(utility.barUrl)}" target="_blank" rel="noopener" class="ls-context-bar">
                 <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escHtml(utility.barIcon)} ${escHtml(utility.barText)}</span>
             </a>
         ` : '';
@@ -5897,7 +4478,7 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
         card.innerHTML = `
             ${phishBanner}
             <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid ${p.border}; padding-bottom:8px; margin-bottom:9px; gap:6px;">
-                <span style="font-weight:700; font-size:13.5px; display:inline-flex; align-items:center; gap:8px; min-width:0;">
+                <span style="font-weight:700; font-size:13px; display:inline-flex; align-items:center; gap:7px; min-width:0;">
                     ${flagHtml}<span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escHtml(countryDisplay)}</span>
                 </span>
                 <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
@@ -5913,7 +4494,11 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
                 ${sslBadge}
             </div>
             ${config.cardShowCname && info.cname ? `<div style="font-size:11px; color:${p.fgMuted}; margin-bottom:3px;"><b>${escHtml(t('cnameAlias'))}:</b> <span style="font-family:monospace;">${escHtml(info.cname)}</span></div>` : ''}
-            <div style="font-size:11px; margin-bottom:3px;"><b>${escHtml(t('ip'))}:</b> <code style="background:${p.bgSub}; padding:1px 5px; border-radius:4px; font-family:monospace;">${escHtml(info.ip)}</code> <span style="color:${p.fgMuted}; margin-left:6px;">(${escHtml(t('city'))}: ${escHtml(info.city || '-')})</span></div>
+            <div style="font-size:11px; margin-bottom:3px; display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
+                <span><b>${escHtml(t('ip'))}:</b> <code style="background:${p.bgSub}; padding:1px 5px; border-radius:4px; font-family:monospace;">${escHtml(info.ip)}</code></span>
+                <span style="color:${p.fgMuted};">(${escHtml(t('city'))}: ${escHtml(info.city || '-')})</span>
+                ${pingHtml}
+            </div>
             ${config.cardShowIsp ? `<div style="font-size:11px; color:${p.fgMuted}; margin-bottom:4px;"><b>${escHtml(t('isp'))}:</b> ${escHtml(info.isp || '-')}</div>` : ''}
             ${shodanRowHtml}
             <div id="ls-rdap-drawer" style="display:none; background:${p.bgSub}; border:1px solid ${p.border}; border-radius:7px; padding:7px 9px; margin-bottom:8px; font-size:11px;"></div>
@@ -5944,10 +4529,19 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
             copyText(info.ip);
             showToast(`✅ ${t('ipCopied')}${info.ip}`);
         });
-        card.querySelector('#ls-copy-md')?.addEventListener('click', () => {
-            const md = buildMarkdownSecurityCard(info, resolved, latestShodan, { lang: i18n.locale, nameFormat: config.nameFormat });
-            copyText(md);
-            showToast(`📝 ${t('markdownCopied')}`);
+        card.querySelector('#ls-copy-md')?.addEventListener('click', async () => {
+            const mdRes = await sendBg({
+                type: 'LS_BUILD_REPORT',
+                format: 'markdown-card',
+                info,
+                resolved,
+                shodan: latestShodan,
+                lang: i18n.locale
+            });
+            if (mdRes?.ok && mdRes.content) {
+                copyText(mdRes.content);
+                showToast(`📝 ${t('markdownCopied')}`);
+            }
         });
         card.querySelector('#ls-rdap-btn')?.addEventListener('click', async () => {
             const drawerEl = card.querySelector('#ls-rdap-drawer');
@@ -5982,6 +4576,7 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
                         domain: resolved.finalDomain,
                         url: targetCleanUrl,
                         isPhish: info.isPhish,
+                        detectPhishing: config.detectPhishing !== false,
                         shodan: sh,
                         isRedirect: resolved.isRedirect,
                         hopsCount: (resolved.hops || []).length,
@@ -6005,7 +4600,6 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
         }
     }
 
-    // Mouseover / mouseout delegation supporting Shadow DOM badge hosts + Detached Morph Overlay + Transit Corridor
     document.addEventListener('mouseover', (e) => {
         if (config.hoverMode === 'disabled') return;
         if (config.hoverMode === 'alt_only' && !e.altKey) return;
@@ -6056,51 +4650,1045 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
     });
 
     // ---------------------------------------------------------------------------
-    // Viewport-Batched Link Scanner (Zero Layout Thrashing + Transient Error Retry)
+    // In-Page Shadow DOM 4-Tab Studio Drawer (Staged Draft Preview + Esc Revert + Full-DOM Exports)
+    // ---------------------------------------------------------------------------
+    let activeStudioTab = 'general';
+    let draftConfig = null;
+    let pendingSelectedLang = 'auto';
+    let studioPreviewForcedMorphed = false;
+    let studioPreviewHover = false;
+    let studioPreviewCollapseTimer = null;
+
+    const SAMPLE_PREVIEW_INFO = {
+        code: 'us',
+        rawCountry: 'United States',
+        city: 'San Francisco',
+        ip: '104.21.41.121',
+        provider: { name: 'Cloudflare', icon: '🟧' },
+        ping: 14,
+        isPhish: false,
+        shodan: { ports: [80, 443], vulns: [] }
+    };
+
+    function collectFullDomLinkRows() {
+        const items = [];
+        const seen = new Set();
+        document.querySelectorAll('a[href]').forEach((a) => {
+            const raw = getLinkHref(a);
+            if (!raw || !/^https?:\/\//i.test(raw) || seen.has(raw)) return;
+            seen.add(raw);
+            const resolved = shortenerCache.get(raw) || resolveLinkStaticFromEl(a);
+            if (!resolved || !resolved.finalDomain) return;
+            const finalDom = resolved.finalDomain;
+            const rootDom = getRootDomain(finalDom);
+            const info = domainCache.get(finalDom) || domainCache.get('www.' + finalDom) || {};
+            const provObj = info.provider || detectCloudProvider(info.isp, '', info.cname, finalDom);
+            const cleanUrl = resolved.cleanUrl || resolved.finalUrl;
+            items.push({
+                rawUrl: raw,
+                finalUrl: resolved.finalUrl,
+                cleanUrl,
+                finalDom,
+                rootDom,
+                ip: info.ip || '',
+                code: (info.code || '').toUpperCase(),
+                country: info.rawCountry || (info.code ? formatCountryName(info.code, '', { lang: 'en', nameFormat: 'en' }) : ''),
+                city: info.city || '',
+                isp: info.isp || '',
+                provider: provObj ? provObj.name : '',
+                ports: info.shodan?.ports || [],
+                vulns: info.shodan?.vulns || [],
+                isHttps: /^https:\/\//i.test(cleanUrl),
+                isPhish: checkPhishing(finalDom, config.detectPhishing !== false),
+                isRedirect: Boolean(resolved.isRedirect),
+                hops: resolved.hops || [finalDom],
+                strippedCount: resolved.strippedCount || 0,
+                geoSource: info.geoSource || ''
+            });
+        });
+        return items;
+    }
+
+    async function exportPageReport(format = 'html') {
+        const items = collectFullDomLinkRows();
+        const host = window.location.hostname || 'page';
+        const res = await sendBg({ type: 'LS_BUILD_REPORT', format, items, host });
+        if (res?.ok && res.content) {
+            downloadTextFile(res.filename, res.content, res.mime);
+            const toastKey = format === 'csv' ? 'toastExportedCsv' : 'toastExportedHtml';
+            showToast(`${format === 'csv' ? '📊' : '📄'} ${t(toastKey)} (${res.count ?? items.length})`);
+        }
+    }
+
+    async function dismissOnboardingTip() {
+        onboardingDismissed = true;
+        drawer.querySelector('#ls-onboard-banner')?.remove();
+        try {
+            if (chrome.storage?.local) {
+                await chrome.storage.local.set({ [LOCAL_ONBOARDING_KEY]: true });
+            }
+        } catch (e) {}
+    }
+
+    function updateTriggerElement(cfg = config) {
+        const style = cfg.triggerStyle || 'dock';
+        triggerEl.className = `style-${style} notranslate skiptranslate`;
+        triggerEl.title = `${t('studioTitle')} (Alt+S)`;
+        if (style === 'dot') {
+            triggerEl.innerHTML = '<span>🌐</span>';
+        } else if (style === 'dock') {
+            triggerEl.innerHTML = '<span>🌐</span><span>⚙️</span>';
+        } else {
+            triggerEl.innerHTML = `<span>🌐 LinkScope</span><span style="opacity:0.35;">|</span><span>⚙️</span>`;
+        }
+    }
+
+    function closeSettingsDrawer(revertPreview = true) {
+        drawer.style.display = 'none';
+        if (revertPreview) {
+            draftConfig = null;
+            syncOverlayStyles(config);
+            syncBadgeStyles(config);
+            updateTriggerElement(config);
+        }
+    }
+
+    function renderStageHtml(stageSuffix) {
+        return `
+            <div class="ls-stage-box">
+                <div class="ls-stage-top">
+                    <span class="ls-stage-lbl">${escHtml(t('liveMorphPreview'))}</span>
+                    <button type="button" class="ls-stage-toggle" data-stage-toggle="${stageSuffix}">${escHtml(t('previewToggleBtn'))}</button>
+                </div>
+                <div class="ls-stage-canvas" data-stage-canvas="${stageSuffix}">
+                    <span class="ls-mock-link">cloudflare.com</span>
+                    <span class="ls-badge ls-redirected notranslate skiptranslate" translate="no" data-stage-badge="${stageSuffix}"></span>
+                </div>
+            </div>
+        `;
+    }
+
+    function renderSettingsDrawer() {
+        draftConfig = { ...config };
+        pendingSelectedLang = draftConfig.lang || 'auto';
+        syncOverlayStyles(draftConfig);
+        applyOverlayDirection();
+
+        const currentHost = window.location.hostname || '';
+        const excluded = Boolean(currentHost && isBlacklistedDomain(currentHost, draftConfig.blacklist));
+        const ALL_LANG_ITEMS = buildFullLanguageList(i18n.locale, getNavLangs(), getDocLang());
+        const kBgp = Math.round((swDbRangeCount || 406000) / 1000);
+
+        const onboardHtml = !onboardingDismissed ? `
+            <div class="ls-onboard-card" id="ls-onboard-banner">
+                <div class="ls-onboard-head">
+                    <span>✨ ${escHtml(t('onboardTitle'))}</span>
+                    <span id="ls-onboard-x" style="cursor:pointer; opacity:0.75;">✕</span>
+                </div>
+                <ol class="ls-onboard-list">
+                    <li>${escHtml(t('onboardTip1'))}</li>
+                    <li>${escHtml(t('onboardTip2'))}</li>
+                    <li>${escHtml(t('onboardTip3'))}</li>
+                </ol>
+                <button type="button" id="ls-onboard-ok" class="ls-onboard-dismiss">${escHtml(t('onboardDismiss'))}</button>
+            </div>
+        ` : '';
+
+        drawer.innerHTML = `
+            <div class="ls-drawer-header">
+                <div class="ls-drawer-title-wrap">
+                    <span style="font-size:16px;">🌐</span>
+                    <b style="font-size:13.5px;">${escHtml(t('studioTitle'))}</b>
+                    <span class="ls-drawer-badge">⚡ 0ms · ${kBgp}K BGP</span>
+                </div>
+                <span id="ls-close-drawer" class="ls-icon-btn" style="font-size:15px; opacity:0.75;">✕</span>
+            </div>
+
+            ${onboardHtml}
+
+            <div class="ls-tabs" role="tablist">
+                <button type="button" class="ls-tab-btn ${activeStudioTab === 'general' ? 'active' : ''}" data-tab="general">${escHtml(t('tabMorph'))}</button>
+                <button type="button" class="ls-tab-btn ${activeStudioTab === 'appearance' ? 'active' : ''}" data-tab="appearance">${escHtml(t('tabStyle'))}</button>
+                <button type="button" class="ls-tab-btn ${activeStudioTab === 'network' ? 'active' : ''}" data-tab="network">${escHtml(t('tabSecurity'))}</button>
+                <button type="button" class="ls-tab-btn ${activeStudioTab === 'lang' ? 'active' : ''}" data-tab="lang">${escHtml(t('tabLangData'))}</button>
+            </div>
+
+            <!-- TAB 1: DISPLAY, MORPH & HOVER CARD -->
+            <div class="ls-tab-panel ${activeStudioTab === 'general' ? 'active' : ''}" id="panel-general">
+                ${renderStageHtml('tab1')}
+
+                <label class="ls-check-row" style="font-weight:600;">
+                    <input type="checkbox" id="cfg-badge-enable" />
+                    <span>${escHtml(t('chkBadgeEnable'))}</span>
+                </label>
+
+                <div class="ls-field">
+                    <label class="ls-label">${escHtml(t('morphPresetLabel'))}</label>
+                    <div class="ls-preset-grid">
+                        <button type="button" class="ls-btn ls-preset-btn" data-preset="stealth_full">✨ ${escHtml(t('presetStealthFull'))}</button>
+                        <button type="button" class="ls-btn ls-preset-btn" data-preset="country_telemetry">🌍 ${escHtml(t('presetCountryTelemetry'))}</button>
+                        <button type="button" class="ls-btn ls-preset-btn" data-preset="cyber_swap">⚡ ${escHtml(t('presetCyberSwap'))}</button>
+                        <button type="button" class="ls-btn ls-preset-btn" data-preset="classic_static">📌 ${escHtml(t('presetClassicStatic'))}</button>
+                    </div>
+                </div>
+
+                <div class="ls-field">
+                    <label class="ls-label">${escHtml(t('normalModeFields'))}</label>
+                    <div class="ls-chip-grid">
+                        <label class="ls-chip"><input type="checkbox" id="cfg-bf-flag" /> <span>${escHtml(t('fldFlag'))}</span></label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-bf-country" /> <span>${escHtml(t('fldCountry'))}</span></label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-bf-city" /> <span>${escHtml(t('fldCity'))}</span></label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-bf-ip" /> <span>${escHtml(t('fldIp'))}</span></label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-bf-cloud" /> <span>${escHtml(t('fldCloud'))}</span></label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-bf-ping" /> <span>${escHtml(t('fldPing'))}</span></label>
+                    </div>
+                </div>
+
+                <div class="ls-field">
+                    <label class="ls-label" style="color:${safeAccentColor(draftConfig.accentColor)};">✦ ${escHtml(t('expandedModeFields'))}</label>
+                    <div class="ls-chip-grid">
+                        <label class="ls-chip"><input type="checkbox" id="cfg-bef-flag" /> <span>${escHtml(t('fldFlag'))}</span></label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-bef-country" /> <span>${escHtml(t('fldCountry'))}</span></label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-bef-city" /> <span>${escHtml(t('fldCity'))}</span></label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-bef-ip" /> <span>${escHtml(t('fldIp'))}</span></label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-bef-cloud" /> <span>${escHtml(t('fldCloud'))}</span></label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-bef-ping" /> <span>${escHtml(t('fldPing'))}</span></label>
+                    </div>
+                </div>
+
+                <div class="ls-field">
+                    <label class="ls-label">${escHtml(t('morphTriggerLabel'))}</label>
+                    <select class="ls-select" id="cfg-morph-trigger">
+                        <option value="hover_badge">${escHtml(t('trigHoverBadge'))}</option>
+                        <option value="hover_link">${escHtml(t('trigHoverLink'))}</option>
+                        <option value="alt_hover">${escHtml(t('trigAltHover'))}</option>
+                        <option value="click_toggle">${escHtml(t('trigClickToggle'))}</option>
+                        <option value="always_expanded">${escHtml(t('trigAlwaysExpanded'))}</option>
+                        <option value="off">${escHtml(t('trigOff'))}</option>
+                    </select>
+                </div>
+
+                <div class="ls-two-col">
+                    <div class="ls-field">
+                        <label class="ls-label">${escHtml(t('morphAnimLabel'))}</label>
+                        <select class="ls-select" id="cfg-morph-anim">
+                            <option value="glide">${escHtml(t('animGlide'))}</option>
+                            <option value="snap">${escHtml(t('animSnap'))}</option>
+                            <option value="cinematic">${escHtml(t('animCinematic'))}</option>
+                            <option value="instant">${escHtml(t('animInstant'))}</option>
+                        </select>
+                    </div>
+                    <div class="ls-field">
+                        <label class="ls-label">${escHtml(t('morphStyleLabel'))}</label>
+                        <select class="ls-select" id="cfg-morph-style">
+                            <option value="aurora">${escHtml(t('styleAurora'))}</option>
+                            <option value="prism">${escHtml(t('stylePrism'))}</option>
+                            <option value="neon">${escHtml(t('styleNeon'))}</option>
+                            <option value="minimal">${escHtml(t('styleMinimal'))}</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="ls-two-col">
+                    <div class="ls-field">
+                        <label class="ls-label">${escHtml(t('badgePosLabel'))}</label>
+                        <select class="ls-select" id="cfg-badge-pos">
+                            <option value="after">${escHtml(t('optPosAfter'))}</option>
+                            <option value="before">${escHtml(t('optPosBefore'))}</option>
+                        </select>
+                    </div>
+                    <div class="ls-field">
+                        <label class="ls-label">${escHtml(t('cardDensityLabel'))}</label>
+                        <select class="ls-select" id="cfg-card-density">
+                            <option value="compact">${escHtml(t('optDensityCompact'))}</option>
+                            <option value="standard">${escHtml(t('optDensityStandard'))}</option>
+                            <option value="wide">${escHtml(t('optDensityWide'))}</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="ls-sec-title">${escHtml(t('hoverCardSection'))}</div>
+                <div class="ls-two-col">
+                    <div class="ls-field">
+                        <label class="ls-label">${escHtml(t('hoverModeLabel'))}</label>
+                        <select class="ls-select" id="cfg-hover-mode">
+                            <option value="always">${escHtml(t('optHoverAlways'))}</option>
+                            <option value="badge_only">${escHtml(t('optHoverBadge'))}</option>
+                            <option value="alt_only">${escHtml(t('optHoverAlt'))}</option>
+                            <option value="disabled">${escHtml(t('optHoverDisabled'))}</option>
+                        </select>
+                    </div>
+                    <div class="ls-field">
+                        <label class="ls-label">${escHtml(t('hoverDelayLabel'))}: <span id="val-hover-delay">${escHtml(draftConfig.hoverDelay)}</span>ms</label>
+                        <div class="ls-range-row"><input type="range" id="cfg-hover-delay" min="0" max="1000" step="20" value="${escHtml(draftConfig.hoverDelay)}" /></div>
+                    </div>
+                </div>
+
+                <div class="ls-field">
+                    <label class="ls-label">${escHtml(t('cardModulesLabel'))}</label>
+                    <div class="ls-chip-grid">
+                        <label class="ls-chip"><input type="checkbox" id="cfg-cm-hops" /> <span>${escHtml(t('modHops'))}</span></label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-cm-cname" /> <span>${escHtml(t('modCname'))}</span></label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-cm-isp" /> <span>${escHtml(t('modIsp'))}</span></label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-cm-shodan" /> <span>${escHtml(t('modShodan'))}</span></label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-cm-actions" /> <span>${escHtml(t('modActions'))}</span></label>
+                        <label class="ls-chip"><input type="checkbox" id="cfg-cm-tips" /> <span>${escHtml(t('modTips'))}</span></label>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB 2: THEMES & VISUALS (INCLUDES LIVE MORPH PREVIEW!) -->
+            <div class="ls-tab-panel ${activeStudioTab === 'appearance' ? 'active' : ''}" id="panel-appearance">
+                ${renderStageHtml('tab2')}
+
+                <div class="ls-two-col">
+                    <div class="ls-field">
+                        <label class="ls-label">${escHtml(t('uiThemeLabel'))}</label>
+                        <select class="ls-select" id="cfg-ui-theme">
+                            <option value="auto">${escHtml(t('optThemeAuto'))}</option>
+                            <option value="obsidian">${escHtml(t('optThemeObsidian'))}</option>
+                            <option value="frosted">${escHtml(t('optThemeFrosted'))}</option>
+                            <option value="cyber">${escHtml(t('optThemeCyber'))}</option>
+                            <option value="minimal">${escHtml(t('optThemeMinimal'))}</option>
+                        </select>
+                    </div>
+                    <div class="ls-field">
+                        <label class="ls-label">${escHtml(t('badgeThemeLabel'))}</label>
+                        <select class="ls-select" id="cfg-badge-theme">
+                            <option value="auto">${escHtml(t('optBadgeAuto'))}</option>
+                            <option value="dark">${escHtml(t('optBadgeDark'))}</option>
+                            <option value="light">${escHtml(t('optBadgeLight'))}</option>
+                            <option value="glass">${escHtml(t('optBadgeGlass'))}</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="ls-field">
+                    <label class="ls-label">${escHtml(t('accentLabel'))}</label>
+                    <div class="ls-swatch-row">
+                        ${ACCENT_SWATCHES.map(c => `<span class="ls-swatch ${draftConfig.accentColor.toLowerCase() === c.toLowerCase() ? 'active' : ''}" data-color="${c}" style="background:${c};"></span>`).join('')}
+                        <input type="color" id="cfg-accent-custom" value="${escHtml(draftConfig.accentColor)}" style="width:26px; height:24px; border:none; background:transparent; cursor:pointer;" />
+                    </div>
+                </div>
+
+                <div class="ls-two-col">
+                    <div class="ls-field">
+                        <label class="ls-label">${escHtml(t('fontSizeLabel'))}: <span id="val-badge-size">${escHtml(draftConfig.badgeFontSize)}</span>px</label>
+                        <div class="ls-range-row"><input type="range" id="cfg-badge-size" min="10" max="14" step="0.5" value="${escHtml(draftConfig.badgeFontSize)}" /></div>
+                    </div>
+                    <div class="ls-field">
+                        <label class="ls-label">${escHtml(t('radiusLabel'))}: <span id="val-badge-radius">${escHtml(draftConfig.badgeRadius)}</span>px</label>
+                        <div class="ls-range-row"><input type="range" id="cfg-badge-radius" min="0" max="14" step="1" value="${escHtml(draftConfig.badgeRadius)}" /></div>
+                    </div>
+                </div>
+
+                <div class="ls-field">
+                    <label class="ls-label">${escHtml(t('opacityLabel'))}: <span id="val-badge-opacity">${Math.round((draftConfig.badgeOpacity ?? 0.95) * 100)}</span>%</label>
+                    <div class="ls-range-row"><input type="range" id="cfg-badge-opacity" min="40" max="100" step="5" value="${Math.round((draftConfig.badgeOpacity ?? 0.95) * 100)}" /></div>
+                </div>
+
+                <div class="ls-field">
+                    <label class="ls-label">${escHtml(t('triggerStyleLabel'))}</label>
+                    <select class="ls-select" id="cfg-trigger-style">
+                        <option value="dock">${escHtml(t('optTrigDock'))}</option>
+                        <option value="pill">${escHtml(t('optTrigPill'))}</option>
+                        <option value="dot">${escHtml(t('optTrigDot'))}</option>
+                        <option value="hidden">${escHtml(t('optTrigHidden'))}</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- TAB 3: SECURITY, REDIRECTS & EXCLUSIONS -->
+            <div class="ls-tab-panel ${activeStudioTab === 'network' ? 'active' : ''}" id="panel-network">
+                <label class="ls-check-row"><input type="checkbox" id="cfg-unwrap" /> <span>${escHtml(t('chkUnwrap'))}</span></label>
+                <label class="ls-check-row"><input type="checkbox" id="cfg-probe-shorteners" /> <span>${escHtml(t('chkProbeShorteners'))}</span></label>
+                <label class="ls-check-row"><input type="checkbox" id="cfg-strip-trackers" /> <span>${escHtml(t('chkStripTrackers'))}</span></label>
+                <label class="ls-check-row"><input type="checkbox" id="cfg-rewrite" /> <span>${escHtml(t('chkRewrite'))}</span></label>
+                <label class="ls-check-row"><input type="checkbox" id="cfg-filter-visual" /> <span>${escHtml(t('chkFilterVisual'))}</span></label>
+                <label class="ls-check-row"><input type="checkbox" id="cfg-external" /> <span>${escHtml(t('chkExternal'))}</span></label>
+                <label class="ls-check-row"><input type="checkbox" id="cfg-phish" /> <span>${escHtml(t('chkPhish'))}</span></label>
+                <label class="ls-check-row"><input type="checkbox" id="cfg-enrich-city" /> <span>${escHtml(t('chkEnrichCity'))}</span></label>
+
+                <div class="ls-field" style="margin-top:8px;">
+                    <label class="ls-label">${escHtml(t('dohLabel'))}</label>
+                    <select class="ls-select" id="cfg-doh">
+                        <option value="google">Google Public DoH (dns.google)</option>
+                        <option value="cloudflare">Cloudflare 1.1.1.1 (cloudflare-dns.com)</option>
+                        <option value="dohpub">DNSPod Public DoH (doh.pub)</option>
+                    </select>
+                </div>
+
+                <div class="ls-field">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
+                        <label class="ls-label" style="margin:0;">${escHtml(t('blacklistLabel'))}</label>
+                        <button type="button" id="ls-toggle-site-btn" class="ls-stage-toggle">${escHtml(excluded ? t('btnEnableCurrent') : t('btnExcludeCurrent'))}</button>
+                    </div>
+                    <textarea class="ls-textarea" id="cfg-black" rows="3" placeholder="${escHtml(t('blacklistPlaceholder'))}"></textarea>
+                </div>
+            </div>
+
+            <!-- TAB 4: 196+ LANGUAGE & DATA / FULL-DOM WAR-ROOM EXPORTS -->
+            <div class="ls-tab-panel ${activeStudioTab === 'lang' ? 'active' : ''}" id="panel-lang">
+                <div class="ls-sec-title">${escHtml(t('langLabel'))}</div>
+                <div class="ls-quick-langs">
+                    ${QUICK_LANGS.map(q => `<button type="button" class="ls-ql-btn ${pendingSelectedLang === q.code && !draftConfig.customLangInput ? 'active' : ''}" data-lang="${q.code}">${q.flag ? renderCountryFlagSvg(q.flag, { width: 15, height: 10, className: 'ls-flag-svg ls-flag-sm' }) : '🌐'}<span>${escHtml(q.label)}</span></button>`).join('')}
+                </div>
+
+                <input type="text" class="ls-input" id="cfg-lang-search" placeholder="${escHtml(t('langSearchPlaceholder'))}" style="margin-bottom:5px;" />
+                <select class="ls-select" id="cfg-lang" size="5" style="margin-bottom:7px;"></select>
+
+                <div class="ls-two-col">
+                    <div class="ls-field">
+                        <label class="ls-label ls-label-muted">${escHtml(t('customLangLabel'))}</label>
+                        <input type="text" class="ls-input" id="cfg-custom-lang" placeholder="${escHtml(t('customLangPlaceholder'))}" />
+                    </div>
+                    <div class="ls-field">
+                        <label class="ls-label ls-label-muted">${escHtml(t('nameFormatLabel'))}</label>
+                        <select class="ls-select" id="cfg-format">
+                            <option value="local">${escHtml(t('optFmtLocal'))}</option>
+                            <option value="bilingual">${escHtml(t('optFmtBilingual'))}</option>
+                            <option value="en">${escHtml(t('optFmtEn'))}</option>
+                            <option value="code">${escHtml(t('optFmtCode'))}</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div id="ls-lang-preview" class="ls-preview-box"></div>
+
+                <details style="margin-bottom:8px;">
+                    <summary style="cursor:pointer; font-size:10.5px; opacity:0.75; user-select:none;">⚙️ ${escHtml(t('i18nRelayLabel'))}</summary>
+                    <input type="url" class="ls-input" id="cfg-i18n-relay" placeholder="${escHtml(t('i18nRelayPlaceholder'))}" style="margin-top:5px;" />
+                </details>
+
+                <div class="ls-sec-title">${escHtml(t('dataMgmtLabel'))}</div>
+                <div class="ls-metrics-row">
+                    <div class="ls-metric-tile"><div class="ls-metric-val">${kBgp}K</div><div class="ls-metric-lbl">${escHtml(t('offlineDbLabel'))}</div></div>
+                    <div class="ls-metric-tile"><div class="ls-metric-val">${i18nPackCount}+</div><div class="ls-metric-lbl">196+ i18n</div></div>
+                    <div class="ls-metric-tile"><div class="ls-metric-val" id="ls-studio-cache-val">${Math.max(domainCache.size, swCacheCount)}</div><div class="ls-metric-lbl">${escHtml(t('cacheStatsLabel'))}</div></div>
+                </div>
+
+                <div style="display:grid; grid-template-columns:1fr; gap:5px; margin-bottom:6px;">
+                    <button type="button" id="ls-studio-warroom-btn" class="ls-btn ls-btn-primary">🛡️ ${escHtml(t('openWarRoom'))}</button>
+                </div>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:5px; margin-bottom:6px;">
+                    <button type="button" id="ls-export-html-btn" class="ls-btn ls-btn-direct">📄 ${escHtml(t('btnExportHtml'))}</button>
+                    <button type="button" id="ls-export-csv-btn" class="ls-btn ls-btn-primary">📊 ${escHtml(t('btnExportCsv'))}</button>
+                </div>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:5px;">
+                    <button type="button" id="ls-clear-cache-btn" class="ls-btn">🧹 ${escHtml(t('btnClearCache'))}</button>
+                    <button type="button" id="ls-export-cfg-btn" class="ls-btn">📤 ${escHtml(t('btnExportCfg'))}</button>
+                    <button type="button" id="ls-import-cfg-btn" class="ls-btn">📥 ${escHtml(t('btnImportCfg'))}</button>
+                    <button type="button" id="ls-reset-cfg-btn" class="ls-btn ls-btn-danger">🔄 ${escHtml(t('btnResetCfg'))}</button>
+                </div>
+
+                <div id="ls-import-panel" class="ls-import-panel">
+                    <label class="ls-label" style="font-size:11px;">${escHtml(t('importModalTitle'))}</label>
+                    <textarea id="ls-import-json-ta" class="ls-textarea" rows="4" placeholder="${escHtml(t('importModalPlaceholder'))}"></textarea>
+                    <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:5px; margin-top:6px;">
+                        <button type="button" id="ls-import-apply-btn" class="ls-btn ls-btn-primary">${escHtml(t('importApplyBtn'))}</button>
+                        <button type="button" id="ls-import-file-btn" class="ls-btn">📁 ${escHtml(t('importFileBtn'))}</button>
+                        <button type="button" id="ls-import-cancel-btn" class="ls-btn">${escHtml(t('importCancelBtn'))}</button>
+                    </div>
+                    <input type="file" id="ls-import-file-input" accept="application/json,.json" style="display:none;" />
+                </div>
+            </div>
+
+            <div class="ls-drawer-footer">
+                <button type="button" id="ls-save-btn" class="ls-btn ls-btn-primary" style="flex:1; padding:8px; font-size:12px; font-weight:700;">
+                    💾 ${escHtml(t('saveApplyBtn'))}
+                </button>
+            </div>
+        `;
+
+        // Onboarding dismissal
+        drawer.querySelector('#ls-onboard-ok')?.addEventListener('click', dismissOnboardingTip);
+        drawer.querySelector('#ls-onboard-x')?.addEventListener('click', dismissOnboardingTip);
+
+        // Tabs
+        drawer.querySelectorAll('.ls-tab-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                activeStudioTab = btn.dataset.tab;
+                drawer.querySelectorAll('.ls-tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === activeStudioTab));
+                drawer.querySelectorAll('.ls-tab-panel').forEach(pnl => pnl.classList.toggle('active', pnl.id === `panel-${activeStudioTab}`));
+            });
+        });
+
+        // Populate staged controls from draftConfig
+        const badgeEnableChk = drawer.querySelector('#cfg-badge-enable');
+        const hoverModeSel = drawer.querySelector('#cfg-hover-mode');
+        badgeEnableChk.checked = draftConfig.badgeEnabled;
+        drawer.querySelector('#cfg-bf-flag').checked = draftConfig.badgeFlag;
+        drawer.querySelector('#cfg-bf-country').checked = draftConfig.badgeCountry;
+        drawer.querySelector('#cfg-bf-city').checked = draftConfig.badgeCity;
+        drawer.querySelector('#cfg-bf-ip').checked = draftConfig.badgeIp;
+        drawer.querySelector('#cfg-bf-cloud').checked = draftConfig.badgeCloud;
+        drawer.querySelector('#cfg-bf-ping').checked = draftConfig.badgePing;
+        drawer.querySelector('#cfg-bef-flag').checked = draftConfig.badgeExpandFlag;
+        drawer.querySelector('#cfg-bef-country').checked = draftConfig.badgeExpandCountry;
+        drawer.querySelector('#cfg-bef-city').checked = draftConfig.badgeExpandCity;
+        drawer.querySelector('#cfg-bef-ip').checked = draftConfig.badgeExpandIp;
+        drawer.querySelector('#cfg-bef-cloud').checked = draftConfig.badgeExpandCloud;
+        drawer.querySelector('#cfg-bef-ping').checked = draftConfig.badgeExpandPing;
+        drawer.querySelector('#cfg-morph-trigger').value = draftConfig.badgeMorphTrigger;
+        drawer.querySelector('#cfg-morph-anim').value = draftConfig.badgeMorphAnim;
+        drawer.querySelector('#cfg-morph-style').value = draftConfig.badgeMorphStyle;
+        drawer.querySelector('#cfg-badge-pos').value = draftConfig.badgePosition;
+        drawer.querySelector('#cfg-card-density').value = draftConfig.cardDensity;
+        hoverModeSel.value = draftConfig.hoverMode;
+        drawer.querySelector('#cfg-cm-hops').checked = draftConfig.cardShowHops;
+        drawer.querySelector('#cfg-cm-cname').checked = draftConfig.cardShowCname;
+        drawer.querySelector('#cfg-cm-isp').checked = draftConfig.cardShowIsp;
+        drawer.querySelector('#cfg-cm-shodan').checked = draftConfig.cardShowShodan !== false;
+        drawer.querySelector('#cfg-cm-actions').checked = draftConfig.cardShowActions;
+        drawer.querySelector('#cfg-cm-tips').checked = draftConfig.cardShowTips !== false;
+
+        drawer.querySelector('#cfg-ui-theme').value = draftConfig.uiTheme;
+        drawer.querySelector('#cfg-badge-theme').value = draftConfig.badgeTheme;
+        drawer.querySelector('#cfg-trigger-style').value = draftConfig.triggerStyle || 'dock';
+
+        drawer.querySelector('#cfg-unwrap').checked = draftConfig.unwrapRedirects;
+        drawer.querySelector('#cfg-probe-shorteners').checked = draftConfig.probeShorteners !== false;
+        drawer.querySelector('#cfg-strip-trackers').checked = draftConfig.stripTrackers;
+        drawer.querySelector('#cfg-rewrite').checked = draftConfig.rewriteLinks;
+        drawer.querySelector('#cfg-filter-visual').checked = draftConfig.filterVisual;
+        drawer.querySelector('#cfg-external').checked = draftConfig.externalOnly;
+        drawer.querySelector('#cfg-phish').checked = draftConfig.detectPhishing;
+        drawer.querySelector('#cfg-enrich-city').checked = draftConfig.enrichCityOnline !== false;
+        drawer.querySelector('#cfg-doh').value = draftConfig.dohProvider || 'google';
+        drawer.querySelector('#cfg-black').value = draftConfig.blacklist || '';
+
+        const langSelect = drawer.querySelector('#cfg-lang');
+        const customLangInput = drawer.querySelector('#cfg-custom-lang');
+        const relayInput = drawer.querySelector('#cfg-i18n-relay');
+        const formatSel = drawer.querySelector('#cfg-format');
+        const previewEl = drawer.querySelector('#ls-lang-preview');
+        customLangInput.value = draftConfig.customLangInput || '';
+        relayInput.value = draftConfig.i18nRelayUrl || '';
+        formatSel.value = draftConfig.nameFormat || 'local';
+
+        function syncDeadlockGuard() {
+            const badgeOnlyOpt = hoverModeSel.querySelector('option[value="badge_only"]');
+            if (!badgeEnableChk.checked) {
+                if (badgeOnlyOpt) badgeOnlyOpt.disabled = true;
+                if (hoverModeSel.value === 'badge_only') hoverModeSel.value = 'always';
+            } else if (badgeOnlyOpt) {
+                badgeOnlyOpt.disabled = false;
+            }
+        }
+        badgeEnableChk.addEventListener('change', syncDeadlockGuard);
+        syncDeadlockGuard();
+
+        const customColorInput = drawer.querySelector('#cfg-accent-custom');
+
+        function syncAllStudioPreviewBadges() {
+            const c = draftConfig || config;
+            const plan = computeBadgeMorphPlan(c);
+            const shouldExpand = plan.trigger === 'always_expanded' || studioPreviewForcedMorphed || (plan.canMorph && studioPreviewHover);
+            drawer.querySelectorAll('[data-stage-badge]').forEach(el => {
+                if (shouldExpand) {
+                    const rw = Math.ceil(el.getBoundingClientRect().width || 0);
+                    if (rw > 0 && !el.classList.contains('ls-morphed')) el.style.minWidth = `${rw}px`;
+                    el.classList.add('ls-morphed');
+                } else {
+                    el.classList.remove('ls-morphed');
+                    el.style.minWidth = '';
+                }
+            });
+            drawer.querySelectorAll('[data-stage-toggle]').forEach(btn => {
+                btn.classList.toggle('active', studioPreviewForcedMorphed);
+            });
+        }
+
+        function updateLiveVisualPreview() {
+            if (!draftConfig) draftConfig = { ...config };
+            draftConfig.badgeFlag = drawer.querySelector('#cfg-bf-flag').checked;
+            draftConfig.badgeCountry = drawer.querySelector('#cfg-bf-country').checked;
+            draftConfig.badgeCity = drawer.querySelector('#cfg-bf-city').checked;
+            draftConfig.badgeIp = drawer.querySelector('#cfg-bf-ip').checked;
+            draftConfig.badgeCloud = drawer.querySelector('#cfg-bf-cloud').checked;
+            draftConfig.badgePing = drawer.querySelector('#cfg-bf-ping').checked;
+            draftConfig.badgeExpandFlag = drawer.querySelector('#cfg-bef-flag').checked;
+            draftConfig.badgeExpandCountry = drawer.querySelector('#cfg-bef-country').checked;
+            draftConfig.badgeExpandCity = drawer.querySelector('#cfg-bef-city').checked;
+            draftConfig.badgeExpandIp = drawer.querySelector('#cfg-bef-ip').checked;
+            draftConfig.badgeExpandCloud = drawer.querySelector('#cfg-bef-cloud').checked;
+            draftConfig.badgeExpandPing = drawer.querySelector('#cfg-bef-ping').checked;
+            draftConfig.badgeMorphTrigger = drawer.querySelector('#cfg-morph-trigger').value;
+            draftConfig.badgeMorphAnim = drawer.querySelector('#cfg-morph-anim').value;
+            draftConfig.badgeMorphStyle = drawer.querySelector('#cfg-morph-style').value;
+            draftConfig.uiTheme = drawer.querySelector('#cfg-ui-theme').value;
+            draftConfig.accentColor = safeAccentColor(customColorInput.value);
+            draftConfig.badgeTheme = drawer.querySelector('#cfg-badge-theme').value;
+            const parsedFont = parseFloat(drawer.querySelector('#cfg-badge-size').value);
+            draftConfig.badgeFontSize = Number.isFinite(parsedFont) ? parsedFont : 11;
+            const parsedRad = parseInt(drawer.querySelector('#cfg-badge-radius').value, 10);
+            draftConfig.badgeRadius = Number.isFinite(parsedRad) ? parsedRad : 6;
+            const parsedOp = parseInt(drawer.querySelector('#cfg-badge-opacity').value, 10);
+            draftConfig.badgeOpacity = Number.isFinite(parsedOp) ? parsedOp / 100 : 0.95;
+            draftConfig.triggerStyle = drawer.querySelector('#cfg-trigger-style').value;
+
+            // Highlight matching preset button
+            drawer.querySelectorAll('.ls-preset-btn').forEach(btn => {
+                const preset = MORPH_PRESETS[btn.dataset.preset];
+                const matches = preset && Object.keys(preset).every(k => k === 'id' || draftConfig[k] === preset[k]);
+                btn.classList.toggle('active', Boolean(matches));
+            });
+
+            syncOverlayStyles(draftConfig);
+            syncBadgeStyles(draftConfig);
+            updateTriggerElement(draftConfig);
+
+            const html = renderMorphBadgeHtml(SAMPLE_PREVIEW_INFO, draftConfig, {
+                renderState: 'dual',
+                isHttp: false,
+                formatCountry: (code, raw) => formatCountryName(code, raw, { lang: i18n.locale, nameFormat: formatSel.value || draftConfig.nameFormat })
+            });
+            drawer.querySelectorAll('[data-stage-badge]').forEach(el => {
+                el.className = 'ls-badge ls-redirected notranslate skiptranslate';
+                el.style.minWidth = '';
+                el.innerHTML = html;
+            });
+            syncAllStudioPreviewBadges();
+        }
+
+        drawer.querySelectorAll('[data-stage-toggle]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                studioPreviewForcedMorphed = !studioPreviewForcedMorphed;
+                syncAllStudioPreviewBadges();
+            });
+        });
+        drawer.querySelectorAll('[data-stage-canvas]').forEach(cv => {
+            cv.addEventListener('mouseenter', () => {
+                clearTimeout(studioPreviewCollapseTimer);
+                studioPreviewHover = true;
+                syncAllStudioPreviewBadges();
+            });
+            cv.addEventListener('mouseleave', () => {
+                clearTimeout(studioPreviewCollapseTimer);
+                studioPreviewCollapseTimer = setTimeout(() => {
+                    studioPreviewHover = false;
+                    syncAllStudioPreviewBadges();
+                }, 120);
+            });
+        });
+        drawer.querySelectorAll('[data-stage-badge]').forEach(b => {
+            b.addEventListener('click', () => {
+                studioPreviewForcedMorphed = !studioPreviewForcedMorphed;
+                syncAllStudioPreviewBadges();
+            });
+        });
+
+        drawer.querySelectorAll('.ls-preset-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const preset = MORPH_PRESETS[btn.dataset.preset];
+                if (!preset) return;
+                Object.assign(draftConfig, preset);
+                drawer.querySelector('#cfg-bf-flag').checked = draftConfig.badgeFlag;
+                drawer.querySelector('#cfg-bf-country').checked = draftConfig.badgeCountry;
+                drawer.querySelector('#cfg-bf-city').checked = draftConfig.badgeCity;
+                drawer.querySelector('#cfg-bf-ip').checked = draftConfig.badgeIp;
+                drawer.querySelector('#cfg-bf-cloud').checked = draftConfig.badgeCloud;
+                drawer.querySelector('#cfg-bf-ping').checked = draftConfig.badgePing;
+                drawer.querySelector('#cfg-bef-flag').checked = draftConfig.badgeExpandFlag;
+                drawer.querySelector('#cfg-bef-country').checked = draftConfig.badgeExpandCountry;
+                drawer.querySelector('#cfg-bef-city').checked = draftConfig.badgeExpandCity;
+                drawer.querySelector('#cfg-bef-ip').checked = draftConfig.badgeExpandIp;
+                drawer.querySelector('#cfg-bef-cloud').checked = draftConfig.badgeExpandCloud;
+                drawer.querySelector('#cfg-bef-ping').checked = draftConfig.badgeExpandPing;
+                drawer.querySelector('#cfg-morph-trigger').value = draftConfig.badgeMorphTrigger;
+                drawer.querySelector('#cfg-morph-anim').value = draftConfig.badgeMorphAnim;
+                drawer.querySelector('#cfg-morph-style').value = draftConfig.badgeMorphStyle;
+                studioPreviewForcedMorphed = false;
+                updateLiveVisualPreview();
+            });
+        });
+
+        const bindRange = (id, valId) => {
+            const r = drawer.querySelector(id);
+            const v = drawer.querySelector(valId);
+            r.addEventListener('input', () => {
+                v.textContent = r.value;
+                updateLiveVisualPreview();
+            });
+        };
+        bindRange('#cfg-hover-delay', '#val-hover-delay');
+        bindRange('#cfg-badge-size', '#val-badge-size');
+        bindRange('#cfg-badge-radius', '#val-badge-radius');
+        bindRange('#cfg-badge-opacity', '#val-badge-opacity');
+
+        ['#cfg-bf-flag', '#cfg-bf-country', '#cfg-bf-city', '#cfg-bf-ip', '#cfg-bf-cloud', '#cfg-bf-ping',
+         '#cfg-bef-flag', '#cfg-bef-country', '#cfg-bef-city', '#cfg-bef-ip', '#cfg-bef-cloud', '#cfg-bef-ping',
+         '#cfg-ui-theme', '#cfg-badge-theme', '#cfg-morph-trigger', '#cfg-morph-anim', '#cfg-morph-style', '#cfg-trigger-style'].forEach(sel => {
+            drawer.querySelector(sel)?.addEventListener('change', updateLiveVisualPreview);
+        });
+        customColorInput.addEventListener('input', updateLiveVisualPreview);
+
+        drawer.querySelectorAll('.ls-swatch').forEach(sw => {
+            sw.addEventListener('click', () => {
+                customColorInput.value = sw.dataset.color;
+                drawer.querySelectorAll('.ls-swatch').forEach(s => s.classList.toggle('active', s === sw));
+                updateLiveVisualPreview();
+            });
+        });
+        updateLiveVisualPreview();
+
+        // Site exclude toggle
+        drawer.querySelector('#ls-toggle-site-btn')?.addEventListener('click', () => {
+            const ta = drawer.querySelector('#cfg-black');
+            const lines = ta.value.split('\n').map(s => s.trim()).filter(Boolean);
+            const idx = lines.findIndex(l => l.toLowerCase() === currentHost.toLowerCase());
+            if (idx >= 0) lines.splice(idx, 1);
+            else if (currentHost) lines.push(currentHost);
+            ta.value = lines.join('\n');
+            const nowEx = Boolean(currentHost && isBlacklistedDomain(currentHost, ta.value));
+            drawer.querySelector('#ls-toggle-site-btn').textContent = nowEx ? t('btnEnableCurrent') : t('btnExcludeCurrent');
+        });
+
+        // 196+ Language Search & Live Country Preview
+        function updateLangPreview() {
+            const rawCode = customLangInput.value.trim() || pendingSelectedLang || 'auto';
+            const effCode = rawCode === 'auto' ? detectSmartAutoLang(getNavLangs(), getDocLang()) : rawCode;
+            const fmt = formatSel.value || 'local';
+            const rtlTag = isRtlLang(effCode) ? ' <span style="padding:0 5px; border-radius:4px; background:rgba(245,158,11,0.18); color:#f59e0b; font-size:9.5px; font-weight:700;">RTL</span>' : '';
+            const samples = [
+                { code: 'TW', raw: 'Taiwan' },
+                { code: 'US', raw: 'United States' },
+                { code: 'JP', raw: 'Japan' }
+            ];
+            previewEl.innerHTML = `<div class="ls-lang-preview-row"><b>${escHtml(t('localePreviewLabel'))} (${escHtml(effCode)})${rtlTag}:</b>` +
+                samples.map(s => `<span class="ls-lang-sample">${renderCountryFlagSvg(s.code, { width: 16, height: 11, className: 'ls-flag-svg' })}<span>${escHtml(formatCountryName(s.code, s.raw, { lang: effCode, nameFormat: fmt }))}</span></span>`).join('<span style="opacity:0.4;">·</span>') +
+                `</div>`;
+            drawer.querySelectorAll('.ls-ql-btn').forEach(b => {
+                b.classList.toggle('active', b.dataset.lang === pendingSelectedLang && !customLangInput.value.trim());
+            });
+        }
+
+        function populateLanguages(filterText = '') {
+            langSelect.innerHTML = '';
+            const ft = filterText.trim().toLowerCase();
+            ALL_LANG_ITEMS.filter(l => !ft || l.search.includes(ft) || l.name.toLowerCase().includes(ft)).forEach(l => {
+                const opt = document.createElement('option');
+                opt.value = l.code;
+                opt.textContent = l.name;
+                if (l.code === pendingSelectedLang) opt.selected = true;
+                langSelect.appendChild(opt);
+            });
+            updateLangPreview();
+        }
+        populateLanguages();
+
+        drawer.querySelector('#cfg-lang-search').addEventListener('input', (e) => populateLanguages(e.target.value));
+        langSelect.addEventListener('change', () => {
+            if (langSelect.value) {
+                pendingSelectedLang = langSelect.value;
+                customLangInput.value = '';
+                updateLangPreview();
+            }
+        });
+        customLangInput.addEventListener('input', updateLangPreview);
+        formatSel.addEventListener('change', () => {
+            updateLangPreview();
+            updateLiveVisualPreview();
+        });
+        drawer.querySelectorAll('.ls-ql-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                pendingSelectedLang = btn.dataset.lang;
+                customLangInput.value = '';
+                populateLanguages(drawer.querySelector('#cfg-lang-search').value);
+            });
+        });
+
+        // Close without save cleanly reverts staged preview
+        drawer.querySelector('#ls-close-drawer')?.addEventListener('click', () => closeSettingsDrawer(true));
+
+        // Tab 4 War-Room & Data Actions
+        drawer.querySelector('#ls-studio-warroom-btn')?.addEventListener('click', async () => {
+            const res = await sendBg({ type: 'LS_OPEN_WAR_ROOM' });
+            if (!res?.opened) showToast(`🛡️ ${t('warRoomPinToast')}`);
+        });
+        drawer.querySelector('#ls-export-html-btn')?.addEventListener('click', () => exportPageReport('html'));
+        drawer.querySelector('#ls-export-csv-btn')?.addEventListener('click', () => exportPageReport('csv'));
+
+        drawer.querySelector('#ls-clear-cache-btn')?.addEventListener('click', async () => {
+            const res = await sendBg({ type: 'LS_CLEAR_CACHE' });
+            swCacheCount = res?.cacheCount ?? 0;
+            const cv = drawer.querySelector('#ls-studio-cache-val');
+            if (cv) cv.textContent = '0';
+            showToast(`🧹 ${t('toastCacheCleared')}`);
+        });
+
+        drawer.querySelector('#ls-export-cfg-btn')?.addEventListener('click', () => {
+            const json = JSON.stringify(config, null, 2);
+            copyText(json);
+            downloadTextFile(`linkscope-config-${new Date().toISOString().slice(0, 10)}.json`, json, 'application/json;charset=utf-8');
+            showToast(`📤 ${t('toastConfigCopied')}`);
+        });
+
+        const importPanel = drawer.querySelector('#ls-import-panel');
+        const importTa = drawer.querySelector('#ls-import-json-ta');
+        const importFileInp = drawer.querySelector('#ls-import-file-input');
+
+        async function applyImportedJsonText(rawText) {
+            try {
+                const parsed = JSON.parse(rawText);
+                if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Invalid');
+                const normalized = normalizeExtensionConfig(parsed);
+                const res = await sendBg({ type: 'LS_SET_CONFIG', config: normalized });
+                if (res?.ok && res.config) {
+                    config = normalizeExtensionConfig(res.config);
+                    applyI18nPayload(res.i18n);
+                    draftConfig = null;
+                    renderSettingsDrawer();
+                    resetAndRescan();
+                    showToast(`📥 ${t('toastConfigImported')}`);
+                }
+            } catch (err) {
+                showToast(`⚠️ ${t('toastConfigInvalid')}`);
+            }
+        }
+
+        drawer.querySelector('#ls-import-cfg-btn')?.addEventListener('click', () => {
+            importPanel?.classList.toggle('open');
+            if (importPanel?.classList.contains('open')) importTa?.focus();
+        });
+        drawer.querySelector('#ls-import-cancel-btn')?.addEventListener('click', () => {
+            importPanel?.classList.remove('open');
+        });
+        drawer.querySelector('#ls-import-apply-btn')?.addEventListener('click', () => {
+            if (importTa?.value?.trim()) applyImportedJsonText(importTa.value);
+        });
+        drawer.querySelector('#ls-import-file-btn')?.addEventListener('click', () => {
+            importFileInp?.click();
+        });
+        importFileInp?.addEventListener('change', async (e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            try {
+                const txt = await file.text();
+                await applyImportedJsonText(txt);
+            } finally {
+                importFileInp.value = '';
+            }
+        });
+
+        drawer.querySelector('#ls-reset-cfg-btn')?.addEventListener('click', async () => {
+            const res = await sendBg({ type: 'LS_SET_CONFIG', config: { ...DEFAULT_EXTENSION_CONFIG } });
+            if (res?.ok && res.config) {
+                config = normalizeExtensionConfig(res.config);
+                applyI18nPayload(res.i18n);
+                draftConfig = null;
+                renderSettingsDrawer();
+                resetAndRescan();
+                showToast(`🔄 ${t('toastConfigReset')}`);
+            }
+        });
+
+        // Explicit Save & Apply
+        drawer.querySelector('#ls-save-btn')?.addEventListener('click', async () => {
+            const prevStruct = `${config.badgeEnabled}|${config.badgePosition}|${config.externalOnly}|${config.filterVisual}|${config.unwrapRedirects}|${config.rewriteLinks}|${config.stripTrackers}|${config.blacklist}`;
+            const hoverDelayParsed = parseInt(drawer.querySelector('#cfg-hover-delay').value, 10);
+            const fontParsed = parseFloat(drawer.querySelector('#cfg-badge-size').value);
+            const radiusParsed = parseInt(drawer.querySelector('#cfg-badge-radius').value, 10);
+            const opacityParsed = parseInt(drawer.querySelector('#cfg-badge-opacity').value, 10);
+
+            const nextCfg = normalizeExtensionConfig({
+                ...config,
+                badgeEnabled: badgeEnableChk.checked,
+                badgeFlag: drawer.querySelector('#cfg-bf-flag').checked,
+                badgeCountry: drawer.querySelector('#cfg-bf-country').checked,
+                badgeCity: drawer.querySelector('#cfg-bf-city').checked,
+                badgeIp: drawer.querySelector('#cfg-bf-ip').checked,
+                badgeCloud: drawer.querySelector('#cfg-bf-cloud').checked,
+                badgePing: drawer.querySelector('#cfg-bf-ping').checked,
+                badgeExpandFlag: drawer.querySelector('#cfg-bef-flag').checked,
+                badgeExpandCountry: drawer.querySelector('#cfg-bef-country').checked,
+                badgeExpandCity: drawer.querySelector('#cfg-bef-city').checked,
+                badgeExpandIp: drawer.querySelector('#cfg-bef-ip').checked,
+                badgeExpandCloud: drawer.querySelector('#cfg-bef-cloud').checked,
+                badgeExpandPing: drawer.querySelector('#cfg-bef-ping').checked,
+                badgeMorphTrigger: drawer.querySelector('#cfg-morph-trigger').value,
+                badgeMorphAnim: drawer.querySelector('#cfg-morph-anim').value,
+                badgeMorphStyle: drawer.querySelector('#cfg-morph-style').value,
+                badgePosition: drawer.querySelector('#cfg-badge-pos').value,
+                hoverMode: hoverModeSel.value,
+                hoverDelay: Number.isFinite(hoverDelayParsed) ? hoverDelayParsed : 160,
+                cardDensity: drawer.querySelector('#cfg-card-density').value,
+                cardShowHops: drawer.querySelector('#cfg-cm-hops').checked,
+                cardShowCname: drawer.querySelector('#cfg-cm-cname').checked,
+                cardShowIsp: drawer.querySelector('#cfg-cm-isp').checked,
+                cardShowShodan: drawer.querySelector('#cfg-cm-shodan').checked,
+                cardShowActions: drawer.querySelector('#cfg-cm-actions').checked,
+                cardShowTips: drawer.querySelector('#cfg-cm-tips').checked,
+                uiTheme: drawer.querySelector('#cfg-ui-theme').value,
+                accentColor: safeAccentColor(customColorInput.value),
+                badgeTheme: drawer.querySelector('#cfg-badge-theme').value,
+                badgeFontSize: Number.isFinite(fontParsed) ? fontParsed : 11,
+                badgeRadius: Number.isFinite(radiusParsed) ? radiusParsed : 6,
+                badgeOpacity: Number.isFinite(opacityParsed) ? opacityParsed / 100 : 0.95,
+                triggerStyle: drawer.querySelector('#cfg-trigger-style').value,
+                unwrapRedirects: drawer.querySelector('#cfg-unwrap').checked,
+                probeShorteners: drawer.querySelector('#cfg-probe-shorteners').checked,
+                stripTrackers: drawer.querySelector('#cfg-strip-trackers').checked,
+                rewriteLinks: drawer.querySelector('#cfg-rewrite').checked,
+                filterVisual: drawer.querySelector('#cfg-filter-visual').checked,
+                externalOnly: drawer.querySelector('#cfg-external').checked,
+                detectPhishing: drawer.querySelector('#cfg-phish').checked,
+                enrichCityOnline: drawer.querySelector('#cfg-enrich-city').checked,
+                dohProvider: drawer.querySelector('#cfg-doh').value,
+                blacklist: drawer.querySelector('#cfg-black').value,
+                lang: pendingSelectedLang || 'auto',
+                customLangInput: customLangInput.value.trim(),
+                nameFormat: formatSel.value,
+                i18nRelayUrl: relayInput.value.trim()
+            });
+
+            draftConfig = null;
+            const res = await sendBg({ type: 'LS_SET_CONFIG', config: nextCfg });
+            config = res?.ok && res.config ? normalizeExtensionConfig(res.config) : nextCfg;
+            if (res?.i18n) {
+                applyI18nPayload(res.i18n);
+            } else {
+                const i18nRes = await sendBg({ type: 'LS_GET_I18N_DICT', lang: config.lang, customLangInput: config.customLangInput, navLangs: getNavLangs(), docLang: getDocLang() });
+                if (i18nRes?.ok && i18nRes.i18n) applyI18nPayload(i18nRes.i18n);
+            }
+            closeSettingsDrawer(false);
+            syncOverlayStyles(config);
+            syncBadgeStyles(config);
+            updateTriggerElement(config);
+
+            const nextStruct = `${config.badgeEnabled}|${config.badgePosition}|${config.externalOnly}|${config.filterVisual}|${config.unwrapRedirects}|${config.rewriteLinks}|${config.stripTrackers}|${config.blacklist}`;
+            if (prevStruct !== nextStruct) resetAndRescan();
+            else refreshAllBadgesInPlace();
+
+            showToast(`✅ ${t('toastSettingsSaved')} (${i18n.locale})`);
+        });
+    }
+
+    function openSettingsDrawer() {
+        renderSettingsDrawer();
+        drawer.style.display = 'flex';
+    }
+
+    // Draggable Floating Trigger (`chrome.storage.local` persistence — NEVER sync!)
+    let isDraggingTrigger = false;
+    let dragStartX = 0, dragStartY = 0, initialLeft = 0, initialTop = 0, hasMovedTrigger = false;
+
+    async function hydrateTriggerPosAndOnboarding() {
+        try {
+            if (chrome.storage?.local) {
+                const res = await chrome.storage.local.get([LOCAL_TRIGGER_POS_KEY, LOCAL_ONBOARDING_KEY]);
+                const pos = res && res[LOCAL_TRIGGER_POS_KEY];
+                if (pos && pos.left && pos.top) {
+                    triggerEl.style.left = pos.left;
+                    triggerEl.style.top = pos.top;
+                    triggerEl.style.right = 'auto';
+                    triggerEl.style.bottom = 'auto';
+                } else {
+                    triggerEl.style.right = '20px';
+                    triggerEl.style.bottom = '20px';
+                }
+                onboardingDismissed = Boolean(res && res[LOCAL_ONBOARDING_KEY]);
+                return;
+            }
+        } catch (e) {}
+        triggerEl.style.right = '20px';
+        triggerEl.style.bottom = '20px';
+    }
+
+    triggerEl.addEventListener('mousedown', (e) => {
+        if ((config.triggerStyle || 'dock') === 'dock') return;
+        isDraggingTrigger = true;
+        hasMovedTrigger = false;
+        dragStartX = e.clientX;
+        dragStartY = e.clientY;
+        const rect = triggerEl.getBoundingClientRect();
+        initialLeft = rect.left;
+        initialTop = rect.top;
+        triggerEl.style.transition = 'none';
+    });
+
+    window.addEventListener('mousemove', (e) => {
+        if (!isDraggingTrigger) return;
+        const dx = e.clientX - dragStartX;
+        const dy = e.clientY - dragStartY;
+        if (Math.abs(dx) > 3 || Math.abs(dy) > 3) hasMovedTrigger = true;
+        const newX = Math.max(8, Math.min(window.innerWidth - triggerEl.offsetWidth - 8, initialLeft + dx));
+        const newY = Math.max(8, Math.min(window.innerHeight - triggerEl.offsetHeight - 8, initialTop + dy));
+        triggerEl.style.left = `${newX}px`;
+        triggerEl.style.top = `${newY}px`;
+        triggerEl.style.right = 'auto';
+        triggerEl.style.bottom = 'auto';
+    });
+
+    window.addEventListener('mouseup', () => {
+        if (!isDraggingTrigger) return;
+        isDraggingTrigger = false;
+        triggerEl.style.transition = 'opacity 0.18s ease, transform 0.18s ease, border-color 0.18s ease';
+        if (hasMovedTrigger) {
+            try {
+                if (chrome.storage?.local) {
+                    chrome.storage.local.set({
+                        [LOCAL_TRIGGER_POS_KEY]: { left: triggerEl.style.left, top: triggerEl.style.top }
+                    });
+                }
+            } catch (e) {}
+        }
+    });
+
+    triggerEl.addEventListener('click', () => {
+        if (hasMovedTrigger) { hasMovedTrigger = false; return; }
+        if (drawer.style.display === 'flex') closeSettingsDrawer(true);
+        else openSettingsDrawer();
+    });
+
+    // ---------------------------------------------------------------------------
+    // Viewport-Batched Link Scanner (Bug Fix #4: Decoupled from badgeEnabled=false!)
     // ---------------------------------------------------------------------------
     let scanGen = 0;
 
     async function processLink(link) {
-        if (!config.badgeEnabled || !link || !link.isConnected) return;
+        if (!link || !link.isConnected) return;
         if (link.dataset.lsExtProcessed) return;
         const myGen = scanGen;
         link.dataset.lsExtProcessed = 'true';
 
-        const isStale = () => (
-            myGen !== scanGen || !config.badgeEnabled || !link.isConnected || Boolean(link._lsBadgeHost && link._lsBadgeHost.isConnected)
-        );
-        if (isImpureVisualLink(link)) return;
-
-        const rawHref = getLinkHref(link);
-        const resolved = resolveUrlStatic(rawHref, {
-            baseHref: window.location.href,
-            unwrapRedirects: config.unwrapRedirects !== false,
-            stripTrackers: config.stripTrackers !== false,
-            expandedUrl: link.dataset?.expandedUrl || link.dataset?.fullUrl || ''
-        });
+        const isStale = () => (myGen !== scanGen || !link.isConnected);
+        const resolved = resolveLinkStaticFromEl(link);
         if (isStale() || !resolved || !shouldProcessTarget(resolved.finalDomain)) return;
-        resolved.rawUrl = rawHref;
+
+        // Always sanitize links (even impure visual links & even when badgeEnabled === false!)
         sanitizeLinkElement(link, resolved);
 
+        const isImpure = isImpureVisualLink(link);
         let seenBlock = null;
         let seenNorm = '';
-        if (config.filterVisual) {
+        let skipBadgeDuplicate = false;
+
+        if (!isImpure && config.filterVisual) {
             const block = link.closest('.MjjYud, .g, .tF2Cxc, article');
             if (block) {
                 const norm = resolved.cleanUrl || resolved.finalUrl;
-                if (block._lsExtSeenUrls && block._lsExtSeenUrls.has(norm)) return;
-                if (!block._lsExtSeenUrls) block._lsExtSeenUrls = new Set();
-                block._lsExtSeenUrls.add(norm);
-                seenBlock = block;
-                seenNorm = norm;
+                if (block._lsExtSeenUrls && block._lsExtSeenUrls.has(norm)) {
+                    skipBadgeDuplicate = true;
+                } else {
+                    if (!block._lsExtSeenUrls) block._lsExtSeenUrls = new Set();
+                    block._lsExtSeenUrls.add(norm);
+                    seenBlock = block;
+                    seenNorm = norm;
+                }
             }
+        }
+
+        // Skip redundant DoH/SW resolution for duplicate visual links inside the same card if already cached
+        if (isImpure && !config.badgeEnabled && domainCache.has(resolved.finalDomain)) {
+            queueIntelReport(resolved, domainCache.get(resolved.finalDomain));
+            return;
         }
 
         const bgRes = await sendBg({ type: 'LS_RESOLVE_DOMAIN', domain: resolved.finalDomain, enrichCity: false });
         if (isStale()) return;
         const rawInfo = bgRes?.ok ? bgRes.info : null;
 
-        // Clear processed marker AND dedup URL reservation on transient failure / SW wakeup / transient geo miss so link is never permanently abandoned
         if (!rawInfo || !rawInfo.ip || (!rawInfo.code && !isPrivateOrLocalIp(rawInfo.ip))) {
             if (seenBlock && seenNorm && seenBlock._lsExtSeenUrls) {
                 seenBlock._lsExtSeenUrls.delete(seenNorm);
@@ -6117,23 +5705,18 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
             }
             return;
         }
-        if (!rawInfo.code) return; // Private IP: no country flag badge needed
 
-        // Merge without downgrading already-enriched city/shodan from concurrent requests
         const info = mergeDomainCacheEntry(resolved.finalDomain, rawInfo);
+        // Always feed War-Room & Toolbar telemetry even when badgeEnabled === false!
         queueIntelReport(resolved, info);
 
-        const host = createShadowBadgeHost(link, resolved, info);
-        const heading = link.querySelector('h1, h2, h3, h4');
-        if (heading) {
-            if (config.badgePosition === 'before') heading.prepend(host);
-            else heading.appendChild(host);
-        } else {
-            if (config.badgePosition === 'before') link.before(host);
-            else link.after(host);
-        }
+        // Only mount inline Shadow DOM badge when badgeEnabled is true, link is visually pure, not duplicate, and has country code
+        if (!config.badgeEnabled || isImpure || skipBadgeDuplicate || !info.code) return;
+        if (link._lsBadgeHost && link._lsBadgeHost.isConnected) return;
 
-        // Smart Hybrid City Enrichment: when resting mode explicitly enables City, enrich asynchronously & broadcast to all matching badges
+        const host = createShadowBadgeHost(link, resolved, info);
+        insertBadgeHostForLink(link, host);
+
         if (needsRestingCity(config) && (!info.city || info.city === '-')) {
             requestCityEnrichment(resolved.finalDomain);
         }
@@ -6153,7 +5736,6 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
 
     function flushObservedLinks() {
         idleScheduled = false;
-        if (!config.badgeEnabled) { pendingLinks.clear(); return; }
         const batch = Array.from(pendingLinks).slice(0, 80);
         for (const link of batch) {
             pendingLinks.delete(link);
@@ -6173,7 +5755,6 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
     }
 
     function scanPageLinks() {
-        if (!config.badgeEnabled) return;
         document.querySelectorAll('a[href]:not([data-ls-ext-observed])').forEach(link => {
             link.dataset.lsExtObserved = 'true';
             pendingLinks.add(link);
@@ -6183,8 +5764,9 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
 
     function refreshAllBadgesInPlace() {
         closeMorphOverlay(true);
-        syncBadgeStyles();
-        syncOverlayStyles();
+        syncBadgeStyles(config);
+        syncOverlayStyles(config);
+        updateTriggerElement(config);
         if (!config.badgeEnabled) {
             for (const host of Array.from(badgeHosts)) {
                 if (host._lsLink && host._lsLink._lsBadgeHost === host) delete host._lsLink._lsBadgeHost;
@@ -6216,18 +5798,16 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
         closeMorphOverlay(true);
         pendingLinks.clear();
         try { linkObserver.disconnect(); } catch (e) {}
-        syncBadgeStyles();
-        syncOverlayStyles();
+        syncBadgeStyles(config);
+        syncOverlayStyles(config);
+        updateTriggerElement(config);
         for (const host of Array.from(badgeHosts)) {
             if (host._lsLink && host._lsLink._lsBadgeHost === host) delete host._lsLink._lsBadgeHost;
             host.remove();
         }
         badgeHosts.clear();
         document.querySelectorAll('a[data-ls-ext-orig-href]').forEach(a => {
-            if (typeof a.href === 'string' && a.dataset.lsExtOrigHref && a.dataset.lsExtCleanHref && a.href === a.dataset.lsExtCleanHref) {
-                a.href = a.dataset.lsExtOrigHref;
-            }
-            delete a.dataset.lsExtCleanHref;
+            restoreOriginalLinkHref(a);
         });
         document.querySelectorAll('a[data-ls-ext-observed], a[data-ls-ext-processed]').forEach(a => {
             delete a.dataset.lsExtObserved;
@@ -6239,22 +5819,51 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
         scanPageLinks();
     }
 
-    // Listen for live config updates, enriched domain city broadcasts, rescan & copy commands
+    // Listen ONLY to privileged Extension Service Worker / Popup messages (NEVER webpage window events!)
     chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (!msg || typeof msg !== 'object') return false;
         if (msg.type === 'LS_CONFIG_UPDATED' && msg.config) {
             const prevStruct = `${config.badgeEnabled}|${config.badgePosition}|${config.externalOnly}|${config.filterVisual}|${config.unwrapRedirects}|${config.rewriteLinks}|${config.stripTrackers}|${config.blacklist}`;
             config = normalizeExtensionConfig(msg.config);
-            i18n = createTranslator(config.lang);
+            if (msg.i18n) {
+                applyI18nPayload(msg.i18n);
+            } else {
+                sendBg({ type: 'LS_GET_I18N_DICT', lang: config.lang, customLangInput: config.customLangInput, navLangs: getNavLangs(), docLang: getDocLang() })
+                    .then(r => { if (r?.ok && r.i18n) { applyI18nPayload(r.i18n); refreshAllBadgesInPlace(); } });
+            }
             const nextStruct = `${config.badgeEnabled}|${config.badgePosition}|${config.externalOnly}|${config.filterVisual}|${config.unwrapRedirects}|${config.rewriteLinks}|${config.stripTrackers}|${config.blacklist}`;
             if (prevStruct !== nextStruct) resetAndRescan();
             else refreshAllBadgesInPlace();
+            if (drawer.style.display === 'flex' && !draftConfig) renderSettingsDrawer();
+            sendResponse({ ok: true });
+        } else if (msg.type === 'LS_I18N_UPDATED' && msg.i18n) {
+            applyI18nPayload(msg.i18n);
+            refreshAllBadgesInPlace();
+            if (drawer.style.display === 'flex') renderSettingsDrawer();
             sendResponse({ ok: true });
         } else if (msg.type === 'LS_DOMAIN_ENRICHED' && msg.domain && msg.info) {
             applyEnrichedDomainInfo(msg.domain, msg.info);
             sendResponse({ ok: true });
+        } else if (msg.type === 'LS_CLEAR_PAGE_CACHE') {
+            // BUG FIX #3: Cross-tab full page cache invalidation & rescan!
+            domainCache.clear();
+            shortenerCache.clear();
+            cityEnrichInflight.clear();
+            swCacheCount = 0;
+            resetAndRescan();
+            sendResponse({ ok: true });
         } else if (msg.type === 'LS_RESCAN') {
             resetAndRescan();
+            sendResponse({ ok: true });
+        } else if (msg.type === 'LS_OPEN_STUDIO') {
+            openSettingsDrawer();
+            sendResponse({ ok: true });
+        } else if (msg.type === 'LS_TOGGLE_STUDIO') {
+            if (drawer.style.display === 'flex') closeSettingsDrawer(true);
+            else openSettingsDrawer();
+            sendResponse({ ok: true });
+        } else if (msg.type === 'LS_EXPORT_HTML_WARROOM') {
+            exportPageReport('html');
             sendResponse({ ok: true });
         } else if (msg.type === 'LS_COPY_TEXT' && msg.text) {
             copyText(msg.text);
@@ -6298,13 +5907,21 @@ function createTranslator(configuredLang = 'auto', navOverride = null) {
 
     // Boot
     (async () => {
-        const res = await sendBg({ type: 'LS_GET_CONFIG' });
+        await hydrateTriggerPosAndOnboarding();
+        const res = await sendBg({
+            type: 'LS_GET_CONFIG',
+            navLangs: getNavLangs(),
+            docLang: getDocLang()
+        });
         if (res?.ok && res.config) {
             config = normalizeExtensionConfig(res.config);
         }
-        i18n = createTranslator(config.lang);
-        syncBadgeStyles();
-        syncOverlayStyles();
+        if (res?.dbStats?.rangeCount) swDbRangeCount = res.dbStats.rangeCount;
+        if (typeof res?.cacheCount === 'number') swCacheCount = res.cacheCount;
+        applyI18nPayload(res?.i18n || null);
+        syncBadgeStyles(config);
+        syncOverlayStyles(config);
+        updateTriggerElement(config);
         scanPageLinks();
         domObserver.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['href'] });
     })();

@@ -31,6 +31,7 @@ export const DEFAULT_EXTENSION_CONFIG = Object.freeze({
     badgeFontSize: 11,
     badgeRadius: 6,
     badgeOpacity: 0.95,
+    triggerStyle: 'dock',         // 'dock' | 'pill' | 'dot' | 'hidden'
 
     // Redirects, network & security
     dohProvider: 'google',        // 'google' | 'cloudflare' | 'dohpub'
@@ -46,8 +47,23 @@ export const DEFAULT_EXTENSION_CONFIG = Object.freeze({
 
     // Localization
     lang: 'auto',
-    nameFormat: 'local'           // 'local' | 'bilingual' | 'en' | 'code'
+    customLangInput: '',          // Optional custom BCP-47 tag (e.g. zh-HK, ar-EG, gsw)
+    nameFormat: 'local',          // 'local' | 'bilingual' | 'en' | 'code'
+    i18nRelayUrl: ''              // Optional user-configured HTTPS translation relay URL (Phase 3 / custom dialects)
 });
+
+export function safeHttpsRelayUrl(url) {
+    if (typeof url !== 'string') return '';
+    const trimmed = url.trim().slice(0, 256);
+    if (!trimmed) return '';
+    try {
+        const u = new URL(trimmed);
+        if (u.protocol !== 'https:') return '';
+        return u.toString();
+    } catch (e) {
+        return '';
+    }
+}
 
 export function normalizeExtensionConfig(raw) {
     const safeRaw = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
@@ -66,9 +82,17 @@ export function normalizeExtensionConfig(raw) {
     if (!['local', 'bilingual', 'en', 'code'].includes(merged.nameFormat)) merged.nameFormat = 'local';
     if (!['auto', 'obsidian', 'frosted', 'cyber', 'minimal'].includes(merged.uiTheme)) merged.uiTheme = 'auto';
     if (!['auto', 'dark', 'light', 'glass'].includes(merged.badgeTheme)) merged.badgeTheme = 'auto';
+    if (!['dock', 'pill', 'dot', 'hidden'].includes(merged.triggerStyle)) merged.triggerStyle = 'dock';
     if (!merged.badgeEnabled && merged.hoverMode === 'badge_only') merged.hoverMode = 'always';
     if (typeof merged.blacklist !== 'string') merged.blacklist = DEFAULT_EXTENSION_CONFIG.blacklist;
     if (typeof merged.lang !== 'string' || !merged.lang.trim()) merged.lang = 'auto';
+    else merged.lang = merged.lang.trim().slice(0, 32);
+    if (typeof merged.customLangInput !== 'string') merged.customLangInput = '';
+    else {
+        const cleanedCustom = merged.customLangInput.trim().slice(0, 32);
+        merged.customLangInput = /^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(cleanedCustom) ? cleanedCustom : '';
+    }
+    merged.i18nRelayUrl = safeHttpsRelayUrl(merged.i18nRelayUrl);
     merged.accentColor = safeAccentColor(merged.accentColor);
 
     const numDelay = Number(merged.hoverDelay);

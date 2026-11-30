@@ -19,5 +19,17 @@
   },
   "ctxCopyMdCard": {
     "message": "複製 LinkScope Markdown 資安審查卡"
+  },
+  "ctxOpenStudio": {
+    "message": "開啟頁面內建設定工作室 (Alt+S)"
+  },
+  "ctxExportHtml": {
+    "message": "匯出互動式 HTML 情報戰情室"
+  },
+  "ctxClearCache": {
+    "message": "清除 LinkScope 快取"
+  },
+  "cmdToggleStudio": {
+    "message": "切換 LinkScope 頁面內建工作室"
   }
 }

@@ -1,6 +1,6 @@
 {
   "name": "@linkscope/core",
-  "version": "2.2.1",
+  "version": "2.3.0",
   "type": "module",
   "description": "Shared zero-dependency pure JS core engine for LinkScope (UserScript, MV3 Extension, Cloud War-Room)",
   "main": "./src/index.js",

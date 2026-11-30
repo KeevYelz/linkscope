@@ -19,5 +19,17 @@
   },
   "ctxCopyMdCard": {
     "message": "LinkScope Markdown セキュリティカードをコピー"
+  },
+  "ctxOpenStudio": {
+    "message": "ページ内設定スタジオを開く (Alt+S)"
+  },
+  "ctxExportHtml": {
+    "message": "HTML 戦情室レポートを出力"
+  },
+  "ctxClearCache": {
+    "message": "LinkScope キャッシュを削除"
+  },
+  "cmdToggleStudio": {
+    "message": "LinkScope ページ内スタジオを切替"
   }
 }

@@ -14,8 +14,8 @@ function createMockEl(tag) {
     dataset: {},
     classList: {
       _set: new Set(),
-      add: function (c) { this._set.add(c); },
-      remove: function (c) { this._set.delete(c); },
+      add: function (...cls) { for (const c of cls) this._set.add(c); },
+      remove: function (...cls) { for (const c of cls) this._set.delete(c); },
       toggle: function (c, force) {
         if (force === undefined) {
           if (this._set.has(c)) this._set.delete(c);
@@ -170,13 +170,15 @@ const instrumentedCode = code.replace(
       card,
       drawer,
       shadowStyle,
-      badgeStyleEl
+      badgeStyleEl,
+      isCapYielded,
+      yieldedCaps
     };`
 );
 
 (async function runAllUnitTests() {
-  console.log('=== [1/13] Checking v2.2.1 Metadata, Localization & Pure Zero-Antifeature Compliance ===');
-  assert(code.includes('// @version      2.2.1'), 'Version must be 2.2.1');
+  console.log('=== [1/14] Checking v2.3.0 Metadata, Localization & Pure Zero-Antifeature Compliance ===');
+  assert(code.includes('// @version      2.3.0'), 'Version must be 2.3.0');
   assert(code.includes('// @namespace    https://greasyfork.org/scripts/604584'), 'Namespace must match GreasyFork #604584');
   assert(code.includes('// @author       KeevYelz'), 'Author must be KeevYelz');
 
@@ -703,7 +705,7 @@ const instrumentedCode = code.replace(
   const origTheme = T.config.uiTheme;
   const origAccent = T.config.accentColor;
   T.renderSettingsDrawer();
-  assert(!T.drawer.innerHTML.includes('v2.2.1') && !T.drawer.innerHTML.includes('v2.2.0') && !T.drawer.innerHTML.includes('v2.1.1') && !T.drawer.innerHTML.includes('v2.1.0') && !T.drawer.innerHTML.includes('v2.0.0') && !T.drawer.innerHTML.includes('v1.0.0'), 'Drawer UI must display zero version strings');
+  assert(!T.drawer.innerHTML.includes('v2.3.0') && !T.drawer.innerHTML.includes('v2.2.1') && !T.drawer.innerHTML.includes('v2.2.0') && !T.drawer.innerHTML.includes('v2.1.1') && !T.drawer.innerHTML.includes('v2.1.0') && !T.drawer.innerHTML.includes('v2.0.0') && !T.drawer.innerHTML.includes('v1.0.0'), 'Drawer UI must display zero version strings');
   assert(!T.drawer.innerHTML.includes('ad.a-ads.com') && !T.drawer.innerHTML.includes('$200 Cloud Credit'), 'Drawer must contain zero ads or affiliate promos');
   assert(T.drawer.innerHTML.includes('<svg class="ls-flag-svg ls-flag-sm"') && !T.drawer.innerHTML.includes('🇹🇼'), 'Drawer quick-language buttons must use inline SVG vector flags');
   assert(T.drawer.innerHTML.includes(T.PRODUCT_LINKS.extensionWaitlist), 'Drawer must include Native Extension waitlist link');
@@ -1077,7 +1079,68 @@ const instrumentedCode = code.replace(
 
   console.log('✓ Kinetic Adaptive Morphing Badge (Normal/Expanded diff, asymmetric swap, presets & normalization) verified.');
 
-  console.log('\n🎉 ALL 13 UNIT & REGRESSION SUITES PASSED (100%)!');
+  console.log('=== [14/14] Testing v2.3.0 Mutual-DLC Protocol, Translator-Exclusion Shield, GeoIP IP Guard & Editable Alt+S Guard ===');
+  // 14a. Translator-Exclusion Shield on badges & CSS
+  const shieldBadge = createMockEl('span');
+  T.updateBadgeContent(shieldBadge, { ip: '3.169.55.118', code: 'tw', rawCountry: 'Taiwan', city: 'Taipei', provider: { name: 'AWS', icon: '🟨' }, ping: 123 });
+  assert.strictEqual(shieldBadge.getAttribute('translate'), 'no', 'UserScript badge must carry translate="no"');
+  assert.strictEqual(shieldBadge.getAttribute('data-no-translation'), 'true', 'UserScript badge must carry data-no-translation="true"');
+  assert(shieldBadge.classList.contains('notranslate') && shieldBadge.classList.contains('skiptranslate'), 'UserScript badge must include notranslate & skiptranslate');
+  assert(shieldBadge.innerHTML.includes('translate="no"'), 'Badge inner segments must carry translate="no"');
+  assert(T.badgeStyleEl.textContent.includes('.immersive-translate-target-wrapper'), 'UserScript badge CSS must defensively suppress bilingual translator wrappers');
+
+  // 14b. queryGeoIP() IP-mismatch rejection (prevents requester IP/city from poisoning queried AWS US IP!)
+  xhrResponder = (opts) => {
+    Promise.resolve().then(() => {
+      if (opts.url.includes('ipwho.is/3.169.55.118')) {
+        opts.onload({ responseText: JSON.stringify({ success: true, ip: '114.32.10.20', country_code: 'TW', country: 'Taiwan', city: 'Taipei', connection: { isp: 'HiNet', asn: 3462 } }) });
+      } else if (opts.url.includes('free.freeipapi.com/api/v1/json/3.169.55.118')) {
+        opts.onload({ responseText: JSON.stringify({ ipAddress: '3.169.55.118', countryCode: 'US', countryName: 'United States', cityName: 'Ashburn', asn: '16509', asnOrganization: 'Amazon.com' }) });
+      }
+    });
+    return { abort: () => {} };
+  };
+  const checkedGeo = await T.queryGeoIP('3.169.55.118');
+  assert.strictEqual(checkedGeo.code, 'us', 'UserScript queryGeoIP must reject mismatched ipwho.is IP and fall back to matching freeipapi');
+  assert.strictEqual(checkedGeo.city, 'Ashburn');
+
+  // 14c. Editable-field Alt+S guard
+  T.closeSettingsDrawer(true);
+  T.drawer.style.display = 'none';
+  const keydownHandlers = sandbox.__listeners['keydown'] || [];
+  let altSPreventedInInput = false;
+  for (const fn of keydownHandlers) {
+    fn({ altKey: true, ctrlKey: false, metaKey: false, key: 's', target: { tagName: 'INPUT' }, preventDefault: () => { altSPreventedInInput = true; } });
+  }
+  assert.strictEqual(altSPreventedInInput, false, 'Alt+S inside <input> must NOT intercept keystroke');
+  assert.strictEqual(T.drawer.style.display, 'none', 'Alt+S inside <input> must NOT open Settings Drawer');
+
+  // 14d. Capability-Negotiated Mutual-DLC Protocol: Full yield + __LINKSCOPE_USER_DLC_HOOKS__ invocation
+  const dlcFullSandbox = createSandbox();
+  dlcFullSandbox.document.documentElement.dataset.linkscopeExt = 'active';
+  dlcFullSandbox.document.documentElement.dataset.linkscopeExtCaps = 'badges,card,drawer,i18n-196,jit-sanitize,warroom,offline-geoip';
+  dlcFullSandbox.document.documentElement.dataset.linkscopeExtVersion = '2.3.0';
+  const hookPayloads = [];
+  dlcFullSandbox.__LINKSCOPE_USER_DLC_HOOKS__ = [(ctx) => hookPayloads.push(ctx)];
+  vm.createContext(dlcFullSandbox);
+  vm.runInContext(instrumentedCode, dlcFullSandbox);
+  assert.strictEqual(dlcFullSandbox.__LS_TEST__, undefined, 'Full overlapping Extension caps must yield UserScript core cleanly');
+  assert.strictEqual(dlcFullSandbox.__LINKSCOPE_DLC_STATUS__?.mode, 'dlc-standby');
+  assert.strictEqual(hookPayloads.length, 1, 'User-defined DLC hooks must still be invoked in dlc-standby mode');
+  assert(hookPayloads[0].extCaps.includes('i18n-196') && hookPayloads[0].extVersion === '2.3.0');
+
+  // 14e. Partial capability yield (Extension only advertises `badges`, UserScript yields badges while keeping `drawer` active)
+  const dlcPartialSandbox = createSandbox();
+  dlcPartialSandbox.document.documentElement.dataset.linkscopeExtCaps = 'badges,jit-sanitize';
+  vm.createContext(dlcPartialSandbox);
+  vm.runInContext(instrumentedCode, dlcPartialSandbox);
+  assert(dlcPartialSandbox.__LS_TEST__, 'Partial Extension caps must allow non-overlapping UserScript modules to boot');
+  assert.strictEqual(dlcPartialSandbox.__LS_TEST__.isCapYielded('badges'), true);
+  assert.strictEqual(dlcPartialSandbox.__LS_TEST__.isCapYielded('jit-sanitize'), true);
+  assert.strictEqual(dlcPartialSandbox.__LS_TEST__.isCapYielded('drawer'), false);
+  console.log('✓ v2.3.0 Mutual-DLC protocol (full + partial yield + hooks), Translator shield, GeoIP IP guard & editable Alt+S guard verified.');
+
+  console.log('\n🎉 ALL 14 UNIT & REGRESSION SUITES PASSED (100%)!');
 })().catch((err) => {
   console.error('\n❌ UNIT TEST FAILED:', err);
   process.exit(1);

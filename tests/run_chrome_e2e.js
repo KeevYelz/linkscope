@@ -315,6 +315,7 @@ const htmlContent = `<!DOCTYPE html>
         const preSpaRedirHref = lnkRedir.href;
         const preResetHeadingBadgeInsideH3 = Boolean(lnkHeading._lsBadge && lnkHeadingH3.contains(lnkHeading._lsBadge));
         const preResetPhishFlagged = lnkPhish._lsBadge ? lnkPhish._lsBadge.classList.contains('ls-phishing') : false;
+        const preResetBadgeNoTranslate = Boolean(lnkAmazon._lsBadge && lnkAmazon._lsBadge.getAttribute('translate') === 'no' && lnkAmazon._lsBadge.classList.contains('notranslate') && lnkAmazon._lsBadge.getAttribute('data-no-translation') === 'true');
 
         // 5b. Test Zero-Reflow Detached Overlay Morphing Badge at Narrow Line-Wrap Boundary (normal + cyber_swap)
         const narrowBadge = lnkNarrow._lsBadge;
@@ -457,7 +458,8 @@ const htmlContent = `<!DOCTYPE html>
           xssBlockedCompletely: window.__LS_XSS_FIRED === false && xssCardHasImgTag === false,
           raceCardShowsFastOnly,
           drawerDraftPreviewCleanRevert: configUnmutatedDuringPreview && previewAppliedToShadow && revertedAfterClose,
-          drawerPureNoAdsNoVersion: !E.drawer.innerHTML.includes('ad.a-ads.com') && !E.drawer.innerHTML.includes('v2.2.1') && !E.drawer.innerHTML.includes('v2.2.0') && !E.drawer.innerHTML.includes('v2.1.1') && !E.drawer.innerHTML.includes('v2.1.0') && !E.drawer.innerHTML.includes('v2.0.0') && E.drawer.innerHTML.includes('#native-mv3-extension') && E.drawer.innerHTML.includes('原生擴充套件'),
+          drawerPureNoAdsNoVersion: !E.drawer.innerHTML.includes('ad.a-ads.com') && !E.drawer.innerHTML.includes('v2.3.0') && !E.drawer.innerHTML.includes('v2.2.1') && !E.drawer.innerHTML.includes('v2.2.0') && !E.drawer.innerHTML.includes('v2.1.1') && !E.drawer.innerHTML.includes('v2.1.0') && !E.drawer.innerHTML.includes('v2.0.0') && E.drawer.innerHTML.includes('#native-mv3-extension') && E.drawer.innerHTML.includes('原生擴充套件'),
+          badgeHasNoTranslateShield: preResetBadgeNoTranslate,
           warRoomPureAndEscaped: !reportHtml.includes('ad.a-ads.com') && !reportHtml.includes('whois365.com') && !reportHtml.includes('flagcdn.com') && !reportHtml.includes('<img src=x onerror') && reportHtml.includes('<svg class="ls-flag-svg ls-flag-md"')
         };
         document.getElementById('e2e-results').textContent = JSON.stringify(report);
@@ -525,6 +527,7 @@ assert.strictEqual(result.xssBlockedCompletely, true, 'XSS payloads in GeoIP/Sho
 assert.strictEqual(result.raceCardShowsFastOnly, true, 'Slow Link A resolution arriving late must NOT overwrite fast Link B hover card');
 assert.strictEqual(result.drawerDraftPreviewCleanRevert, true, 'Settings live preview must stage in draftConfig and revert cleanly on close without Save');
 assert.strictEqual(result.drawerPureNoAdsNoVersion, true, 'Settings drawer must have zero A-Ads, zero version strings, and include Native Extension waitlist link');
+assert.strictEqual(result.badgeHasNoTranslateShield, true, 'UserScript inline badges must carry translate="no", notranslate, and data-no-translation="true"');
 assert.strictEqual(result.warRoomPureAndEscaped, true, 'Exported HTML War-Room must be 100% pure, XSS-escaped, and free of A-Ads / whois365 / flagcdn');
 
-console.log('\n🚀 REAL CHROMIUM HEADLESS v2.1.1 E2E VERIFICATION PASSED (100%)!');
+console.log('\n🚀 REAL CHROMIUM HEADLESS v2.3.0 E2E VERIFICATION PASSED (100%)!');

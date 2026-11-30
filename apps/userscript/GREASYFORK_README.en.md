@@ -13,7 +13,7 @@
 - **Zero Ads & Zero Affiliate Injection**: Never injects banners, iframes, or affiliate tags into page links.
 - **Zero Wildcard `@connect *`**: Explicitly restricted to transparent public infrastructure APIs only (`dns.google`, `cloudflare-dns.com`, `doh.pub`, `ipwho.is`, `free.freeipapi.com`, `internetdb.shodan.io`, the 5 RIR RDAP registries, and `translate.googleapis.com`).
 - **Cookie-Safe & Scroll-Safe Networking**: Every API call uses `anonymous: true` so your cookies are never leaked. Shorteners (`bit.ly`, `t.co`, `reurl.cc`, etc.) are **never probed in the background while scrolling** — only on-demand when you explicitly hover or click, while `youtu.be` and `redd.it` resolve statically with zero HTTP requests.
-- **Seamless Native Extension Coexistence**: If you also install the LinkScope Native MV3 Extension, the UserScript automatically detects it via cross-world Auto-Yield so you never see duplicate badges or double hover cards.
+- **Capability-Negotiated Mutual-DLC Coexistence**: If you also install the LinkScope Native MV3 Extension (`v2.3.0`), the UserScript reads the one-way `data-linkscope-ext-caps` capability protocol and cleanly yields every overlapping UI/DOM module (0 duplicate badges, 0 fighting) while allowing non-overlapping custom DLC hooks to coexist cleanly.
 
 ---
 
@@ -64,6 +64,11 @@ Want **0ms local offline GeoIP/ASN resolution** (`1.41 MB` global BGP index with
 - **`Esc`**: Close pinned Hover Card, detached Morph Overlay, or Settings Drawer (reverts unsaved visual previews)
 
 ---
+
+### 📋 Changelog — `v2.3.0` (Capability-Negotiated Mutual-DLC Protocol, Translator Shield & GeoIP Consistency)
+- **NEW**: Upgraded cross-world Extension coexistence to a safe one-way **Capability-Negotiated Mutual-DLC Protocol** (`data-linkscope-ext-caps` + `linkscope:ext-ready` capabilities payload), yielding every overlapping module cleanly with zero conflict while keeping non-overlapping UserScript DLC hooks cleanly composable.
+- **FIX**: Added **Translator-Exclusion Shield** (`translate="no"`, `notranslate`, `skiptranslate`, plus defensive CSS) across all badges, hover cards, and studio drawer so external bilingual webpage translators (e.g., Immersive Translate) never corrupt badge latency (`123ms 123毫秒`) or telemetry text.
+- **FIX**: Validated GeoIP response IP consistency (`data.ip` / `data.ipAddress` matching queried IP) and ignored editable `<input>`/`<textarea>`/`[contenteditable]` targets on `Alt+S`.
 
 ### 📋 Changelog — `v2.2.1` (Zero-Reflow Detached Morph & Extension Auto-Yield)
 - **FIX (P0)**: Permanently eliminated the high-speed badge morph oscillation / ghosting loop on narrow wrapping lines by redesigning morph expansion into a **Zero-Reflow Detached Shadow DOM Floating Overlay** (`0px` shift on resting badges, `min-width >= resting width` even for `cyber_swap` presets, `inset box-shadow` for `Prism` rail, viewport edge clamping, scroll/resize sync, hover hysteresis, and unified Hover Card corridor).

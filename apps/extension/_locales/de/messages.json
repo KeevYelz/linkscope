@@ -19,5 +19,17 @@
   },
   "ctxCopyMdCard": {
     "message": "LinkScope Markdown-Sicherheitskarte kopieren"
+  },
+  "ctxOpenStudio": {
+    "message": "In-Page-Studio öffnen (Alt+S)"
+  },
+  "ctxExportHtml": {
+    "message": "HTML-War-Room exportieren"
+  },
+  "ctxClearCache": {
+    "message": "LinkScope-Cache leeren"
+  },
+  "cmdToggleStudio": {
+    "message": "LinkScope In-Page-Studio umschalten"
   }
 }

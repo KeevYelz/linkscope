@@ -125,13 +125,16 @@ export function isBlacklistedDomain(hostname, blacklistStr = '') {
  * Compute a deterministic 0–100 Risk Score and categorical risk tier for an inspected link.
  * Returns { score, level: 'safe'|'low'|'medium'|'high'|'critical', signals: string[] }
  */
-export function computeLinkRisk({ domain = '', url = '', isPhish = false, shodan = null, isRedirect = false, hopsCount = 1, strippedCount = 0 } = {}) {
+export function computeLinkRisk({ domain = '', url = '', isPhish = undefined, detectPhishing = true, shodan = null, isRedirect = false, hopsCount = 1, strippedCount = 0 } = {}) {
     let score = 0;
     const signals = [];
     const lowerUrl = String(url || '').toLowerCase();
     const lowerDom = String(domain || '').toLowerCase();
 
-    if (isPhish || checkPhishing(lowerDom, true)) {
+    const phishHit = detectPhishing === false
+        ? false
+        : (typeof isPhish === 'boolean' ? isPhish : checkPhishing(lowerDom, true));
+    if (phishHit) {
         score += 55;
         signals.push('Punycode / Homograph IDN');
     }
