@@ -55,7 +55,7 @@ async function captureScreenshot(url, outPng, width, height) {
         '--hide-scrollbars',
         '--force-device-scale-factor=2',
         `--window-size=${width},${height}`,
-        '--virtual-time-budget=4500',
+        '--virtual-time-budget=6000',
         `--screenshot=${outPng}`,
         url
     ], { timeout: 25000 });
@@ -294,6 +294,13 @@ async function startAuditServer() {
                         const ta = document.getElementById('import-json-textarea');
                         if (ta) ta.value = '{\\n  "uiTheme": "cyber",\\n  "lang": "zh-TW",\\n  "badgeMorphStyle": "neon"\\n}';
                     }
+                    // Deterministically finish CSS transitions to their exact settled end-state for crisp 2x visual audit
+                    requestAnimationFrame(() => {
+                        requestAnimationFrame(() => {
+                            try { document.getAnimations().forEach(a => a.finish()); } catch (e) {}
+                            setTimeout(() => { document.documentElement.dataset.auditSettled = '1'; }, 350);
+                        });
+                    });
                 }, 260);
             });
         </script>`;
@@ -345,11 +352,22 @@ async function startAuditServer() {
     setTimeout(() => {
       const sr = document.getElementById('linkscope-ext-overlay')?.shadowRoot;
       sr?.getElementById('ls-trigger')?.click();
-      setTimeout(() => {
-        const dr = sr?.getElementById('ls-drawer');
-        dr?.querySelector('.ls-tab-btn[data-tab="${tab}"]')?.click();
-      }, 60);
-    }, 120);
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          const dr = sr?.getElementById('ls-drawer');
+          dr?.querySelector('.ls-tab-btn[data-tab="${tab}"]')?.click();
+          // Deterministically finish Shadow DOM CSS transitions to their exact settled end-state before capture
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              try { sr?.getAnimations?.().forEach(a => a.finish()); } catch (e) {}
+              try { dr?.getAnimations?.({ subtree: true }).forEach(a => a.finish()); } catch (e) {}
+              try { document.getAnimations?.().forEach(a => a.finish()); } catch (e) {}
+              setTimeout(() => { document.documentElement.dataset.auditSettled = '1'; }, 350);
+            });
+          });
+        });
+      });
+    }, 180);
   </script>
 </body>
 </html>`;
@@ -405,7 +423,14 @@ async function startAuditServer() {
                   <div><div class="col-cap">Tab 2 Themes (Shared Morph Preview)</div><iframe src="/src/popup.html?tab=style&theme=frosted"></iframe></div>
                   <div><div class="col-cap">Tab 4 196+ Langs & Paste JSON Modal</div><iframe src="/src/popup.html?tab=lang&import=1"></iframe></div>
                   <div><div class="col-cap">RTL Arabic (dir="rtl")</div><iframe src="/src/popup.html?lang=ar&tab=lang"></iframe></div>
-                </div></body></html>`);
+                </div><script>
+                  setTimeout(() => {
+                    document.querySelectorAll('iframe').forEach(f => {
+                      try { f.contentDocument?.getAnimations?.().forEach(a => a.finish()); } catch (e) {}
+                    });
+                    document.documentElement.dataset.gridSettled = '1';
+                  }, 1100);
+                </script></body></html>`);
             }
             if (urlPath === '/audit/sidepanel-narrow-rtl.html') {
                 res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });

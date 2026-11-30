@@ -146,7 +146,6 @@ export function renderMorphBadgeHtml(info, cfg = {}, opts = {}) {
         : (code, raw) => raw || String(code || '').toUpperCase();
     const encryptTip = opts.encryptTip || 'Unencrypted HTTP link';
     const isHttp = Boolean(opts.isHttp);
-    const isOfflineZeroMs = Boolean(opts.isOfflineZeroMs);
     const flagW = opts.flagWidth || 16;
     const flagH = opts.flagHeight || 11;
 
@@ -260,10 +259,6 @@ export function renderMorphBadgeHtml(info, cfg = {}, opts = {}) {
 
     if (plan.canMorph && hasActualMorphDelta && !opts.hideMorphAffordance) {
         parts.push(`<span class="ls-morph-cue" aria-hidden="true">›</span>`);
-    }
-
-    if (isOfflineZeroMs && plan.states.ping === 'expand') {
-        // Subtle offline telemetry attribute handled via data attr on badge element
     }
 
     if (parts.length === 0) {
@@ -623,11 +618,13 @@ export function buildMorphBadgeCss(cfg = {}, { darkPage = true, shadowScoped = f
             margin: 0 0 0 4px${imp};
             flex: 0 0 auto${imp};
         }
-        /* Shield LinkScope badge telemetry from external bilingual translator extensions (e.g., Immersive Translate) */
+        /* Shield LinkScope badge telemetry from external bilingual translator extensions (e.g., Immersive Translate / Kiss Translator) */
         .ls-badge .immersive-translate-target-wrapper,
         .ls-badge .immersive-translate-target-inner,
-        .ls-badge font[class*="translate"],
-        .ls-badge span[class*="immersive-translate"] {
+        .ls-badge [class*="immersive-translate"],
+        .ls-badge [data-immersive-translate-translation-element-mark],
+        .ls-badge [class*="kiss-translator"],
+        .ls-badge font[class*="translate"] {
             display: none !important;
         }
         @media (prefers-reduced-motion: reduce) {

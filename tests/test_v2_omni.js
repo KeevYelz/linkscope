@@ -1132,12 +1132,17 @@ const instrumentedCode = code.replace(
   // 14e. Partial capability yield (Extension only advertises `badges`, UserScript yields badges while keeping `drawer` active)
   const dlcPartialSandbox = createSandbox();
   dlcPartialSandbox.document.documentElement.dataset.linkscopeExtCaps = 'badges,jit-sanitize';
+  const mockPartialLink = Object.assign(createMockEl('a'), { href: 'https://example.org/partial-test' });
+  dlcPartialSandbox.__mockPageAnchors.push(mockPartialLink);
+  dlcPartialSandbox.document.querySelectorAll = (sel) => (sel.startsWith('a[href]') ? [mockPartialLink] : []);
   vm.createContext(dlcPartialSandbox);
   vm.runInContext(instrumentedCode, dlcPartialSandbox);
   assert(dlcPartialSandbox.__LS_TEST__, 'Partial Extension caps must allow non-overlapping UserScript modules to boot');
   assert.strictEqual(dlcPartialSandbox.__LS_TEST__.isCapYielded('badges'), true);
   assert.strictEqual(dlcPartialSandbox.__LS_TEST__.isCapYielded('jit-sanitize'), true);
   assert.strictEqual(dlcPartialSandbox.__LS_TEST__.isCapYielded('drawer'), false);
+  // Because `badges` is yielded, scanPageLinks() must NOT mark links as observed!
+  assert.strictEqual(mockPartialLink.dataset.lsUsObserved, undefined, 'Partial badge yield must prevent scanPageLinks from observing links');
   console.log('✓ v2.3.0 Mutual-DLC protocol (full + partial yield + hooks), Translator shield, GeoIP IP guard & editable Alt+S guard verified.');
 
   console.log('\n🎉 ALL 14 UNIT & REGRESSION SUITES PASSED (100%)!');

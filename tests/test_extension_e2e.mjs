@@ -177,8 +177,10 @@ async function main() {
     const contentBundleBytes = fs.statSync(path.join(ROOT, 'dist', 'chrome', 'src', 'content.bundle.js')).size;
     assert(contentBundleBytes < 312_000, `content.bundle.js (${(contentBundleBytes / 1024).toFixed(1)} KB) must remain smaller than v2.2.1 (311.6 KB)`);
     // Security isolation static proof: content.bundle.js MUST have ZERO inbound webpage window.postMessage / CustomEvent listeners
+    // and ZERO dead SW-only network fetch calls (100% routed via MV3 Service Worker!)
     const contentBundleSrc = fs.readFileSync(path.join(ROOT, 'dist', 'chrome', 'src', 'content.bundle.js'), 'utf8');
     assert(!/window\.addEventListener\s*\(\s*['"](?:message|linkscope:)/i.test(contentBundleSrc), 'SECURITY: content.bundle.js must NEVER listen to webpage-spoofable window message/linkscope:* events');
+    assert(!contentBundleSrc.includes('internetdb.shodan.io') && !contentBundleSrc.includes('async function queryOnlineGeoIP') && !contentBundleSrc.includes('async function fetchShodanInternetDB') && !contentBundleSrc.includes('async function resolveDNS'), 'content.bundle.js must exclude dead Service-Worker-only network fetch modules');
     // Bug #1 static proof: openWarRoomPanelSync() invoked synchronously before await in LS_OPEN_WAR_ROOM and ls-inspect-warroom
     const bgSrc = fs.readFileSync(path.join(ROOT, 'dist', 'chrome', 'src', 'background.js'), 'utf8');
     assert(bgSrc.includes("if (msg.type === 'LS_OPEN_WAR_ROOM') {\n            const tabId = msg.tabId || sender.tab?.id;\n            const winId = msg.windowId || sender.tab?.windowId;\n            const openPromise = openWarRoomPanelSync(tabId, winId, Boolean(msg.forceTabFallback));") || /if\s*\(msg\.type\s*===\s*'LS_OPEN_WAR_ROOM'\)\s*\{[\s\S]{0,220}openWarRoomPanelSync\(/.test(bgSrc), 'Bug #1: LS_OPEN_WAR_ROOM must call openWarRoomPanelSync() synchronously before any await');
@@ -405,10 +407,38 @@ async function main() {
                 const closedByEsc = drawer.style.display === 'none';
                 const revertedAfterEsc = !overlayStyle.textContent.includes('#ec4899');
 
+                // Alt+Shift+S keydown must NOT toggle in-page (handled solely by manifest command -> LS_TOGGLE_STUDIO to avoid double-toggle!)
+                document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'S', altKey: true, shiftKey: true, bubbles: true }));
+                await new Promise(r => setTimeout(r, 80));
+                const openedFromAltShiftS = drawer.style.display === 'flex';
+
                 // Re-open with Alt+S on body, check Tab 4 196+ Language Search & Arabic RTL
                 document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 's', altKey: true, bubbles: true }));
                 await new Promise(r => setTimeout(r, 140));
                 const reopenedByAltS = drawer.style.display === 'flex';
+
+                // Test #ls-trigger drag clamping + click-vs-drag suppression + chrome.storage.local persistence in live pill preview!
+                drawer.querySelector('.ls-tab-btn[data-tab="appearance"]')?.click();
+                const trigSel = drawer.querySelector('#cfg-trigger-style');
+                trigSel.value = 'pill';
+                trigSel.dispatchEvent(new Event('change', { bubbles: true }));
+                await new Promise(r => setTimeout(r, 50));
+                // Close drawer temporarily by saving pill, or test drag right away after closing?
+                // Test drag while drawer closed (after Esc revert? No, test drag in preview while pill is active, then click must NOT close drawer!)
+                const tRect0 = trigger.getBoundingClientRect();
+                trigger.dispatchEvent(new MouseEvent('mousedown', { button: 0, clientX: tRect0.left + 10, clientY: tRect0.top + 10, bubbles: true }));
+                window.dispatchEvent(new MouseEvent('mousemove', { clientX: 99999, clientY: 99999, bubbles: true }));
+                window.dispatchEvent(new MouseEvent('mouseup', { clientX: 99999, clientY: 99999, bubbles: true }));
+                // Immediate click right after drag MUST be suppressed (drawer stays open!)
+                trigger.click();
+                await new Promise(r => setTimeout(r, 90));
+                const dragClampedRect = trigger.getBoundingClientRect();
+                const dragClampedInBounds = dragClampedRect.right <= window.innerWidth - 6 && dragClampedRect.bottom <= window.innerHeight - 6 && dragClampedRect.left >= 6 && dragClampedRect.top >= 6;
+                const dragSuppressedClick = drawer.style.display === 'flex';
+                // Revert pill back to dock cleanly
+                trigSel.value = 'dock';
+                trigSel.dispatchEvent(new Event('change', { bubbles: true }));
+
                 drawer.querySelector('.ls-tab-btn[data-tab="lang"]')?.click();
                 const totalLangOpts = drawer.querySelectorAll('#cfg-lang option').length;
                 const searchInp = drawer.querySelector('#cfg-lang-search');
@@ -433,7 +463,10 @@ async function main() {
                     previewApplied,
                     closedByEsc,
                     revertedAfterEsc,
+                    openedFromAltShiftS,
                     reopenedByAltS,
+                    dragClampedInBounds,
+                    dragSuppressedClick,
                     totalLangOpts,
                     arabicMatchCount,
                     previewHasRtlTag,
@@ -450,7 +483,10 @@ async function main() {
         assert.strictEqual(studioAudit.previewApplied, true, 'Staged draftConfig must live-preview accent color');
         assert.strictEqual(studioAudit.closedByEsc, true, 'Escape must close Studio Drawer');
         assert.strictEqual(studioAudit.revertedAfterEsc, true, 'Closing Studio without Save must cleanly revert live preview');
+        assert.strictEqual(studioAudit.openedFromAltShiftS, false, 'Alt+Shift+S keydown must NOT double-toggle in-page Studio (handled by commands.onCommand)');
         assert.strictEqual(studioAudit.reopenedByAltS, true, 'Alt+S outside editable inputs must open Studio Drawer');
+        assert.strictEqual(studioAudit.dragClampedInBounds, true, 'Dragged #ls-trigger must stay clamped within viewport bounds');
+        assert.strictEqual(studioAudit.dragSuppressedClick, true, 'Dragging #ls-trigger must suppress trailing click event');
         assert(studioAudit.totalLangOpts >= 197, `Expected >=197 languages in Studio Drawer, got ${studioAudit.totalLangOpts}`);
         assert(studioAudit.arabicMatchCount >= 1 && studioAudit.arabicMatchCount <= 10, `Searching "arabic" must filter list cleanly, got ${studioAudit.arabicMatchCount}`);
         assert.strictEqual(studioAudit.previewHasRtlTag, true, 'Selecting Arabic must flag RTL in preview');
@@ -637,9 +673,18 @@ async function main() {
                 await new Promise(r => setTimeout(r, 320));
                 const w2 = previewBadge ? previewBadge.getBoundingClientRect().width : 0;
 
-                // Verify onboarding dismissal persisted in chrome.storage.local (NOT sync)
-                const localStore = await chrome.storage.local.get('linkscope_ext_onboarding_dismissed_v1');
-                const syncStore = await chrome.storage.sync.get('linkscope_ext_onboarding_dismissed_v1');
+                // Verify onboarding dismissal & dragged trigger pos persisted in chrome.storage.local (NOT sync)
+                const localStore = await chrome.storage.local.get(['linkscope_ext_onboarding_dismissed_v1', 'linkscope_ext_trigger_pos_v1']);
+                const syncStore = await chrome.storage.sync.get(['linkscope_ext_onboarding_dismissed_v1', 'linkscope_ext_trigger_pos_v1']);
+                // Verify LS_TOGGLE_STUDIO message toggles drawer cleanly via active fixture tab
+                const allTabs = await chrome.tabs.query({});
+                const fixTabForToggle = allTabs.find(t => t.url && t.url.startsWith('http://127.0.0.1:'));
+                let toggleAck = false;
+                if (fixTabForToggle) {
+                    const r1 = await chrome.tabs.sendMessage(fixTabForToggle.id, { type: 'LS_TOGGLE_STUDIO' });
+                    const r2 = await chrome.tabs.sendMessage(fixTabForToggle.id, { type: 'LS_TOGGLE_STUDIO' });
+                    toggleAck = Boolean(r1?.ok && r2?.ok);
+                }
 
                 return {
                     title: document.title,
@@ -659,6 +704,8 @@ async function main() {
                     tabCount: document.querySelectorAll('.tab-btn').length,
                     langOptionCount: document.querySelectorAll('#cfg-lang option').length,
                     onboardInLocalOnly: Boolean(localStore?.linkscope_ext_onboarding_dismissed_v1) && !syncStore?.linkscope_ext_onboarding_dismissed_v1,
+                    triggerPosInLocalOnly: Boolean(localStore?.linkscope_ext_trigger_pos_v1?.left && localStore?.linkscope_ext_trigger_pos_v1?.top) && !syncStore?.linkscope_ext_trigger_pos_v1,
+                    toggleAck,
                     hasFullParityControls: Boolean(
                         document.getElementById('cfg-badgePosition') &&
                         document.getElementById('cfg-cardDensity') &&
@@ -687,6 +734,8 @@ async function main() {
         assert.strictEqual(popupRes.popupDirArabic, 'rtl', 'Popup must render in RTL (dir="rtl") when Arabic is active');
         assert.strictEqual(popupRes.stageVisibleOnTab2, true, 'Live Morph Preview stage must stay visible on Popup Tab 2 (Themes)');
         assert.strictEqual(popupRes.onboardInLocalOnly, true, 'Onboarding dismissal must persist in chrome.storage.local (NOT sync)');
+        assert.strictEqual(popupRes.triggerPosInLocalOnly, true, 'Dragged #ls-trigger coordinates must persist in chrome.storage.local (NOT sync)');
+        assert.strictEqual(popupRes.toggleAck, true, 'LS_TOGGLE_STUDIO round-trip must succeed cleanly');
         assert(popupRes?.swOfflineHit?.asnNum === 13335 && popupRes?.swOfflineHit?.provider?.name === 'Cloudflare', 'Service Worker LS_LOOKUP_OFFLINE_IP must resolve 1.1.1.1 -> Cloudflare AS13335');
         assert(popupRes.swLookupMs >= 0 && popupRes.swLookupMs < 5, `Service Worker offline lookup must be ~0ms, got ${popupRes.swLookupMs}ms`);
         assert.strictEqual(popupRes.shortProbeFinal, `${fixtureUrl}landed`, `Service Worker LS_PROBE_SHORTENER must follow 302 redirect & strip trackers cleanly, got ${popupRes.shortProbeFinal}`);

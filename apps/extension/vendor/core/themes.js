@@ -119,8 +119,8 @@ export function getResolvedThemePalette(cfg = {}, isDarkHint = true) {
             bgSub: '#f1f5f9',
             bgInput: '#ffffff',
             fg: '#0f172a',
-            fgMuted: '#64748b',
-            border: '#e2e8f0',
+            fgMuted: '#475569',
+            border: '#cbd5e1',
             cardShadow: '0 18px 42px rgba(15, 23, 42, 0.16)',
             accent,
             scheme: 'light'

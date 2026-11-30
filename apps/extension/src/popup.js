@@ -368,7 +368,7 @@ async function persistAndRefresh(debounced = false) {
     populateControls();
     clearTimeout(persistDebounceTimer);
     const doSave = async () => {
-        const res = await sendBg({ type: 'LS_SET_CONFIG', config });
+        const res = await sendBg({ type: 'LS_SET_CONFIG', config, navLangs: getNavLangs() });
         if (res?.ok && res.i18n) {
             applyI18nBundle(res.i18n);
             populateControls();
@@ -556,7 +556,10 @@ function bindEvents() {
                 return;
             }
         } catch (e) {}
-        await sendBg({ type: 'LS_OPEN_WAR_ROOM', tabId: currentTab?.id });
+        const res = await sendBg({ type: 'LS_OPEN_WAR_ROOM', tabId: currentTab?.id });
+        if (res?.opened) {
+            try { window.close(); } catch (e) {}
+        }
     });
 
     // Open In-Page Shadow DOM Studio Drawer on active tab

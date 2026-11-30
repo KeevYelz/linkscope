@@ -352,7 +352,7 @@ function renderFeed() {
             ? `<div class="lc-shodan">
                 <span>📡</span>
                 ${ports.slice(0, 7).map(p => `<span class="port-tag ${RISKY_SHODAN_PORTS.has(Number(p)) ? 'risky' : ''}">${escHtml(p)}</span>`).join('')}
-                ${vulns.length ? `<span class="badge-chip badge-danger" style="margin-left:auto;">🚨 ${vulns.length} CVE</span>` : `<span class="badge-chip badge-safe" style="margin-left:auto;">✅ 0 CVE</span>`}
+                ${vulns.length ? `<span class="badge-chip badge-danger" style="margin-inline-start:auto;">🚨 ${vulns.length} CVE</span>` : `<span class="badge-chip badge-safe" style="margin-inline-start:auto;">✅ 0 CVE</span>`}
               </div>`
             : '';
 

@@ -10288,7 +10288,7 @@
       },
       "tabStyle": {
         "h": "43ae3265",
-        "v": "المواضيع"
+        "v": "السمات"
       },
       "tabSecurity": {
         "h": "8f6fb4eb",
@@ -10304,11 +10304,11 @@
       },
       "onboardTip1": {
         "h": "2328b460",
-        "v": "شارات Morph-Reflow Morph: قم بتحريك أي قرص علم لتوسيع عنوان IP والمدينة والسحابة وPing مع إزاحة 0px."
+        "v": "شارات التحوّل دون إزاحة: مرّر فوق أي شارة علم لعرض IP والمدينة والسحابة وPing بإزاحة 0px."
       },
       "onboardTip2": {
         "h": "1307aed0",
-        "v": "In-Page Studio: اضغط على Alt+S أو انقر فوق علامة التبويب المثبتة على الحافة في أي صفحة ويب لتخصيص البث المباشر."
+        "v": "استوديو داخل الصفحة: اضغط Alt+S أو انقر على اللسان المثبّت على الحافة في أي صفحة للتخصيص الفوري."
       },
       "onboardTip3": {
         "h": "294f45e0",
@@ -10448,7 +10448,7 @@
       },
       "fldPing": {
         "h": "6a4c3a44",
-        "v": "بينغ"
+        "v": "Ping"
       },
       "badgePosLabel": {
         "h": "0061d01e",
@@ -10524,7 +10524,7 @@
       },
       "modShodan": {
         "h": "d76df1c7",
-        "v": "شودان CVEs"
+        "v": "ثغرات Shodan"
       },
       "modActions": {
         "h": "3675a782",
@@ -10536,7 +10536,7 @@
       },
       "uiThemeLabel": {
         "h": "aa7be267",
-        "v": "موضوع واجهة المستخدم"
+        "v": "سمة واجهة المستخدم"
       },
       "optThemeAuto": {
         "h": "b555e77e",
@@ -10604,7 +10604,7 @@
       },
       "optTrigPill": {
         "h": "ca1c5517",
-        "v": "زر حبوب منع الحمل قابل للسحب"
+        "v": "زر كبسولة قابل للسحب"
       },
       "optTrigDot": {
         "h": "e7717c4d",
@@ -10684,7 +10684,7 @@
       },
       "customLangPlaceholder": {
         "h": "54228fcf",
-        "v": "على سبيل المثال zh-HK، pt-BR، ar-EG، sa، هو..."
+        "v": "مثل zh-HK, pt-BR, ar-EG, sa, is..."
       },
       "i18nRelayLabel": {
         "h": "6da46cee",
@@ -10712,7 +10712,7 @@
       },
       "optFmtCode": {
         "h": "178d72f0",
-        "v": "رمز ISO (الولايات المتحدة / TW / اليابان)"
+        "v": "رمز ISO (US / TW / JP)"
       },
       "localePreviewLabel": {
         "h": "be216d97",
@@ -10724,7 +10724,7 @@
       },
       "cacheStatsLabel": {
         "h": "243948cb",
-        "v": "المجالات المخزنة مؤقتا"
+        "v": "النطاقات المخزنة مؤقتاً"
       },
       "offlineDbLabel": {
         "h": "9961c170",
@@ -10740,7 +10740,7 @@
       },
       "btnImportCfg": {
         "h": "12dd2e2e",
-        "v": "استيراد جسون"
+        "v": "استيراد JSON"
       },
       "btnResetCfg": {
         "h": "9242e12f",
@@ -10768,7 +10768,7 @@
       },
       "importApplyBtn": {
         "h": "95dfc59b",
-        "v": "تطبيق جسون"
+        "v": "تطبيق JSON"
       },
       "importCancelBtn": {
         "h": "19766ed6",
@@ -10784,7 +10784,7 @@
       },
       "toastCacheCleared": {
         "h": "89614954",
-        "v": "تم مسح ذاكرة التخزين المؤقت للمجال وShodan"
+        "v": "تم مسح ذاكرة التخزين المؤقت للنطاقات وShodan"
       },
       "toastConfigExported": {
         "h": "9bac18eb",
@@ -10864,7 +10864,7 @@
       },
       "phishingAlert": {
         "h": "b896427f",
-        "v": "⚠️ مجال التصيد الاحتيالي المشتبه به في Punycode Homograph"
+        "v": "⚠️ نطاق تصيّد احتيالي مشتبه به (Punycode Homograph)"
       },
       "redirectUnwrapped": {
         "h": "143ff891",
@@ -10892,11 +10892,11 @@
       },
       "waybackBtn": {
         "h": "b52fb22a",
-        "v": "وايباك"
+        "v": "Wayback"
       },
       "rdapBtn": {
         "h": "8be9869f",
-        "v": "⚡ بث مباشر لـ RDAP"
+        "v": "⚡ RDAP مباشر"
       },
       "rdapQuerying": {
         "h": "eb86105c",
@@ -10920,7 +10920,7 @@
       },
       "directBtn": {
         "h": "be07a435",
-        "v": "🚀فتح مباشر"
+        "v": "🚀 فتح مباشر"
       },
       "warRoomBtn": {
         "h": "0da3167c",
@@ -10948,7 +10948,7 @@
       },
       "ipCopied": {
         "h": "b73134d1",
-        "v": "تم نسخ عنوان IP الخاص بالخادم:"
+        "v": "تم نسخ عنوان IP الخاص بالخادم: "
       },
       "markdownCopied": {
         "h": "d37fa305",
@@ -10956,7 +10956,7 @@
       },
       "shodanPortsLabel": {
         "h": "a52acbda",
-        "v": "فتح المنافذ"
+        "v": "المنافذ المفتوحة"
       },
       "shodanScanning": {
         "h": "0ec7bcc1",
@@ -10968,7 +10968,7 @@
       },
       "shodanUnavailable": {
         "h": "3ff2096c",
-        "v": "إنتل شودان غير متوفر"
+        "v": "بيانات Shodan غير متوفرة"
       },
       "shodanZeroCves": {
         "h": "b1c211e8",
@@ -11076,7 +11076,7 @@
       },
       "topoDomainsUnit": {
         "h": "1b0ec195",
-        "v": "المجالات"
+        "v": "النطاقات"
       },
       "countriesEmpty": {
         "h": "1456d3b8",
@@ -11108,7 +11108,7 @@
       },
       "searchPlaceholder": {
         "h": "444bbdc8",
-        "v": "مجالات التصفية، عناوين IP، ASNs، البلدان، CVEs..."
+        "v": "تصفية النطاقات، عناوين IP، ASNs، البلدان، CVEs..."
       },
       "exportHtml": {
         "h": "a45435fd",
@@ -11128,11 +11128,11 @@
       },
       "scanShodanBtn": {
         "h": "b9140371",
-        "v": "مسح شودان"
+        "v": "فحص Shodan"
       },
       "liveRdapBtn": {
         "h": "e4814694",
-        "v": "حية RDAP"
+        "v": "RDAP مباشر"
       },
       "toastRescanning": {
         "h": "8f699b73",
@@ -11148,7 +11148,7 @@
       },
       "toastCopiedMdBrief": {
         "h": "05a5435c",
-        "v": "إحاطة تخفيض السعر المنسوخة"
+        "v": "تم نسخ ملخص Markdown"
       },
       "toastDownloadedMdBrief": {
         "h": "d00bce8c",
@@ -11156,7 +11156,7 @@
       },
       "toastShodanResult": {
         "h": "e04cc418",
-        "v": "اكتمل مسح شودان"
+        "v": "اكتمل فحص Shodan"
       },
       "resourcesTab": {
         "h": "35969168",

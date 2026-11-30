@@ -52,13 +52,14 @@ function copyDirRecursive(src, dest, excludeSet = new Set()) {
 
 function buildContentBundle() {
     // Topological order matching packages/core/src dependency graph
-    // Note: reports.js is intentionally excluded (routed via Background SW) to keep content.bundle.js lean!
+    // Note: reports.js and network-only intel.js are intentionally excluded (routed via Background SW)
+    // so content.bundle.js stays lean (<300 KB) with zero dead SW network code!
     const coreFiles = [
         'security.js',
         'flags.js',
         'cloud.js',
         'redirects.js',
-        'intel.js',
+        'osint-links.js',
         'badge-morph.js',
         'themes.js'
     ];

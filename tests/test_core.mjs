@@ -359,6 +359,11 @@ async function main() {
     assert.strictEqual(arCustom.locale, 'ar-EG');
     assert.strictEqual(arCustom.rtl, true);
     assert(arCustom.t('saveApplyBtn') !== EXT_I18N_EN.saveApplyBtn, 'Arabic pack must translate saveApplyBtn');
+    assert.strictEqual(arCustom.t('btnImportCfg'), 'استيراد JSON', 'Arabic btnImportCfg must preserve JSON acronym consistently');
+    assert.strictEqual(arCustom.t('importApplyBtn'), 'تطبيق JSON', 'Arabic importApplyBtn must preserve JSON acronym consistently');
+    assert(arCustom.t('toastCopiedMdBrief').includes('Markdown'), 'Arabic toastCopiedMdBrief must preserve Markdown (not price discount)');
+    assert(arCustom.t('customLangPlaceholder').includes('is'), 'Arabic customLangPlaceholder must preserve ISO code "is"');
+    assert.strictEqual(arCustom.t('shodanPortsLabel'), 'المنافذ المفتوحة', 'Arabic shodanPortsLabel must translate cleanly as Open Ports');
 
     // Unlisted custom BCP-47 tag (e.g. Swiss German `gsw-CH`) falls back cleanly to EN UI while preserving locale for Intl.DisplayNames
     const gswPack = resolveDictFromPack(pack, 'gsw-CH');
@@ -423,7 +428,25 @@ async function main() {
     assert.strictEqual(noStaleCrossCountry.code, 'tw');
     assert.strictEqual(noStaleCrossCountry.city, '-', 'Must not inherit US city Ashburn onto TW offline hit');
 
-    // queryOnlineGeoIP() must reject mismatched data.ip from ipwho.is and fall back cleanly to freeipapi
+    // Preserve already-reconciled physical PoP (+city) when online lookup is skipped/null (never regress to RIR US!)
+    const preserveReconciledPop = mergeOfflineAndOnlineGeo({
+        ip: '3.169.55.118',
+        offlineHit: { code: 'us', isp: 'AMAZON-02', asn: 'AS16509' },
+        online: null,
+        existing: { ip: '3.169.55.118', code: 'tw', rawCountry: 'Taiwan', city: 'Taipei', geoSource: 'offline:lsgp+city' }
+    });
+    assert.strictEqual(preserveReconciledPop.code, 'tw', 'Already-reconciled physical PoP must not regress to RIR country');
+    assert.strictEqual(preserveReconciledPop.city, 'Taipei');
+
+    // Non-physical RDAP fallback must NOT mislabel offlineHit as offline:lsgp+city
+    const rdapNonPhysical = mergeOfflineAndOnlineGeo({
+        ip: '3.169.55.118',
+        offlineHit: { code: 'us', isp: 'AMAZON-02', asn: 'AS16509' },
+        online: { ip: '3.169.55.118', code: 'us', rawCountry: 'US', city: '-', source: 'online:rdap' }
+    });
+    assert.strictEqual(rdapNonPhysical.geoSource, 'offline:lsgp', 'RDAP fallback without physical city must keep geoSource=offline:lsgp');
+
+    // queryOnlineGeoIP() must reject mismatched data.ip from ipwho.is, fall back cleanly to freeipapi & normalize "Unknown" city
     const onlineValidated = await queryOnlineGeoIP('3.169.55.118', {
         httpFetch: async (url) => {
             if (url.includes('ipwho.is')) {
@@ -439,6 +462,11 @@ async function main() {
     assert.strictEqual(onlineValidated?.code, 'us');
     assert.strictEqual(onlineValidated?.city, 'Ashburn');
 
+    const normalizedUnknownCity = await queryOnlineGeoIP('1.1.1.1', {
+        httpFetch: async () => ({ status: 200, text: JSON.stringify({ success: true, ip: '1.1.1.1', country_code: 'AU', country: 'Australia', city: 'Unknown' }) })
+    });
+    assert.strictEqual(normalizedUnknownCity?.city, '-', 'Placeholder city "Unknown" must normalize to "-"');
+
     // 2. User Screenshot Bug #2: Translator-Exclusion Shield (prevents "123ms 123毫秒" bilingual translator corruption)
     const shieldHtml = renderMorphBadgeHtml(sampleInfo, MORPH_PRESETS.country_telemetry, { isHttp: true, encryptTip: 'Unencrypted HTTP link' });
     assert(shieldHtml.includes('translate="no"'), 'Badge markup must carry translate="no"');
@@ -446,6 +474,8 @@ async function main() {
     assert(shieldHtml.includes('title="Unencrypted HTTP link"'), 'HTTP warning pill must include encryptTip title attribute');
     const shieldCss = buildMorphBadgeCss(MORPH_PRESETS.country_telemetry);
     assert(shieldCss.includes('.immersive-translate-target-wrapper'), 'Badge CSS must defensively hide injected bilingual translator wrappers');
+    assert(shieldCss.includes('[data-immersive-translate-translation-element-mark]'), 'Badge CSS must hide marked bilingual translator nodes');
+    assert(shieldCss.includes('[class*="kiss-translator"]'), 'Badge CSS must hide Kiss Translator wrappers');
 
     // 3. computeLinkRisk() must honor detectPhishing: false
     const phishDisabledRisk = computeLinkRisk({ domain: 'xn--pple-43d.com', url: 'https://xn--pple-43d.com/', detectPhishing: false });

@@ -62,7 +62,6 @@ let cachedConfig = { ...DEFAULT_EXTENSION_CONFIG };
 let configLoadedPromise = null;
 let cacheHydratedPromise = null;
 let tabIntelHydratedPromise = null;
-let configPersistTimer = null;
 let tabIntelPersistTimer = null;
 
 const domainCache = new Map();
@@ -110,7 +109,6 @@ async function ensureConfigLoaded() {
 }
 
 async function persistConfigNow(cfgSnapshot) {
-    clearTimeout(configPersistTimer);
     try {
         await chrome.storage.sync.set({ [STORAGE_CFG_KEY]: cfgSnapshot });
     } catch (e) {
@@ -320,7 +318,7 @@ async function resolveLocalizedBundle(cfg, { navLangs = null, docLang = null, al
     };
 }
 
-async function saveConfig(nextCfg) {
+async function saveConfig(nextCfg, { navLangs = null, docLang = null } = {}) {
     await ensureConfigLoaded();
     const prevCfg = cachedConfig;
     cachedConfig = normalizeExtensionConfig(nextCfg);
@@ -362,7 +360,7 @@ async function saveConfig(nextCfg) {
 
     // Persist durably BEFORE responding so immediate popup close or SW suspension never loses settings
     await persistConfigNow(cachedConfig);
-    const i18nBundle = await resolveLocalizedBundle(cachedConfig);
+    const i18nBundle = await resolveLocalizedBundle(cachedConfig, { navLangs, docLang });
     try {
         const tabs = await chrome.tabs.query({});
         for (const tab of tabs) {
@@ -607,7 +605,7 @@ async function resolveDomainIntel(domain, { enrichCity = false, senderTabId = nu
 
             // Propagate newly enriched city OR reconciled PoP country code to War-Room tab rows and ALL open tabs
             const cityUpdated = Boolean(info.city && info.city !== '-' && info.city !== prevCity);
-            const codeUpdated = Boolean(info.code && prevCode && info.code !== prevCode);
+            const codeUpdated = Boolean(info.code && info.code !== prevCode);
             if (cityUpdated || codeUpdated) {
                 await ensureTabIntelHydrated();
                 const notifiedTabs = new Set();
@@ -831,10 +829,14 @@ function openWarRoomTabFallback(tabId) {
     }
 }
 
+function hasSyncSidebarApi() {
+    return typeof browser !== 'undefined' && Boolean(browser.sidebarAction && typeof browser.sidebarAction.open === 'function');
+}
+
 function openWarRoomPanelSync(tabId, { forceTabFallback = false } = {}) {
     if (forceTabFallback) return openWarRoomTabFallback(tabId);
     const hasSidePanel = Boolean(chrome.sidePanel && typeof chrome.sidePanel.open === 'function');
-    const hasSidebarAction = Boolean(typeof browser !== 'undefined' && browser.sidebarAction && typeof browser.sidebarAction.open === 'function');
+    const hasSidebarAction = hasSyncSidebarApi();
 
     if (hasSidePanel && tabId) {
         try {
@@ -1008,12 +1010,16 @@ chrome.runtime.onInstalled.addListener(async () => {
     registerContextMenus();
 });
 
-chrome.commands?.onCommand?.addListener(async (command) => {
+chrome.commands?.onCommand?.addListener(async (command, tab) => {
     if (command === 'toggle-studio') {
         try {
-            const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
-            if (active?.id) {
-                chrome.tabs.sendMessage(active.id, { type: 'LS_TOGGLE_STUDIO' }).catch(() => {});
+            let targetTabId = tab?.id || null;
+            if (!targetTabId) {
+                const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
+                targetTabId = active?.id || null;
+            }
+            if (targetTabId) {
+                chrome.tabs.sendMessage(targetTabId, { type: 'LS_TOGGLE_STUDIO' }).catch(() => {});
             }
         } catch (e) {}
     }
@@ -1143,7 +1149,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     // CRITICAL FIX: Handle LS_OPEN_WAR_ROOM SYNCHRONOUSLY before any `await` so sidePanel.open() preserves user gesture!
     if (msg.type === 'LS_OPEN_WAR_ROOM') {
         const syncTabId = msg.tabId || sender?.tab?.id || null;
-        const syncOpenPromise = syncTabId
+        const syncOpenPromise = (syncTabId || (!msg.forceTabFallback && hasSyncSidebarApi()))
             ? openWarRoomPanelSync(syncTabId, { forceTabFallback: Boolean(msg.forceTabFallback) })
             : null;
 
@@ -1210,7 +1216,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                     return;
                 }
                 case 'LS_SET_CONFIG': {
-                    const { config: saved, i18n } = await saveConfig(msg.config);
+                    const { config: saved, i18n } = await saveConfig(msg.config, {
+                        navLangs: msg.navLangs || null,
+                        docLang: msg.docLang || null
+                    });
                     sendResponse({ ok: true, config: saved, i18n });
                     return;
                 }

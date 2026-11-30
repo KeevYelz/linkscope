@@ -1268,8 +1268,8 @@ async function resolveFinalUrl(rawUrl, opts = {}) {
 }
 
 
-  // --- @linkscope/core/intel.js ---
-// LinkScope Core — DoH, Shodan InternetDB, Live RDAP, Online GeoIP Fallback & OSINT URL Builders
+  // --- @linkscope/core/osint-links.js ---
+// LinkScope Core — Pure OSINT URL Builders & Contextual Utility Resolver (Zero Network Code)
 const PRODUCT_LINKS = Object.freeze({
     homepage: 'https://greasyfork.org/en/scripts/604584-linkscope-hyperlink-ip-geo-redirect-inspector',
     feedback: 'https://greasyfork.org/en/scripts/604584-linkscope-hyperlink-ip-geo-redirect-inspector/feedback',
@@ -1290,261 +1290,6 @@ function getVirusTotalDomainUrl(domain) {
 }
 function getWaybackUrl(url) {
     return `https://web.archive.org/web/*/${encodeURIComponent(url || '')}`;
-}
-function getDohEndpoints(domain, provider = 'google') {
-    const enc = encodeURIComponent(domain || '');
-    const map = {
-        google: { url: `https://dns.google/resolve?name=${enc}&type=A`, headers: {} },
-        cloudflare: { url: `https://cloudflare-dns.com/dns-query?name=${enc}&type=A`, headers: { 'Accept': 'application/dns-json' } },
-        dohpub: { url: `https://doh.pub/dns-query?name=${enc}&type=A`, headers: { 'Accept': 'application/dns-json' } }
-    };
-    const key = provider === 'quad9' ? 'dohpub' : provider;
-    const primary = map[key] || map.google;
-    const backup = key === 'cloudflare' ? map.google : map.cloudflare;
-    return [primary, backup];
-}
-function parseDnsJsonResponse(json, elapsedMs = 0) {
-    if (!json || !Array.isArray(json.Answer)) return null;
-    const cnameRec = json.Answer.find(x => x.type === 5);
-    const aRec = json.Answer.find(x => x.type === 1 || x.type === 28);
-    if (aRec && aRec.data) {
-        return {
-            ip: String(aRec.data).trim(),
-            ping: Math.max(0, Math.round(elapsedMs)),
-            cname: cnameRec && cnameRec.data ? String(cnameRec.data).replace(/\.$/, '') : null
-        };
-    }
-    return null;
-}
-
-/**
- * Lightweight FIFO concurrency limiter (zero dependencies).
- * Prevents DoH / GeoIP burst stampedes during dense page scans.
- */
-function createConcurrencyQueue(maxConcurrent = 6) {
-    const limit = Math.max(1, Number(maxConcurrent) || 6);
-    let active = 0;
-    const queue = [];
-
-    function pump() {
-        while (active < limit && queue.length > 0) {
-            const job = queue.shift();
-            active++;
-            Promise.resolve()
-                .then(job.fn)
-                .then(job.resolve, job.reject)
-                .finally(() => {
-                    active--;
-                    pump();
-                });
-        }
-    }
-
-    return {
-        enqueue(fn) {
-            return new Promise((resolve, reject) => {
-                queue.push({ fn, resolve, reject });
-                pump();
-            });
-        },
-        stats() {
-            return { active, queued: queue.length, limit };
-        }
-    };
-}
-
-/**
- * Default fetch-based HTTP adapter (for MV3 Service Worker / Node 24+).
- * Returns { status, text, finalUrl }.
- */
-async function defaultHttpFetch(url, { headers = {}, timeout = 3500 } = {}) {
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = controller ? setTimeout(() => controller.abort(), timeout) : null;
-    try {
-        const res = await fetch(url, {
-            method: 'GET',
-            credentials: 'omit',
-            cache: 'no-store',
-            headers,
-            signal: controller ? controller.signal : undefined
-        });
-        const text = await res.text();
-        return { status: res.status, text, finalUrl: res.url || url };
-    } finally {
-        if (timer) clearTimeout(timer);
-    }
-}
-async function resolveDNS(domain, { provider = 'google', httpFetch = defaultHttpFetch, now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()) } = {}) {
-    const cleanedHost = String(domain || '').trim().replace(/^\[|\]$/g, '');
-    if (!cleanedHost) return { ip: null, ping: null, cname: null };
-    if (/^(\d{1,3}\.){3}\d{1,3}$/.test(cleanedHost) || cleanedHost.includes(':')) {
-        return { ip: cleanedHost, ping: 0, cname: null };
-    }
-    const endpoints = getDohEndpoints(cleanedHost, provider);
-    for (const ep of endpoints) {
-        const t0 = now();
-        try {
-            const res = await httpFetch(ep.url, { headers: ep.headers, timeout: 3000 });
-            if (res && res.status === 200) {
-                const parsed = parseDnsJsonResponse(JSON.parse(res.text), now() - t0);
-                if (parsed) return parsed;
-            }
-        } catch (e) {}
-    }
-    return { ip: null, ping: null, cname: null };
-}
-async function queryOnlineGeoIP(ip, { httpFetch = defaultHttpFetch } = {}) {
-    if (!ip || isPrivateOrLocalIp(ip)) return null;
-    const targetIp = String(ip).trim().toLowerCase();
-    const isValidIso2 = (cc) => typeof cc === 'string' && /^[a-z]{2}$/i.test(cc.trim());
-    // 1. ipwho.is
-    try {
-        const res = await httpFetch(`https://ipwho.is/${encodeURIComponent(ip)}`, { timeout: 3000 });
-        if (res && res.status === 200) {
-            const data = JSON.parse(res.text);
-            const returnedIp = typeof data?.ip === 'string' ? data.ip.trim().toLowerCase() : '';
-            if (data && data.success !== false && isValidIso2(data.country_code) && (!returnedIp || returnedIp === targetIp)) {
-                return {
-                    ip: returnedIp || targetIp,
-                    code: String(data.country_code).trim().toLowerCase(),
-                    rawCountry: data.country || '',
-                    city: data.city || '-',
-                    isp: data.connection?.isp || data.connection?.org || data.isp || '-',
-                    asn: data.connection?.asn ? 'AS' + String(data.connection.asn).replace(/^AS/i, '') : '',
-                    source: 'online:ipwho'
-                };
-            }
-        }
-    } catch (e) {}
-
-    // 2. free.freeipapi.com
-    try {
-        const res = await httpFetch(`https://free.freeipapi.com/api/v1/json/${encodeURIComponent(ip)}`, { timeout: 3000 });
-        if (res && res.status === 200) {
-            const data = JSON.parse(res.text);
-            const returnedIp = typeof data?.ipAddress === 'string' ? data.ipAddress.trim().toLowerCase() : '';
-            if (data && isValidIso2(data.countryCode) && (!returnedIp || returnedIp === targetIp)) {
-                return {
-                    ip: returnedIp || targetIp,
-                    code: String(data.countryCode).trim().toLowerCase(),
-                    rawCountry: data.countryName || '',
-                    city: data.cityName || '-',
-                    isp: data.asnOrganization || '-',
-                    asn: data.asn ? 'AS' + String(data.asn).replace(/^AS/i, '') : '',
-                    source: 'online:freeipapi'
-                };
-            }
-        }
-    } catch (e) {}
-
-    // 3. ARIN RDAP fallback
-    try {
-        const res = await httpFetch(`https://rdap.arin.net/registry/ip/${encodeURIComponent(ip)}`, { timeout: 3500 });
-        if (res && res.status === 200) {
-            const data = JSON.parse(res.text);
-            if (data && isValidIso2(data.country)) {
-                return {
-                    ip: targetIp,
-                    code: String(data.country).trim().toLowerCase(),
-                    rawCountry: data.country,
-                    city: '-',
-                    isp: data.name || '-',
-                    asn: data.handle || '',
-                    source: 'online:rdap'
-                };
-            }
-        }
-    } catch (e) {}
-
-    return null;
-}
-
-/**
- * Reconcile Offline BGP/RIR GeoIP (`offlineHit`) with Online Physical PoP GeoIP (`online`).
- * Guarantees country code, rawCountry, and city NEVER mismatch (e.g., AWS CloudFront RIR US vs physical TW Taipei PoP).
- */
-function mergeOfflineAndOnlineGeo({ ip = '', offlineHit = null, online = null, existing = null } = {}) {
-    const cleanIp = String(ip || '').trim().toLowerCase();
-    const isValidIso2 = (cc) => typeof cc === 'string' && /^[a-z]{2}$/i.test(cc.trim());
-    const existingSameIp = Boolean(existing && (!existing.ip || String(existing.ip).trim().toLowerCase() === cleanIp));
-
-    let code = offlineHit?.code ? String(offlineHit.code).trim().toLowerCase() : (existingSameIp && existing?.code ? String(existing.code).trim().toLowerCase() : '');
-    let rawCountry = existingSameIp && existing?.rawCountry && (!code || String(existing.code || '').trim().toLowerCase() === code) ? existing.rawCountry : '';
-    let city = existingSameIp && existing?.city && existing.city !== '-' && (!code || String(existing.code || '').trim().toLowerCase() === code) ? existing.city : '-';
-    let isp = offlineHit ? (offlineHit.asn ? `${offlineHit.isp} (${offlineHit.asn})` : offlineHit.isp) : (existingSameIp && existing?.isp ? existing.isp : '-');
-    let asn = offlineHit?.asn || (existingSameIp && existing?.asn ? existing.asn : '');
-    let geoSource = offlineHit ? 'offline:lsgp' : (existingSameIp && existing?.geoSource ? existing.geoSource : '');
-
-    if (online && typeof online === 'object') {
-        const onlineIpOk = !online.ip || !cleanIp || String(online.ip).trim().toLowerCase() === cleanIp;
-        const onlineCode = isValidIso2(online.code) ? String(online.code).trim().toLowerCase() : '';
-        const isPhysicalGeoSource = online.source === 'online:ipwho' || online.source === 'online:freeipapi';
-
-        if (onlineIpOk && onlineCode) {
-            if (isPhysicalGeoSource) {
-                // Physical PoP GeoIP overrides RIR registration country so country & city are 100% consistent
-                code = onlineCode;
-                rawCountry = online.rawCountry || '';
-                city = (online.city && online.city !== '-') ? String(online.city).trim() : '-';
-            } else if (!code) {
-                code = onlineCode;
-                rawCountry = online.rawCountry || '';
-            }
-            if ((!offlineHit || !offlineHit.isp || offlineHit.isp.startsWith('AS')) && online.isp && online.isp !== '-') {
-                isp = online.asn ? `${online.isp} (${online.asn})` : online.isp;
-                asn = online.asn || asn;
-            }
-            geoSource = offlineHit ? 'offline:lsgp+city' : (online.source || 'online');
-        }
-    }
-
-    return { code, rawCountry, city, isp, asn, geoSource };
-}
-async function fetchShodanInternetDB(ip, { httpFetch = defaultHttpFetch } = {}) {
-    if (!ip || isPrivateOrLocalIp(ip)) {
-        return { ports: [], vulns: [], tags: [], hostnames: [], notFound: true };
-    }
-    try {
-        const res = await httpFetch(`https://internetdb.shodan.io/${encodeURIComponent(ip)}`, { timeout: 3500 });
-        if (!res) return null;
-        if (res.status === 404) {
-            return { ports: [], vulns: [], tags: [], hostnames: [], notFound: true };
-        }
-        if (res.status !== 200) return null;
-        const d = JSON.parse(res.text);
-        if (!d || typeof d !== 'object' || d.detail || (!Array.isArray(d.ports) && !Array.isArray(d.vulns))) {
-            return null;
-        }
-        return {
-            ports: Array.isArray(d.ports) ? d.ports.map(Number).filter(n => Number.isInteger(n) && n > 0 && n <= 65535).sort((a, b) => a - b) : [],
-            vulns: Array.isArray(d.vulns) ? d.vulns.map(String) : [],
-            tags: Array.isArray(d.tags) ? d.tags.map(String) : [],
-            hostnames: Array.isArray(d.hostnames) ? d.hostnames.slice(0, 5).map(String) : [],
-            notFound: false
-        };
-    } catch (e) {
-        return null;
-    }
-}
-async function fetchLiveRDAP(ip, { httpFetch = defaultHttpFetch } = {}) {
-    if (!ip || isPrivateOrLocalIp(ip)) return null;
-    try {
-        const res = await httpFetch(`https://rdap.arin.net/registry/ip/${encodeURIComponent(ip)}`, { timeout: 4000 });
-        if (!res || res.status !== 200) return null;
-        const d = JSON.parse(res.text);
-        if (!d || typeof d !== 'object' || (!d.name && !d.handle && !d.startAddress)) return null;
-        const netRange = (d.startAddress && d.endAddress) ? `${d.startAddress} - ${d.endAddress}` : (d.handle || '-');
-        const regEvent = d.events ? d.events.find(e => e.eventAction === 'registration' || e.eventAction === 'last changed') : null;
-        const remarks = d.remarks && d.remarks[0] && d.remarks[0].description ? d.remarks[0].description.slice(0, 2).join(', ') : '';
-        return {
-            netName: d.name || '-',
-            netRange,
-            updated: regEvent && regEvent.eventDate ? String(regEvent.eventDate).slice(0, 10) : '-',
-            remarks
-        };
-    } catch (e) {
-        return null;
-    }
 }
 function resolveContextualUtility(info, resolved, lang = 'en', t = (k) => k) {
     if (typeof info === 'string') {
@@ -1781,7 +1526,6 @@ function renderMorphBadgeHtml(info, cfg = {}, opts = {}) {
         : (code, raw) => raw || String(code || '').toUpperCase();
     const encryptTip = opts.encryptTip || 'Unencrypted HTTP link';
     const isHttp = Boolean(opts.isHttp);
-    const isOfflineZeroMs = Boolean(opts.isOfflineZeroMs);
     const flagW = opts.flagWidth || 16;
     const flagH = opts.flagHeight || 11;
 
@@ -1895,10 +1639,6 @@ function renderMorphBadgeHtml(info, cfg = {}, opts = {}) {
 
     if (plan.canMorph && hasActualMorphDelta && !opts.hideMorphAffordance) {
         parts.push(`<span class="ls-morph-cue" aria-hidden="true">›</span>`);
-    }
-
-    if (isOfflineZeroMs && plan.states.ping === 'expand') {
-        // Subtle offline telemetry attribute handled via data attr on badge element
     }
 
     if (parts.length === 0) {
@@ -2257,11 +1997,13 @@ function buildMorphBadgeCss(cfg = {}, { darkPage = true, shadowScoped = false } 
             margin: 0 0 0 4px${imp};
             flex: 0 0 auto${imp};
         }
-        /* Shield LinkScope badge telemetry from external bilingual translator extensions (e.g., Immersive Translate) */
+        /* Shield LinkScope badge telemetry from external bilingual translator extensions (e.g., Immersive Translate / Kiss Translator) */
         .ls-badge .immersive-translate-target-wrapper,
         .ls-badge .immersive-translate-target-inner,
-        .ls-badge font[class*="translate"],
-        .ls-badge span[class*="immersive-translate"] {
+        .ls-badge [class*="immersive-translate"],
+        .ls-badge [data-immersive-translate-translation-element-mark],
+        .ls-badge [class*="kiss-translator"],
+        .ls-badge font[class*="translate"] {
             display: none !important;
         }
         @media (prefers-reduced-motion: reduce) {
@@ -2387,8 +2129,8 @@ function getResolvedThemePalette(cfg = {}, isDarkHint = true) {
             bgSub: '#f1f5f9',
             bgInput: '#ffffff',
             fg: '#0f172a',
-            fgMuted: '#64748b',
-            border: '#e2e8f0',
+            fgMuted: '#475569',
+            border: '#cbd5e1',
             cardShadow: '0 18px 42px rgba(15, 23, 42, 0.16)',
             accent,
             scheme: 'light'
@@ -3397,7 +3139,7 @@ function resolveDictFromPack(pack, requestedTag) {
             .ls-drawer-badge {
                 font-size: 9.8px; font-weight: 700; padding: 1.5px 6px; border-radius: 99px;
                 background: rgba(16, 185, 129, 0.14); color: ${cveSafeFg}; border: 1px solid rgba(16, 185, 129, 0.3);
-                white-space: nowrap;
+                white-space: nowrap; direction: ltr; unicode-bidi: isolate;
             }
             .ls-onboard-card {
                 margin: 8px 14px 2px; padding: 9px 11px; border-radius: 9px;
@@ -3437,6 +3179,7 @@ function resolveDictFromPack(pack, requestedTag) {
             .ls-field { margin-bottom: 9px; }
             .ls-two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
             .ls-label { display: block; font-weight: 600; margin-bottom: 4px; font-size: 11.2px; color: ${p.fg}; }
+            .ls-label-accent { color: ${p.accent}; }
             .ls-label-muted { color: ${p.fgMuted}; font-size: 10.8px; }
             .ls-input, .ls-select, .ls-textarea {
                 width: 100%; padding: 6px 8px; border-radius: 7px; border: 1px solid ${p.border};
@@ -3504,8 +3247,9 @@ function resolveDictFromPack(pack, requestedTag) {
                 background: ${p.bgSub}; border: 1px solid ${p.border}; border-radius: 7px;
                 padding: 5px 6px; text-align: center;
             }
-            .ls-metric-val { font-size: 12px; font-weight: 700; color: ${p.accent}; }
+            .ls-metric-val { font-size: 12px; font-weight: 700; color: ${p.accent}; direction: ltr; unicode-bidi: isolate; }
             .ls-metric-lbl { font-size: 9.5px; color: ${p.fgMuted}; margin-top: 1px; }
+            .ls-ltr-iso { direction: ltr; unicode-bidi: isolate; }
             .ls-import-panel {
                 display: none; background: ${p.bgSub}; border: 1px solid ${p.accent};
                 border-radius: 8px; padding: 9px; margin-top: 8px;
@@ -3520,7 +3264,7 @@ function resolveDictFromPack(pack, requestedTag) {
                 pointer-events: auto; position: fixed; z-index: 2147483645;
                 background: ${p.bg}; color: ${p.fg}; border: 1px solid ${p.border};
                 box-shadow: 0 4px 16px rgba(0,0,0,0.3); backdrop-filter: blur(10px);
-                cursor: pointer; user-select: none;
+                cursor: pointer; user-select: none; white-space: nowrap;
                 display: flex; align-items: center; gap: 5px;
                 font-size: 11.5px; font-weight: 600; opacity: 0.86;
                 transition: opacity 0.18s ease, transform 0.18s ease, border-color 0.18s ease;
@@ -3761,7 +3505,6 @@ function resolveDictFromPack(pack, requestedTag) {
     let activeMorphHost = null;
     let morphPinnedClick = false;
     let morphCollapseTimer = null;
-    let morphRafId = null;
     let morphClampTimer = null;
     let lastHoveredBadgeOrLinkHost = null;
     let isMouseOverMorphOverlay = false;
@@ -3844,7 +3587,6 @@ function resolveDictFromPack(pack, requestedTag) {
 
         clearTimeout(morphCollapseTimer);
         clearTimeout(morphClampTimer);
-        if (morphRafId) { cancelAnimationFrame(morphRafId); morphRafId = null; }
 
         if (needsAnyCity(config) && (!info.city || info.city === '-')) {
             requestCityEnrichment(host._lsDomain);
@@ -3901,7 +3643,6 @@ function resolveDictFromPack(pack, requestedTag) {
     function closeMorphOverlay(immediate = false) {
         clearTimeout(morphCollapseTimer);
         clearTimeout(morphClampTimer);
-        if (morphRafId) { cancelAnimationFrame(morphRafId); morphRafId = null; }
         morphPinnedClick = false;
         isMouseOverMorphOverlay = false;
         if (!activeMorphHost && !isMorphOverlayVisible()) return;
@@ -4225,7 +3966,7 @@ function resolveDictFromPack(pack, requestedTag) {
             closeMorphOverlay(true);
             if (drawer.style.display === 'flex') closeSettingsDrawer(true);
         }
-        if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 's' || e.key === 'S')) {
+        if (e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && (e.key === 's' || e.key === 'S' || e.code === 'KeyS')) {
             if (isEditableTarget(e)) return;
             e.preventDefault();
             if (drawer.style.display === 'flex') closeSettingsDrawer(true);
@@ -4654,6 +4395,8 @@ function resolveDictFromPack(pack, requestedTag) {
     // ---------------------------------------------------------------------------
     let activeStudioTab = 'general';
     let draftConfig = null;
+    let draftDirty = false;
+    let isSavingFromStudio = false;
     let pendingSelectedLang = 'auto';
     let studioPreviewForcedMorphed = false;
     let studioPreviewHover = false;
@@ -4741,10 +4484,17 @@ function resolveDictFromPack(pack, requestedTag) {
         } else {
             triggerEl.innerHTML = `<span>🌐 LinkScope</span><span style="opacity:0.35;">|</span><span>⚙️</span>`;
         }
+        if (style === 'pill' || style === 'dot') {
+            clampTriggerToViewport();
+        }
     }
 
     function closeSettingsDrawer(revertPreview = true) {
         drawer.style.display = 'none';
+        studioPreviewForcedMorphed = false;
+        studioPreviewHover = false;
+        clearTimeout(studioPreviewCollapseTimer);
+        draftDirty = false;
         if (revertPreview) {
             draftConfig = null;
             syncOverlayStyles(config);
@@ -4770,6 +4520,7 @@ function resolveDictFromPack(pack, requestedTag) {
 
     function renderSettingsDrawer() {
         draftConfig = { ...config };
+        draftDirty = false;
         pendingSelectedLang = draftConfig.lang || 'auto';
         syncOverlayStyles(draftConfig);
         applyOverlayDirection();
@@ -4845,7 +4596,7 @@ function resolveDictFromPack(pack, requestedTag) {
                 </div>
 
                 <div class="ls-field">
-                    <label class="ls-label" style="color:${safeAccentColor(draftConfig.accentColor)};">✦ ${escHtml(t('expandedModeFields'))}</label>
+                    <label class="ls-label ls-label-accent">✦ ${escHtml(t('expandedModeFields'))}</label>
                     <div class="ls-chip-grid">
                         <label class="ls-chip"><input type="checkbox" id="cfg-bef-flag" /> <span>${escHtml(t('fldFlag'))}</span></label>
                         <label class="ls-chip"><input type="checkbox" id="cfg-bef-country" /> <span>${escHtml(t('fldCountry'))}</span></label>
@@ -5063,7 +4814,7 @@ function resolveDictFromPack(pack, requestedTag) {
                 <div class="ls-sec-title">${escHtml(t('dataMgmtLabel'))}</div>
                 <div class="ls-metrics-row">
                     <div class="ls-metric-tile"><div class="ls-metric-val">${kBgp}K</div><div class="ls-metric-lbl">${escHtml(t('offlineDbLabel'))}</div></div>
-                    <div class="ls-metric-tile"><div class="ls-metric-val">${i18nPackCount}+</div><div class="ls-metric-lbl">196+ i18n</div></div>
+                    <div class="ls-metric-tile"><div class="ls-metric-val">${i18nPackCount}+</div><div class="ls-metric-lbl ls-ltr-iso">196+ i18n</div></div>
                     <div class="ls-metric-tile"><div class="ls-metric-val" id="ls-studio-cache-val">${Math.max(domainCache.size, swCacheCount)}</div><div class="ls-metric-lbl">${escHtml(t('cacheStatsLabel'))}</div></div>
                 </div>
 
@@ -5199,8 +4950,9 @@ function resolveDictFromPack(pack, requestedTag) {
             });
         }
 
-        function updateLiveVisualPreview() {
+        function updateLiveVisualPreview(markDirty = true) {
             if (!draftConfig) draftConfig = { ...config };
+            if (markDirty) draftDirty = true;
             draftConfig.badgeFlag = drawer.querySelector('#cfg-bf-flag').checked;
             draftConfig.badgeCountry = drawer.querySelector('#cfg-bf-country').checked;
             draftConfig.badgeCity = drawer.querySelector('#cfg-bf-city').checked;
@@ -5216,6 +4968,7 @@ function resolveDictFromPack(pack, requestedTag) {
             draftConfig.badgeMorphTrigger = drawer.querySelector('#cfg-morph-trigger').value;
             draftConfig.badgeMorphAnim = drawer.querySelector('#cfg-morph-anim').value;
             draftConfig.badgeMorphStyle = drawer.querySelector('#cfg-morph-style').value;
+            draftConfig.cardDensity = drawer.querySelector('#cfg-card-density').value;
             draftConfig.uiTheme = drawer.querySelector('#cfg-ui-theme').value;
             draftConfig.accentColor = safeAccentColor(customColorInput.value);
             draftConfig.badgeTheme = drawer.querySelector('#cfg-badge-theme').value;
@@ -5318,19 +5071,19 @@ function resolveDictFromPack(pack, requestedTag) {
 
         ['#cfg-bf-flag', '#cfg-bf-country', '#cfg-bf-city', '#cfg-bf-ip', '#cfg-bf-cloud', '#cfg-bf-ping',
          '#cfg-bef-flag', '#cfg-bef-country', '#cfg-bef-city', '#cfg-bef-ip', '#cfg-bef-cloud', '#cfg-bef-ping',
-         '#cfg-ui-theme', '#cfg-badge-theme', '#cfg-morph-trigger', '#cfg-morph-anim', '#cfg-morph-style', '#cfg-trigger-style'].forEach(sel => {
-            drawer.querySelector(sel)?.addEventListener('change', updateLiveVisualPreview);
+         '#cfg-ui-theme', '#cfg-badge-theme', '#cfg-morph-trigger', '#cfg-morph-anim', '#cfg-morph-style', '#cfg-card-density', '#cfg-trigger-style'].forEach(sel => {
+            drawer.querySelector(sel)?.addEventListener('change', () => updateLiveVisualPreview(true));
         });
-        customColorInput.addEventListener('input', updateLiveVisualPreview);
+        customColorInput.addEventListener('input', () => updateLiveVisualPreview(true));
 
         drawer.querySelectorAll('.ls-swatch').forEach(sw => {
             sw.addEventListener('click', () => {
                 customColorInput.value = sw.dataset.color;
                 drawer.querySelectorAll('.ls-swatch').forEach(s => s.classList.toggle('active', s === sw));
-                updateLiveVisualPreview();
+                updateLiveVisualPreview(true);
             });
         });
-        updateLiveVisualPreview();
+        updateLiveVisualPreview(false);
 
         // Site exclude toggle
         drawer.querySelector('#ls-toggle-site-btn')?.addEventListener('click', () => {
@@ -5382,18 +5135,20 @@ function resolveDictFromPack(pack, requestedTag) {
             if (langSelect.value) {
                 pendingSelectedLang = langSelect.value;
                 customLangInput.value = '';
+                draftDirty = true;
                 updateLangPreview();
             }
         });
-        customLangInput.addEventListener('input', updateLangPreview);
+        customLangInput.addEventListener('input', () => { draftDirty = true; updateLangPreview(); });
         formatSel.addEventListener('change', () => {
             updateLangPreview();
-            updateLiveVisualPreview();
+            updateLiveVisualPreview(true);
         });
         drawer.querySelectorAll('.ls-ql-btn').forEach(btn => {
             btn.addEventListener('click', () => {
                 pendingSelectedLang = btn.dataset.lang;
                 customLangInput.value = '';
+                draftDirty = true;
                 populateLanguages(drawer.querySelector('#cfg-lang-search').value);
             });
         });
@@ -5429,11 +5184,17 @@ function resolveDictFromPack(pack, requestedTag) {
         const importFileInp = drawer.querySelector('#ls-import-file-input');
 
         async function applyImportedJsonText(rawText) {
+            isSavingFromStudio = true;
             try {
                 const parsed = JSON.parse(rawText);
                 if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Invalid');
                 const normalized = normalizeExtensionConfig(parsed);
-                const res = await sendBg({ type: 'LS_SET_CONFIG', config: normalized });
+                const res = await sendBg({
+                    type: 'LS_SET_CONFIG',
+                    config: normalized,
+                    navLangs: getNavLangs(),
+                    docLang: getDocLang()
+                });
                 if (res?.ok && res.config) {
                     config = normalizeExtensionConfig(res.config);
                     applyI18nPayload(res.i18n);
@@ -5444,6 +5205,8 @@ function resolveDictFromPack(pack, requestedTag) {
                 }
             } catch (err) {
                 showToast(`⚠️ ${t('toastConfigInvalid')}`);
+            } finally {
+                isSavingFromStudio = false;
             }
         }
 
@@ -5472,14 +5235,24 @@ function resolveDictFromPack(pack, requestedTag) {
         });
 
         drawer.querySelector('#ls-reset-cfg-btn')?.addEventListener('click', async () => {
-            const res = await sendBg({ type: 'LS_SET_CONFIG', config: { ...DEFAULT_EXTENSION_CONFIG } });
-            if (res?.ok && res.config) {
-                config = normalizeExtensionConfig(res.config);
-                applyI18nPayload(res.i18n);
-                draftConfig = null;
-                renderSettingsDrawer();
-                resetAndRescan();
-                showToast(`🔄 ${t('toastConfigReset')}`);
+            isSavingFromStudio = true;
+            try {
+                const res = await sendBg({
+                    type: 'LS_SET_CONFIG',
+                    config: { ...DEFAULT_EXTENSION_CONFIG },
+                    navLangs: getNavLangs(),
+                    docLang: getDocLang()
+                });
+                if (res?.ok && res.config) {
+                    config = normalizeExtensionConfig(res.config);
+                    applyI18nPayload(res.i18n);
+                    draftConfig = null;
+                    renderSettingsDrawer();
+                    resetAndRescan();
+                    showToast(`🔄 ${t('toastConfigReset')}`);
+                }
+            } finally {
+                isSavingFromStudio = false;
             }
         });
 
@@ -5543,7 +5316,19 @@ function resolveDictFromPack(pack, requestedTag) {
             });
 
             draftConfig = null;
-            const res = await sendBg({ type: 'LS_SET_CONFIG', config: nextCfg });
+            draftDirty = false;
+            isSavingFromStudio = true;
+            let res = null;
+            try {
+                res = await sendBg({
+                    type: 'LS_SET_CONFIG',
+                    config: nextCfg,
+                    navLangs: getNavLangs(),
+                    docLang: getDocLang()
+                });
+            } finally {
+                isSavingFromStudio = false;
+            }
             config = res?.ok && res.config ? normalizeExtensionConfig(res.config) : nextCfg;
             if (res?.i18n) {
                 applyI18nPayload(res.i18n);
@@ -5572,6 +5357,34 @@ function resolveDictFromPack(pack, requestedTag) {
     // Draggable Floating Trigger (`chrome.storage.local` persistence — NEVER sync!)
     let isDraggingTrigger = false;
     let dragStartX = 0, dragStartY = 0, initialLeft = 0, initialTop = 0, hasMovedTrigger = false;
+    let suppressNextTriggerClick = false;
+    let suppressClickTimer = null;
+
+    function getTriggerClampBounds() {
+        const vw = Math.min(window.innerWidth || 0, document.documentElement?.clientWidth || window.innerWidth || 0) || window.innerWidth;
+        const vh = Math.min(window.innerHeight || 0, document.documentElement?.clientHeight || window.innerHeight || 0) || window.innerHeight;
+        const r = triggerEl.getBoundingClientRect();
+        const w = Math.ceil(r.width || triggerEl.offsetWidth || 110);
+        const h = Math.ceil(r.height || triggerEl.offsetHeight || 32);
+        return {
+            maxX: Math.max(8, vw - w - 8),
+            maxY: Math.max(8, vh - h - 8)
+        };
+    }
+
+    function clampTriggerToViewport() {
+        if (triggerEl.classList.contains('style-dock') || triggerEl.classList.contains('style-hidden')) return;
+        const leftPx = parseFloat(triggerEl.style.left);
+        const topPx = parseFloat(triggerEl.style.top);
+        if (!Number.isFinite(leftPx) || !Number.isFinite(topPx)) return;
+        const { maxX, maxY } = getTriggerClampBounds();
+        const clampedX = Math.max(8, Math.min(maxX, leftPx));
+        const clampedY = Math.max(8, Math.min(maxY, topPx));
+        triggerEl.style.left = `${Math.floor(clampedX)}px`;
+        triggerEl.style.top = `${Math.floor(clampedY)}px`;
+        triggerEl.style.right = 'auto';
+        triggerEl.style.bottom = 'auto';
+    }
 
     async function hydrateTriggerPosAndOnboarding() {
         try {
@@ -5579,10 +5392,17 @@ function resolveDictFromPack(pack, requestedTag) {
                 const res = await chrome.storage.local.get([LOCAL_TRIGGER_POS_KEY, LOCAL_ONBOARDING_KEY]);
                 const pos = res && res[LOCAL_TRIGGER_POS_KEY];
                 if (pos && pos.left && pos.top) {
-                    triggerEl.style.left = pos.left;
-                    triggerEl.style.top = pos.top;
-                    triggerEl.style.right = 'auto';
-                    triggerEl.style.bottom = 'auto';
+                    const lx = parseFloat(pos.left);
+                    const ty = parseFloat(pos.top);
+                    if (Number.isFinite(lx) && Number.isFinite(ty)) {
+                        triggerEl.style.left = `${Math.round(lx)}px`;
+                        triggerEl.style.top = `${Math.round(ty)}px`;
+                        triggerEl.style.right = 'auto';
+                        triggerEl.style.bottom = 'auto';
+                    } else {
+                        triggerEl.style.right = '20px';
+                        triggerEl.style.bottom = '20px';
+                    }
                 } else {
                     triggerEl.style.right = '20px';
                     triggerEl.style.bottom = '20px';
@@ -5595,15 +5415,40 @@ function resolveDictFromPack(pack, requestedTag) {
         triggerEl.style.bottom = '20px';
     }
 
+    function finishTriggerDrag(persist = true) {
+        if (!isDraggingTrigger) return;
+        isDraggingTrigger = false;
+        triggerEl.style.transition = 'opacity 0.18s ease, transform 0.18s ease, border-color 0.18s ease';
+        if (hasMovedTrigger) {
+            suppressNextTriggerClick = true;
+            clearTimeout(suppressClickTimer);
+            suppressClickTimer = setTimeout(() => { suppressNextTriggerClick = false; }, 60);
+            if (persist) {
+                try {
+                    if (chrome.storage?.local) {
+                        chrome.storage.local.set({
+                            [LOCAL_TRIGGER_POS_KEY]: { left: triggerEl.style.left, top: triggerEl.style.top }
+                        });
+                    }
+                } catch (e) {}
+            }
+        }
+        hasMovedTrigger = false;
+    }
+
     triggerEl.addEventListener('mousedown', (e) => {
-        if ((config.triggerStyle || 'dock') === 'dock') return;
+        if (e.button !== 0) return;
+        if (triggerEl.classList.contains('style-dock') || triggerEl.classList.contains('style-hidden')) return;
+        e.preventDefault();
         isDraggingTrigger = true;
         hasMovedTrigger = false;
+        suppressNextTriggerClick = false;
         dragStartX = e.clientX;
         dragStartY = e.clientY;
         const rect = triggerEl.getBoundingClientRect();
-        initialLeft = rect.left;
-        initialTop = rect.top;
+        const { dx, dy } = getOverlayViewportOffset();
+        initialLeft = rect.left - dx;
+        initialTop = rect.top - dy;
         triggerEl.style.transition = 'none';
     });
 
@@ -5612,31 +5457,25 @@ function resolveDictFromPack(pack, requestedTag) {
         const dx = e.clientX - dragStartX;
         const dy = e.clientY - dragStartY;
         if (Math.abs(dx) > 3 || Math.abs(dy) > 3) hasMovedTrigger = true;
-        const newX = Math.max(8, Math.min(window.innerWidth - triggerEl.offsetWidth - 8, initialLeft + dx));
-        const newY = Math.max(8, Math.min(window.innerHeight - triggerEl.offsetHeight - 8, initialTop + dy));
-        triggerEl.style.left = `${newX}px`;
-        triggerEl.style.top = `${newY}px`;
+        const { maxX, maxY } = getTriggerClampBounds();
+        const newX = Math.max(8, Math.min(maxX, initialLeft + dx));
+        const newY = Math.max(8, Math.min(maxY, initialTop + dy));
+        triggerEl.style.left = `${Math.floor(newX)}px`;
+        triggerEl.style.top = `${Math.floor(newY)}px`;
         triggerEl.style.right = 'auto';
         triggerEl.style.bottom = 'auto';
     });
 
-    window.addEventListener('mouseup', () => {
-        if (!isDraggingTrigger) return;
-        isDraggingTrigger = false;
-        triggerEl.style.transition = 'opacity 0.18s ease, transform 0.18s ease, border-color 0.18s ease';
-        if (hasMovedTrigger) {
-            try {
-                if (chrome.storage?.local) {
-                    chrome.storage.local.set({
-                        [LOCAL_TRIGGER_POS_KEY]: { left: triggerEl.style.left, top: triggerEl.style.top }
-                    });
-                }
-            } catch (e) {}
-        }
-    });
+    window.addEventListener('mouseup', () => finishTriggerDrag(true));
+    window.addEventListener('blur', () => finishTriggerDrag(true));
+    window.addEventListener('resize', clampTriggerToViewport, { passive: true });
 
     triggerEl.addEventListener('click', () => {
-        if (hasMovedTrigger) { hasMovedTrigger = false; return; }
+        if (suppressNextTriggerClick) {
+            suppressNextTriggerClick = false;
+            clearTimeout(suppressClickTimer);
+            return;
+        }
         if (drawer.style.display === 'flex') closeSettingsDrawer(true);
         else openSettingsDrawer();
     });
@@ -5823,6 +5662,10 @@ function resolveDictFromPack(pack, requestedTag) {
     chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (!msg || typeof msg !== 'object') return false;
         if (msg.type === 'LS_CONFIG_UPDATED' && msg.config) {
+            if (isSavingFromStudio) {
+                sendResponse({ ok: true });
+                return false;
+            }
             const prevStruct = `${config.badgeEnabled}|${config.badgePosition}|${config.externalOnly}|${config.filterVisual}|${config.unwrapRedirects}|${config.rewriteLinks}|${config.stripTrackers}|${config.blacklist}`;
             config = normalizeExtensionConfig(msg.config);
             if (msg.i18n) {
@@ -5834,7 +5677,7 @@ function resolveDictFromPack(pack, requestedTag) {
             const nextStruct = `${config.badgeEnabled}|${config.badgePosition}|${config.externalOnly}|${config.filterVisual}|${config.unwrapRedirects}|${config.rewriteLinks}|${config.stripTrackers}|${config.blacklist}`;
             if (prevStruct !== nextStruct) resetAndRescan();
             else refreshAllBadgesInPlace();
-            if (drawer.style.display === 'flex' && !draftConfig) renderSettingsDrawer();
+            if (drawer.style.display === 'flex' && !draftDirty) renderSettingsDrawer();
             sendResponse({ ok: true });
         } else if (msg.type === 'LS_I18N_UPDATED' && msg.i18n) {
             applyI18nPayload(msg.i18n);

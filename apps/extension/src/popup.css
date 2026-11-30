@@ -13,8 +13,8 @@ body.theme-frosted {
   --bg-card: #ffffff;
   --bg-sub: #f1f5f9;
   --fg: #0f172a;
-  --fg-muted: #64748b;
-  --border: #e2e8f0;
+  --fg-muted: #475569;
+  --border: #cbd5e1;
 }
 
 body.theme-cyber {
@@ -110,7 +110,6 @@ body::-webkit-scrollbar-thumb {
   unicode-bidi: isolate;
   color: #34d399;
   border: 1px solid rgba(16, 185, 129, 0.3);
-  white-space: nowrap;
 }
 
 body.theme-frosted .offline-pill {
@@ -183,7 +182,8 @@ body.theme-frosted .offline-pill {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  background: linear-gradient(135deg, var(--accent), #2563eb);
+  background-color: var(--accent);
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 76%, #0f172a));
   color: #ffffff;
   border: none;
   border-radius: 9px;
@@ -191,7 +191,7 @@ body.theme-frosted .offline-pill {
   font-size: 11.8px;
   font-weight: 600;
   cursor: pointer;
-  box-shadow: 0 4px 14px rgba(59, 130, 246, 0.32);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.28);
   transition: filter 140ms ease, transform 120ms ease;
 }
 

@@ -2083,11 +2083,13 @@
                 margin: 0 0 0 4px !important;
                 padding: 0 !important;
             }
-            /* Shield LinkScope badge telemetry from external bilingual translator extensions (e.g., Immersive Translate) */
+            /* Shield LinkScope badge telemetry from external bilingual translator extensions (e.g., Immersive Translate / Kiss Translator) */
             .ls-badge .immersive-translate-target-wrapper,
             .ls-badge .immersive-translate-target-inner,
-            .ls-badge font[class*="translate"],
-            .ls-badge span[class*="immersive-translate"] {
+            .ls-badge [class*="immersive-translate"],
+            .ls-badge [data-immersive-translate-translation-element-mark],
+            .ls-badge [class*="kiss-translator"],
+            .ls-badge font[class*="translate"] {
                 display: none !important;
             }
             @media (prefers-reduced-motion: reduce) {
@@ -3685,7 +3687,7 @@
             targetLink,
             { allowNetworkProbe: config.probeShorteners !== false }
         );
-        if (yieldedToExtension || mySeq !== hoverRequestSeq) return;
+        if (isCapYielded('card') || mySeq !== hoverRequestSeq) return;
         if (!resolved || !shouldProcessTarget(resolved.finalDomain)) return;
 
         sanitizeLinkElement(targetLink, resolved);
@@ -3715,7 +3717,7 @@
 
         const domain = resolved.finalDomain;
         const info = await queryDomainInfo(domain);
-        if (yieldedToExtension || mySeq !== hoverRequestSeq) return;
+        if (isCapYielded('card') || mySeq !== hoverRequestSeq) return;
 
         if (!info || !info.ip) {
             card.innerHTML = `<div style="color:#f87171;">❌ ${escHtml(t('resolveFailed'))}: ${escHtml(domain)}</div>`;
@@ -3979,7 +3981,7 @@
     });
 
     document.addEventListener('mouseout', (e) => {
-        if (yieldedToExtension || isCardPinned) return;
+        if (isCapYielded('card') || isCardPinned) return;
         const badge = e.target && e.target.closest ? e.target.closest('.ls-badge') : null;
         const link = e.target && e.target.closest ? e.target.closest('a[href]') : null;
         if (!link && !badge) return;
@@ -4124,7 +4126,7 @@
     });
 
     function openMorphOverlay(badge, { pinnedClick = false } = {}) {
-        if (yieldedToExtension || !badge || !badge.isConnected) return;
+        if (isCapYielded('badges') || !badge || !badge.isConnected) return;
         const domain = badge._lsDomain;
         const info = domain ? domainCache.get(domain) : null;
         if (!info || !info.ip || !info.code) return;
@@ -4148,7 +4150,7 @@
         const anchorRect = badge.getBoundingClientRect();
         if (anchorRect.width === 0 || anchorRect.height === 0) return;
 
-        morphOverlayPill.className = 'ls-badge ls-morph-overlay-pill';
+        morphOverlayPill.className = 'ls-badge ls-morph-overlay-pill notranslate skiptranslate';
         if (badge.classList.contains('ls-redirected')) morphOverlayPill.classList.add('ls-redirected');
         if (info.isPhish) morphOverlayPill.classList.add('ls-phishing');
         if (morphOverlayPill.dataset) {
@@ -4290,7 +4292,7 @@
         if (activeMorphBadge && isMorphOverlayVisible()) syncMorphOverlayPosition(false);
     }, { passive: true });
     document.addEventListener('click', (e) => {
-        if (yieldedToExtension || !morphPinnedClick || !activeMorphBadge || !isMorphOverlayVisible()) return;
+        if (isCapYielded('badges') || !morphPinnedClick || !activeMorphBadge || !isMorphOverlayVisible()) return;
         const path = typeof e.composedPath === 'function' ? e.composedPath() : [e.target];
         if (path.includes(morphOverlayPill) || path.includes(activeMorphBadge) || path.includes(card)) return;
         closeMorphOverlay(false);
@@ -4499,7 +4501,7 @@
         if (!link.dataset.lsUsMorphBound) {
             link.dataset.lsUsMorphBound = 'true';
             link.addEventListener('mouseenter', (e) => {
-                if (yieldedToExtension || !link._lsBadge || !link._lsBadge.isConnected) return;
+                if (isCapYielded('badges') || !link._lsBadge || !link._lsBadge.isConnected) return;
                 lastHoveredBadgeEl = link._lsBadge;
                 clearTimeout(morphCollapseTimer);
                 if (config.badgeMorphTrigger === 'hover_link') {
@@ -4509,7 +4511,7 @@
                 }
             });
             link.addEventListener('mouseleave', (e) => {
-                if (yieldedToExtension || !link._lsBadge) return;
+                if (isCapYielded('badges') || !link._lsBadge) return;
                 if (lastHoveredBadgeEl === link._lsBadge) lastHoveredBadgeEl = null;
                 const rel = e.relatedTarget;
                 if (rel && (rel === link._lsBadge || link._lsBadge.contains(rel) || rel === hostEl)) return;
@@ -4539,7 +4541,7 @@
     }
 
     const linkObserver = new IntersectionObserver((entries) => {
-        if (yieldedToExtension) return;
+        if (isCapYielded('badges')) return;
         entries.forEach(entry => {
             if (entry.isIntersecting) {
                 linkObserver.unobserve(entry.target);
@@ -4553,7 +4555,7 @@
 
     function flushObservedLinks() {
         idleScheduled = false;
-        if (yieldedToExtension || !config.badgeEnabled) {
+        if (isCapYielded('badges') || !config.badgeEnabled) {
             pendingObserveLinks.clear();
             return;
         }
@@ -4566,7 +4568,7 @@
     }
 
     function scheduleIdleScan() {
-        if (idleScheduled || yieldedToExtension) return;
+        if (idleScheduled || isCapYielded('badges')) return;
         idleScheduled = true;
         if (typeof window.requestIdleCallback === 'function') {
             window.requestIdleCallback(flushObservedLinks, { timeout: 300 });
@@ -4576,10 +4578,10 @@
     }
 
     function scanPageLinks() {
-        if (yieldedToExtension || !config.badgeEnabled) return;
+        if (isCapYielded('badges') || !config.badgeEnabled) return;
         if (document.documentElement && document.documentElement.dataset.linkscopeExt === 'active') {
             teardownForExtension();
-            return;
+            if (isCapYielded('badges')) return;
         }
         document.querySelectorAll('a[href]:not([data-ls-us-observed])').forEach(link => {
             link.dataset.lsUsObserved = 'true';
@@ -5746,7 +5748,7 @@
             closeMorphOverlay(true);
             if (drawer.style.display === 'flex') closeSettingsDrawer(true);
         }
-        if (!isCapYielded('drawer') && e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 's' || e.key === 'S')) {
+        if (!isCapYielded('drawer') && e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && (e.key === 's' || e.key === 'S' || e.code === 'KeyS')) {
             if (isEditableKeyTarget(e)) return;
             e.preventDefault();
             if (drawer.style.display === 'flex') closeSettingsDrawer(true);
@@ -5769,7 +5771,7 @@
 
     // Capability-Negotiated Mutual-DLC Teardown: yields EVERY overlapping module advertised by Extension
     function teardownForExtension(ev) {
-        const caps = readExtensionCapabilities(ev?.detail?.capabilities);
+        const caps = readExtensionCapabilities(ev?.detail?.capabilities || ev?.detail?.caps);
         for (const c of caps) yieldedCaps.add(c);
         const allCoreCovered = CORE_OVERLAP_CAPS.every(c => yieldedCaps.has(c));
 

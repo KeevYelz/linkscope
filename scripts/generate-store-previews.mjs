@@ -19,6 +19,7 @@ import {
     getResolvedThemePalette,
     computeLinkRisk
 } from '../packages/core/src/index.js';
+import { EXT_I18N_EN } from '../apps/extension/src/i18n.js';
 
 const execFileAsync = promisify(execFile);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -161,30 +162,30 @@ function buildPreview1Html() {
       <div class="top-bar">
         <div class="brand-lockup">
           <img src="${LOGO_DATA_URI}" alt="LinkScope" />
-          <div><div class="brand-name">LinkScope v2.2.1</div><div class="brand-tag">Zero-Reflow Hyperlink Intelligence Suite</div></div>
+          <div><div class="brand-name">LinkScope v2.3.0</div><div class="brand-tag">Zero-Reflow Hyperlink Intelligence Suite</div></div>
         </div>
         <div class="pill-row">
           <span class="hero-pill green">⚡ 0ms · 406K Offline BGP</span>
           <span class="hero-pill blue">🎯 0px Reflow · 0Hz Flicker</span>
-          <span class="hero-pill purple">🏳️ 216+ Offline SVG Flags</span>
+          <span class="hero-pill purple">🌐 196+ Offline Langs + RTL</span>
         </div>
       </div>
       <div class="hero-head">
         <h1 class="hero-title"><span>Kinetic Morphing Badges.</span> Zero Layout Shift.</h1>
-        <p class="hero-sub">Compact at rest, full IP · City · Cloud/CDN · Ping intelligence on hover inside a detached Shadow DOM overlay — immune to line-wrap oscillation and hostile page CSS.</p>
+        <p class="hero-sub">Compact at rest, full IP · City · Cloud/CDN · Ping intelligence on hover inside a detached Shadow DOM overlay — with Physical PoP GeoIP Reconciliation and Translator-Exclusion Shield.</p>
       </div>
       <div class="stage">${cardsHtml}</div>
       <div class="footer-bar">
-        <div class="flags-ribbon">${flagShowcase} <span style="margin-left:6px; font-weight:700; color:#94a3b8;">+233 more ISO regions offline</span></div>
-        <div><strong>Chrome · Edge · Firefox MV3</strong> &amp; Pure Zero-Ad UserScript</div>
+        <div class="flags-ribbon">${flagShowcase} <span style="margin-left:6px; font-weight:700; color:#94a3b8;">216+ offline SVG flags · 251 ISO regions</span></div>
+        <div><strong>Chrome · Edge · Firefox MV3</strong> &amp; Mutual-DLC UserScript</div>
       </div>
     </div></body></html>`;
 }
 
 function buildPreview2Html() {
     const cards = [
-        { theme: 'obsidian', accent: '#3b82f6', title: 'Obsidian Dark · Clean Edge', code: 'us', country: 'United States', city: 'San Francisco', domain: 'api.cloudflare.com', ip: '104.21.41.121', isp: 'Cloudflare, Inc. (AS13335)', cloud: '🟧 Cloudflare', hops: ['t.co', 'api.cloudflare.com'], trackers: 3, ports: [80, 443, 8443], vulns: [], isHttps: true, isPhish: false },
-        { theme: 'cyber', accent: '#8b5cf6', title: 'Cyber Neon · Critical Threat Alert', code: 'de', country: 'Germany', city: 'Frankfurt', domain: 'xn--pple-43d.com', ip: '95.216.1.1', isp: 'Hetzner Online (AS24940)', cloud: '🛡️ Hetzner', hops: ['bit.ly', 'xn--pple-43d.com'], trackers: 2, ports: [21, 22, 80, 3306], vulns: ['CVE-2023-44487', 'CVE-2024-6387'], isHttps: false, isPhish: true }
+        { theme: 'obsidian', accent: '#3b82f6', title: 'Obsidian Dark · Clean Edge', code: 'us', country: 'United States', city: 'San Francisco', domain: 'api.cloudflare.com', ip: '104.21.41.121', isp: 'Cloudflare, Inc. (AS13335)', cloud: '🟧 Cloudflare', ping: 14, hops: ['t.co', 'api.cloudflare.com'], trackers: 3, ports: [80, 443, 8443], vulns: [], isHttps: true, isPhish: false, ctxBtn: '🔎 URLScan' },
+        { theme: 'cyber', accent: '#8b5cf6', title: 'Cyber Neon · Critical Threat Alert', code: 'de', country: 'Germany', city: 'Frankfurt', domain: 'xn--pple-43d.com', ip: '95.216.1.1', isp: 'Hetzner Online (AS24940)', cloud: '🛡️ Hetzner', ping: 215, hops: ['bit.ly', 'xn--pple-43d.com'], trackers: 2, ports: [21, 22, 80, 3306], vulns: ['CVE-2023-44487', 'CVE-2024-6387'], isHttps: false, isPhish: true, ctxBtn: '🔐 SSL Audit' }
     ];
 
     const renderCard = (c) => {
@@ -192,41 +193,50 @@ function buildPreview2Html() {
         const risk = computeLinkRisk({ domain: c.domain, url: (c.isHttps ? 'https://' : 'http://') + c.domain, isPhish: c.isPhish, shodan: { ports: c.ports, vulns: c.vulns }, isRedirect: c.hops.length > 1, hopsCount: c.hops.length, strippedCount: c.trackers });
         const flagSvg = renderCountryFlagSvg(c.code, { width: 24, height: 16, className: 'ls-flag-lg' });
         const riskColor = risk.score >= 40 ? '#ef4444' : '#10b981';
+        const pingColor = c.ping < 80 ? '#10b981' : '#ef4444';
         return `
           <div class="card-col">
             <div class="card-cap">${c.title}</div>
             <div class="hcard" style="background:${p.bg}; color:${p.fg}; border:1px solid ${p.border}; box-shadow:${p.cardShadow};">
-              ${c.isPhish ? `<div style="background:#dc2626; color:#fff; padding:6px 10px; border-radius:7px; font-weight:700; margin-bottom:10px; font-size:11.5px;">⚠️ Suspected Punycode Homograph Phishing Domain ↗</div>` : ''}
-              <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid ${p.border}; padding-bottom:9px; margin-bottom:10px;">
+              ${c.isPhish ? `<div style="background:#dc2626; color:#fff; padding:6px 10px; border-radius:7px; font-weight:700; margin-bottom:9px; font-size:11.5px;">⚠️ Suspected Punycode Homograph Phishing Domain ↗</div>` : ''}
+              <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid ${p.border}; padding-bottom:8px; margin-bottom:9px;">
                 <span style="font-weight:700; font-size:14.5px; display:inline-flex; align-items:center; gap:9px;">${flagSvg}<span>${c.country}</span></span>
                 <span style="display:inline-flex; align-items:center; gap:5px;">
                   <span style="font-size:10.5px; font-weight:700; padding:2px 7px; border-radius:99px; background:rgba(16,185,129,0.15); color:#34d399; border:1px solid rgba(16,185,129,0.35);">⚡ 0ms Local</span>
                   <span style="font-size:10.5px; font-weight:700; padding:2px 7px; border-radius:99px; background:${riskColor}22; color:${riskColor};">🛡️ ${risk.score}/100</span>
                 </span>
               </div>
-              <div style="background:${p.bgSub}; border:1px solid ${p.border}; border-left:3px solid ${p.accent}; border-radius:8px; padding:7px 10px; margin-bottom:9px; font-size:11.5px; display:flex; align-items:center; gap:6px;">
+              <div style="background:${p.bgSub}; border:1px solid ${p.border}; border-left:3px solid ${p.accent}; border-radius:8px; padding:6px 10px; margin-bottom:8px; font-size:11.5px; display:flex; align-items:center; gap:6px;">
                 <span>🔀 ${c.hops[0]} <b style="color:${p.accent};">➔ ${c.hops[1]}</b></span>
                 <span style="margin-left:auto; color:#10b981; font-size:10.5px; font-weight:700;">🧹 ${c.trackers} trackers stripped</span>
               </div>
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px; font-size:12px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; font-size:12px;">
                 <span><b>Destination:</b> <span style="color:${p.accent}; font-weight:700;">${c.domain}</span> <span style="background:${p.bgSub}; border:1px solid ${p.border}; padding:1px 6px; border-radius:4px; font-size:10.5px; margin-left:4px;">${c.cloud}</span></span>
                 <span style="font-size:11px; font-weight:700; color:${c.isHttps ? '#10b981' : '#ef4444'};">${c.isHttps ? '🔒 HTTPS' : '🔓 HTTP ⚠️'}</span>
               </div>
-              <div style="font-size:11.5px; margin-bottom:4px;"><b>Server IP:</b> <code style="background:${p.bgSub}; padding:1.5px 6px; border-radius:4px; font-family:monospace;">${c.ip}</code> <span style="color:${p.fgMuted}; margin-left:5px;">(${c.city})</span></div>
-              <div style="font-size:11.5px; color:${p.fgMuted}; margin-bottom:8px;"><b>ISP / ASN:</b> ${c.isp}</div>
-              <div style="background:${p.bgSub}; border:1px solid ${p.border}; border-radius:8px; padding:8px 10px; margin-bottom:9px; font-size:11.5px; display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+              <div style="font-size:11.5px; margin-bottom:3px; display:flex; align-items:center; gap:6px;">
+                <span><b>Server IP:</b> <code style="background:${p.bgSub}; padding:1.5px 6px; border-radius:4px; font-family:monospace;">${c.ip}</code></span>
+                <span style="color:${p.fgMuted};">(${c.city})</span>
+                <span style="font-family:monospace; font-size:11px; font-weight:700; color:${pingColor};">⚡ ${c.ping}ms</span>
+              </div>
+              <div style="font-size:11.5px; color:${p.fgMuted}; margin-bottom:7px;"><b>ISP / ASN:</b> ${c.isp}</div>
+              <div style="background:${p.bgSub}; border:1px solid ${p.border}; border-radius:8px; padding:7px 10px; margin-bottom:8px; font-size:11.5px; display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
                 <b>📡 Ports:</b>
                 ${c.ports.map(pt => `<span style="font-family:monospace; font-size:11px; padding:1.5px 6px; border-radius:5px; background:${p.bgInput}; border:1px solid ${[21,22,3306].includes(pt) ? '#f59e0b' : p.border}; color:${[21,22,3306].includes(pt) ? '#fbbf24' : p.fg}; font-weight:${[21,22,3306].includes(pt) ? '700' : '500'};">${pt}</span>`).join('')}
                 <span style="margin-left:auto; padding:2px 8px; border-radius:5px; font-size:11px; font-weight:700; background:${c.vulns.length ? 'rgba(239,68,68,0.2)' : 'rgba(16,185,129,0.14)'}; color:${c.vulns.length ? '#fca5a5' : '#34d399'}; border:1px solid ${c.vulns.length ? '#ef4444' : 'rgba(16,185,129,0.4)'};">${c.vulns.length ? `🚨 ${c.vulns.length} CVEs ↗` : '✅ 0 CVEs'}</span>
               </div>
-              <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px;">
+              <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:5px;">
                 <span class="cbtn" style="background:${p.accent}; color:#fff;">🔍 Whois</span>
                 <span class="cbtn" style="background:${p.accent}; color:#fff;">🌐 BGP / IP</span>
-                <span class="cbtn" style="background:${p.accent}; color:#fff;">🛡️ War-Room</span>
+                <span class="cbtn" style="background:${p.accent}; color:#fff;">${c.ctxBtn}</span>
               </div>
-              <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:6px;">
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:5px; margin-top:5px;">
                 <span class="cbtn" style="background:${p.bgSub}; border-color:${p.border};">⚡ Live RDAP</span>
                 <span class="cbtn" style="background:${p.bgSub}; border-color:${p.border};">📝 Copy MD Card</span>
+              </div>
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:5px; margin-top:5px;">
+                <span class="cbtn" style="background:${p.accent}; color:#fff;">🛡️ War-Room</span>
+                <span class="cbtn" style="background:#059669; color:#fff;">🚀 Direct Open</span>
               </div>
             </div>
           </div>`;
@@ -252,11 +262,12 @@ function buildPreview2Html() {
       <div class="top-bar">
         <div class="brand-lockup">
           <img src="${LOGO_DATA_URI}" alt="LinkScope" />
-          <div><div class="brand-name">LinkScope Threat Intelligence</div><div class="brand-tag">Shodan InternetDB · OAuth-Safe Redirects · Live RIR RDAP</div></div>
+          <div><div class="brand-name">LinkScope v2.3.0 Threat Intelligence</div><div class="brand-tag">Shodan InternetDB · OAuth-Safe Redirects · Live RIR RDAP</div></div>
         </div>
         <div class="pill-row">
           <span class="hero-pill green">🔒 OAuth / Login / Share Safe</span>
           <span class="hero-pill blue">📡 Zero-Key Shodan CVEs</span>
+          <span class="hero-pill purple">🌐 196+ Offline Langs + RTL</span>
         </div>
       </div>
       <div class="hero-head">
@@ -282,8 +293,8 @@ function buildPreview2Html() {
         </div>
       </div>
       <div class="footer-bar">
-        <div><strong>5 Built-In Themes:</strong> Auto · Obsidian Dark · Frosted Light · Cyber Neon · Minimal Mono</div>
-        <div><strong>100% XSS-Escaped Shadow DOM</strong> · Zero Webpage Pollution</div>
+        <div><strong>5 Themes · 3 Densities · 196+ Offline Languages + RTL</strong></div>
+        <div><strong>100% XSS-Escaped Shadow DOM</strong> · Translator-Shielded</div>
       </div>
     </div></body></html>`;
 }
@@ -307,20 +318,21 @@ function buildPreview3Html(baseUrl) {
       <div class="top-bar">
         <div class="brand-lockup">
           <img src="${LOGO_DATA_URI}" alt="LinkScope" />
-          <div><div class="brand-name">LinkScope Native MV3 War-Room</div><div class="brand-tag">4-Tab Command Deck + Live Side Panel Infrastructure Topology</div></div>
+          <div><div class="brand-name">LinkScope v2.3.0 Studio &amp; War-Room</div><div class="brand-tag">In-Page 4-Tab Studio (Alt+S) + Native Side Panel Infrastructure Topology</div></div>
         </div>
         <div class="pill-row">
+          <span class="hero-pill purple">⚙️ In-Page 4-Tab Studio (Alt+S)</span>
           <span class="hero-pill green">🕸️ Live SVG Topology Map</span>
-          <span class="hero-pill blue">📄 HTML · CSV · Markdown Exports</span>
+          <span class="hero-pill blue">🌐 196+ Offline Langs + RTL</span>
         </div>
       </div>
       <div class="hero-head">
-        <h1 class="hero-title">Full-Page <span>Side Panel War-Room</span> &amp; Command Deck.</h1>
-        <p class="hero-sub">Audit every outbound link on any webpage in real time — Threat Posture Ring, clickable country distribution, interactive domain topology, and instant multi-format exports.</p>
+        <h1 class="hero-title"><span>In-Page 4-Tab Studio</span> &amp; Native Side Panel War-Room.</h1>
+        <p class="hero-sub">Customize morph badges, 5 themes &amp; 196+ offline languages right inside any webpage (Alt+S) or audit every link live in the Side Panel War-Room with HTML/CSV/Markdown exports.</p>
       </div>
       <div class="split-stage">
         <div class="frame-wrap">
-          <div class="frame-bar"><span class="dot d-r"></span><span class="dot d-y"></span><span class="dot d-g"></span><span style="margin-left:6px;">4-Tab Popup Command Deck</span></div>
+          <div class="frame-bar"><span class="dot d-r"></span><span class="dot d-y"></span><span class="dot d-g"></span><span style="margin-left:6px;">4-Tab Command Deck &amp; In-Page Studio (Alt+S)</span></div>
           <iframe src="${baseUrl}/src/popup.html" style="height:500px;"></iframe>
         </div>
         <div class="frame-wrap">
@@ -329,18 +341,18 @@ function buildPreview3Html(baseUrl) {
         </div>
       </div>
       <div class="footer-bar">
-        <div><strong>Chrome Side Panel</strong> &amp; <strong>Firefox Sidebar</strong> · Session-Persisted Tab Telemetry</div>
-        <div><strong>10 Built-In Languages</strong> + Native Browser Locale Country Names</div>
+        <div><strong>Chrome Side Panel</strong> · <strong>Firefox Sidebar</strong> · <strong>Android Tab Fallback</strong></div>
+        <div><strong>196+ Offline Languages + RTL</strong> · Staged Live Preview &amp; JSON Sync</div>
       </div>
     </div></body></html>`;
 }
 
 function buildPreview4Html() {
     const cards = [
-        { icon: '⚡', tag: 'OFFLINE BGP ENGINE', title: '0ms Local IPv4 & ASN GeoIP', metric: '405,962', metricLbl: 'BGP Prefixes in 1.41 MB', desc: 'Custom LSGP v1 binary index resolves Country, ASN & 34+ Cloud/CDN providers locally in < 4 µs — zero API rate limits, zero scroll leaks.' },
+        { icon: '⚡', tag: 'OFFLINE BGP + POP ENGINE', title: '0ms Local IPv4 & PoP GeoIP', metric: '405,962', metricLbl: 'BGP Prefixes in 1.41 MB', desc: 'Custom LSGP v1 binary index resolves Country, ASN & 34+ Cloud/CDN locally in < 4 µs — paired with Physical PoP GeoIP Reconciliation so Country & City always match.' },
         { icon: '🛡️', tag: 'PURE FLAGSHIP PROMISE', title: 'Zero Ads. Zero Affiliate Hijacking.', metric: '0%', metricLbl: 'Tracking or Ad Injection', desc: 'Never injects banners, iframes, or covert referral tags into third-party websites. Strict OAuth, SSO, Login & Share route protection.' },
-        { icon: '🧱', tag: 'HARDENED ARCHITECTURE', title: '100% Shadow DOM & Strict-CSP Safe', metric: '216+', metricLbl: 'Offline Inline SVG Flags', desc: 'Immune to GitHub/X/Proton strict Content-Security-Policy and hostile page CSS resets. Detached morph overlays move page text by 0px.' },
-        { icon: '🌍', tag: 'CROSS-BROWSER & COEXISTENCE', title: 'Chrome, Edge, Firefox & Auto-Yield', metric: '10+', metricLbl: 'Languages + Auto Locale', desc: 'Native MV3 Extension + Flagship UserScript coordinate via cross-world Auto-Yield so running both never creates duplicate badges.' }
+        { icon: '🧱', tag: 'HARDENED ARCHITECTURE', title: '100% Shadow DOM & Translator-Shielded', metric: '216+', metricLbl: 'Offline Inline SVG Flags', desc: 'Immune to GitHub/X/Proton strict CSP, hostile page CSS resets, and bilingual translator extensions (translate="no"). Detached morph overlays shift page text by 0px.' },
+        { icon: '🌍', tag: '196+ I18N, STUDIO & MUTUAL-DLC', title: '196+ Offline Languages, RTL & Mutual-DLC', metric: '196+', metricLbl: 'Offline Languages + RTL', desc: 'Single 500 KB compressed language pack with full Arabic/Hebrew RTL, In-Page 4-Tab Studio (Alt+S), and Capability-Negotiated Mutual-DLC Extension + UserScript coexistence.' }
     ];
     return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8" /><style>
       ${commonFrameCss()}
@@ -389,7 +401,7 @@ function buildPreview4Html() {
       </div>
       <div class="footer-bar">
         <div><strong>github.com/KeevYelz/linkscope</strong> · Zero Telemetry · Zero Ads · Zero Layout Thrashing</div>
-        <div><strong>v2.2.1</strong> — Native MV3 Extension &amp; GreasyFork Flagship UserScript</div>
+        <div><strong>v2.3.0</strong> — Native MV3 Extension &amp; GreasyFork Flagship UserScript</div>
       </div>
     </div></body></html>`;
 }
@@ -415,12 +427,20 @@ function startPreviewServer() {
     const chromeShim = `<script>
         window.chrome = {
             tabs: { query: async () => [{ id: 1, url: 'https://news.ycombinator.com/' }], onActivated: { addListener: () => {} } },
+            storage: {
+                local: {
+                    get: async () => ({ linkscope_ext_onboarding_dismissed_v1: true }),
+                    set: async () => {}
+                },
+                sync: { get: async () => ({}), set: async () => {} }
+            },
             runtime: {
                 lastError: null,
                 onMessage: { addListener: () => {} },
                 sendMessage: (msg, cb) => {
                     const intel = ${JSON.stringify(mockIntel)};
-                    if (msg.type === 'LS_GET_CONFIG') cb && cb({ ok: true, config: { uiTheme: 'obsidian', accentColor: '#3b82f6', lang: 'en', badgeMorphTrigger: 'hover_badge', badgeMorphStyle: 'aurora' }, dbStats: intel.dbStats, cacheCount: 42 });
+                    const i18n = { lang: 'en', locale: 'en', rtl: false, dict: ${JSON.stringify(EXT_I18N_EN)}, packLangCount: 196 };
+                    if (msg.type === 'LS_GET_CONFIG') cb && cb({ ok: true, config: { uiTheme: 'obsidian', accentColor: '#3b82f6', lang: 'en', triggerStyle: 'dock', badgeMorphTrigger: 'hover_badge', badgeMorphStyle: 'aurora' }, i18n, dbStats: intel.dbStats, cacheCount: 42 });
                     else if (msg.type === 'LS_GET_TAB_INTEL') cb && cb({ ok: true, intel });
                     else cb && cb({ ok: true });
                 }

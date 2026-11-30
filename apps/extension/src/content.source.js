@@ -470,7 +470,7 @@ import {
             .ls-drawer-badge {
                 font-size: 9.8px; font-weight: 700; padding: 1.5px 6px; border-radius: 99px;
                 background: rgba(16, 185, 129, 0.14); color: ${cveSafeFg}; border: 1px solid rgba(16, 185, 129, 0.3);
-                white-space: nowrap;
+                white-space: nowrap; direction: ltr; unicode-bidi: isolate;
             }
             .ls-onboard-card {
                 margin: 8px 14px 2px; padding: 9px 11px; border-radius: 9px;
@@ -510,6 +510,7 @@ import {
             .ls-field { margin-bottom: 9px; }
             .ls-two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
             .ls-label { display: block; font-weight: 600; margin-bottom: 4px; font-size: 11.2px; color: ${p.fg}; }
+            .ls-label-accent { color: ${p.accent}; }
             .ls-label-muted { color: ${p.fgMuted}; font-size: 10.8px; }
             .ls-input, .ls-select, .ls-textarea {
                 width: 100%; padding: 6px 8px; border-radius: 7px; border: 1px solid ${p.border};
@@ -577,8 +578,9 @@ import {
                 background: ${p.bgSub}; border: 1px solid ${p.border}; border-radius: 7px;
                 padding: 5px 6px; text-align: center;
             }
-            .ls-metric-val { font-size: 12px; font-weight: 700; color: ${p.accent}; }
+            .ls-metric-val { font-size: 12px; font-weight: 700; color: ${p.accent}; direction: ltr; unicode-bidi: isolate; }
             .ls-metric-lbl { font-size: 9.5px; color: ${p.fgMuted}; margin-top: 1px; }
+            .ls-ltr-iso { direction: ltr; unicode-bidi: isolate; }
             .ls-import-panel {
                 display: none; background: ${p.bgSub}; border: 1px solid ${p.accent};
                 border-radius: 8px; padding: 9px; margin-top: 8px;
@@ -593,7 +595,7 @@ import {
                 pointer-events: auto; position: fixed; z-index: 2147483645;
                 background: ${p.bg}; color: ${p.fg}; border: 1px solid ${p.border};
                 box-shadow: 0 4px 16px rgba(0,0,0,0.3); backdrop-filter: blur(10px);
-                cursor: pointer; user-select: none;
+                cursor: pointer; user-select: none; white-space: nowrap;
                 display: flex; align-items: center; gap: 5px;
                 font-size: 11.5px; font-weight: 600; opacity: 0.86;
                 transition: opacity 0.18s ease, transform 0.18s ease, border-color 0.18s ease;
@@ -834,7 +836,6 @@ import {
     let activeMorphHost = null;
     let morphPinnedClick = false;
     let morphCollapseTimer = null;
-    let morphRafId = null;
     let morphClampTimer = null;
     let lastHoveredBadgeOrLinkHost = null;
     let isMouseOverMorphOverlay = false;
@@ -917,7 +918,6 @@ import {
 
         clearTimeout(morphCollapseTimer);
         clearTimeout(morphClampTimer);
-        if (morphRafId) { cancelAnimationFrame(morphRafId); morphRafId = null; }
 
         if (needsAnyCity(config) && (!info.city || info.city === '-')) {
             requestCityEnrichment(host._lsDomain);
@@ -974,7 +974,6 @@ import {
     function closeMorphOverlay(immediate = false) {
         clearTimeout(morphCollapseTimer);
         clearTimeout(morphClampTimer);
-        if (morphRafId) { cancelAnimationFrame(morphRafId); morphRafId = null; }
         morphPinnedClick = false;
         isMouseOverMorphOverlay = false;
         if (!activeMorphHost && !isMorphOverlayVisible()) return;
@@ -1298,7 +1297,7 @@ import {
             closeMorphOverlay(true);
             if (drawer.style.display === 'flex') closeSettingsDrawer(true);
         }
-        if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 's' || e.key === 'S')) {
+        if (e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && (e.key === 's' || e.key === 'S' || e.code === 'KeyS')) {
             if (isEditableTarget(e)) return;
             e.preventDefault();
             if (drawer.style.display === 'flex') closeSettingsDrawer(true);
@@ -1727,6 +1726,8 @@ import {
     // ---------------------------------------------------------------------------
     let activeStudioTab = 'general';
     let draftConfig = null;
+    let draftDirty = false;
+    let isSavingFromStudio = false;
     let pendingSelectedLang = 'auto';
     let studioPreviewForcedMorphed = false;
     let studioPreviewHover = false;
@@ -1814,10 +1815,17 @@ import {
         } else {
             triggerEl.innerHTML = `<span>🌐 LinkScope</span><span style="opacity:0.35;">|</span><span>⚙️</span>`;
         }
+        if (style === 'pill' || style === 'dot') {
+            clampTriggerToViewport();
+        }
     }
 
     function closeSettingsDrawer(revertPreview = true) {
         drawer.style.display = 'none';
+        studioPreviewForcedMorphed = false;
+        studioPreviewHover = false;
+        clearTimeout(studioPreviewCollapseTimer);
+        draftDirty = false;
         if (revertPreview) {
             draftConfig = null;
             syncOverlayStyles(config);
@@ -1843,6 +1851,7 @@ import {
 
     function renderSettingsDrawer() {
         draftConfig = { ...config };
+        draftDirty = false;
         pendingSelectedLang = draftConfig.lang || 'auto';
         syncOverlayStyles(draftConfig);
         applyOverlayDirection();
@@ -1918,7 +1927,7 @@ import {
                 </div>
 
                 <div class="ls-field">
-                    <label class="ls-label" style="color:${safeAccentColor(draftConfig.accentColor)};">✦ ${escHtml(t('expandedModeFields'))}</label>
+                    <label class="ls-label ls-label-accent">✦ ${escHtml(t('expandedModeFields'))}</label>
                     <div class="ls-chip-grid">
                         <label class="ls-chip"><input type="checkbox" id="cfg-bef-flag" /> <span>${escHtml(t('fldFlag'))}</span></label>
                         <label class="ls-chip"><input type="checkbox" id="cfg-bef-country" /> <span>${escHtml(t('fldCountry'))}</span></label>
@@ -2136,7 +2145,7 @@ import {
                 <div class="ls-sec-title">${escHtml(t('dataMgmtLabel'))}</div>
                 <div class="ls-metrics-row">
                     <div class="ls-metric-tile"><div class="ls-metric-val">${kBgp}K</div><div class="ls-metric-lbl">${escHtml(t('offlineDbLabel'))}</div></div>
-                    <div class="ls-metric-tile"><div class="ls-metric-val">${i18nPackCount}+</div><div class="ls-metric-lbl">196+ i18n</div></div>
+                    <div class="ls-metric-tile"><div class="ls-metric-val">${i18nPackCount}+</div><div class="ls-metric-lbl ls-ltr-iso">196+ i18n</div></div>
                     <div class="ls-metric-tile"><div class="ls-metric-val" id="ls-studio-cache-val">${Math.max(domainCache.size, swCacheCount)}</div><div class="ls-metric-lbl">${escHtml(t('cacheStatsLabel'))}</div></div>
                 </div>
 
@@ -2272,8 +2281,9 @@ import {
             });
         }
 
-        function updateLiveVisualPreview() {
+        function updateLiveVisualPreview(markDirty = true) {
             if (!draftConfig) draftConfig = { ...config };
+            if (markDirty) draftDirty = true;
             draftConfig.badgeFlag = drawer.querySelector('#cfg-bf-flag').checked;
             draftConfig.badgeCountry = drawer.querySelector('#cfg-bf-country').checked;
             draftConfig.badgeCity = drawer.querySelector('#cfg-bf-city').checked;
@@ -2289,6 +2299,7 @@ import {
             draftConfig.badgeMorphTrigger = drawer.querySelector('#cfg-morph-trigger').value;
             draftConfig.badgeMorphAnim = drawer.querySelector('#cfg-morph-anim').value;
             draftConfig.badgeMorphStyle = drawer.querySelector('#cfg-morph-style').value;
+            draftConfig.cardDensity = drawer.querySelector('#cfg-card-density').value;
             draftConfig.uiTheme = drawer.querySelector('#cfg-ui-theme').value;
             draftConfig.accentColor = safeAccentColor(customColorInput.value);
             draftConfig.badgeTheme = drawer.querySelector('#cfg-badge-theme').value;
@@ -2391,19 +2402,19 @@ import {
 
         ['#cfg-bf-flag', '#cfg-bf-country', '#cfg-bf-city', '#cfg-bf-ip', '#cfg-bf-cloud', '#cfg-bf-ping',
          '#cfg-bef-flag', '#cfg-bef-country', '#cfg-bef-city', '#cfg-bef-ip', '#cfg-bef-cloud', '#cfg-bef-ping',
-         '#cfg-ui-theme', '#cfg-badge-theme', '#cfg-morph-trigger', '#cfg-morph-anim', '#cfg-morph-style', '#cfg-trigger-style'].forEach(sel => {
-            drawer.querySelector(sel)?.addEventListener('change', updateLiveVisualPreview);
+         '#cfg-ui-theme', '#cfg-badge-theme', '#cfg-morph-trigger', '#cfg-morph-anim', '#cfg-morph-style', '#cfg-card-density', '#cfg-trigger-style'].forEach(sel => {
+            drawer.querySelector(sel)?.addEventListener('change', () => updateLiveVisualPreview(true));
         });
-        customColorInput.addEventListener('input', updateLiveVisualPreview);
+        customColorInput.addEventListener('input', () => updateLiveVisualPreview(true));
 
         drawer.querySelectorAll('.ls-swatch').forEach(sw => {
             sw.addEventListener('click', () => {
                 customColorInput.value = sw.dataset.color;
                 drawer.querySelectorAll('.ls-swatch').forEach(s => s.classList.toggle('active', s === sw));
-                updateLiveVisualPreview();
+                updateLiveVisualPreview(true);
             });
         });
-        updateLiveVisualPreview();
+        updateLiveVisualPreview(false);
 
         // Site exclude toggle
         drawer.querySelector('#ls-toggle-site-btn')?.addEventListener('click', () => {
@@ -2455,18 +2466,20 @@ import {
             if (langSelect.value) {
                 pendingSelectedLang = langSelect.value;
                 customLangInput.value = '';
+                draftDirty = true;
                 updateLangPreview();
             }
         });
-        customLangInput.addEventListener('input', updateLangPreview);
+        customLangInput.addEventListener('input', () => { draftDirty = true; updateLangPreview(); });
         formatSel.addEventListener('change', () => {
             updateLangPreview();
-            updateLiveVisualPreview();
+            updateLiveVisualPreview(true);
         });
         drawer.querySelectorAll('.ls-ql-btn').forEach(btn => {
             btn.addEventListener('click', () => {
                 pendingSelectedLang = btn.dataset.lang;
                 customLangInput.value = '';
+                draftDirty = true;
                 populateLanguages(drawer.querySelector('#cfg-lang-search').value);
             });
         });
@@ -2502,11 +2515,17 @@ import {
         const importFileInp = drawer.querySelector('#ls-import-file-input');
 
         async function applyImportedJsonText(rawText) {
+            isSavingFromStudio = true;
             try {
                 const parsed = JSON.parse(rawText);
                 if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Invalid');
                 const normalized = normalizeExtensionConfig(parsed);
-                const res = await sendBg({ type: 'LS_SET_CONFIG', config: normalized });
+                const res = await sendBg({
+                    type: 'LS_SET_CONFIG',
+                    config: normalized,
+                    navLangs: getNavLangs(),
+                    docLang: getDocLang()
+                });
                 if (res?.ok && res.config) {
                     config = normalizeExtensionConfig(res.config);
                     applyI18nPayload(res.i18n);
@@ -2517,6 +2536,8 @@ import {
                 }
             } catch (err) {
                 showToast(`⚠️ ${t('toastConfigInvalid')}`);
+            } finally {
+                isSavingFromStudio = false;
             }
         }
 
@@ -2545,14 +2566,24 @@ import {
         });
 
         drawer.querySelector('#ls-reset-cfg-btn')?.addEventListener('click', async () => {
-            const res = await sendBg({ type: 'LS_SET_CONFIG', config: { ...DEFAULT_EXTENSION_CONFIG } });
-            if (res?.ok && res.config) {
-                config = normalizeExtensionConfig(res.config);
-                applyI18nPayload(res.i18n);
-                draftConfig = null;
-                renderSettingsDrawer();
-                resetAndRescan();
-                showToast(`🔄 ${t('toastConfigReset')}`);
+            isSavingFromStudio = true;
+            try {
+                const res = await sendBg({
+                    type: 'LS_SET_CONFIG',
+                    config: { ...DEFAULT_EXTENSION_CONFIG },
+                    navLangs: getNavLangs(),
+                    docLang: getDocLang()
+                });
+                if (res?.ok && res.config) {
+                    config = normalizeExtensionConfig(res.config);
+                    applyI18nPayload(res.i18n);
+                    draftConfig = null;
+                    renderSettingsDrawer();
+                    resetAndRescan();
+                    showToast(`🔄 ${t('toastConfigReset')}`);
+                }
+            } finally {
+                isSavingFromStudio = false;
             }
         });
 
@@ -2616,7 +2647,19 @@ import {
             });
 
             draftConfig = null;
-            const res = await sendBg({ type: 'LS_SET_CONFIG', config: nextCfg });
+            draftDirty = false;
+            isSavingFromStudio = true;
+            let res = null;
+            try {
+                res = await sendBg({
+                    type: 'LS_SET_CONFIG',
+                    config: nextCfg,
+                    navLangs: getNavLangs(),
+                    docLang: getDocLang()
+                });
+            } finally {
+                isSavingFromStudio = false;
+            }
             config = res?.ok && res.config ? normalizeExtensionConfig(res.config) : nextCfg;
             if (res?.i18n) {
                 applyI18nPayload(res.i18n);
@@ -2645,6 +2688,34 @@ import {
     // Draggable Floating Trigger (`chrome.storage.local` persistence — NEVER sync!)
     let isDraggingTrigger = false;
     let dragStartX = 0, dragStartY = 0, initialLeft = 0, initialTop = 0, hasMovedTrigger = false;
+    let suppressNextTriggerClick = false;
+    let suppressClickTimer = null;
+
+    function getTriggerClampBounds() {
+        const vw = Math.min(window.innerWidth || 0, document.documentElement?.clientWidth || window.innerWidth || 0) || window.innerWidth;
+        const vh = Math.min(window.innerHeight || 0, document.documentElement?.clientHeight || window.innerHeight || 0) || window.innerHeight;
+        const r = triggerEl.getBoundingClientRect();
+        const w = Math.ceil(r.width || triggerEl.offsetWidth || 110);
+        const h = Math.ceil(r.height || triggerEl.offsetHeight || 32);
+        return {
+            maxX: Math.max(8, vw - w - 8),
+            maxY: Math.max(8, vh - h - 8)
+        };
+    }
+
+    function clampTriggerToViewport() {
+        if (triggerEl.classList.contains('style-dock') || triggerEl.classList.contains('style-hidden')) return;
+        const leftPx = parseFloat(triggerEl.style.left);
+        const topPx = parseFloat(triggerEl.style.top);
+        if (!Number.isFinite(leftPx) || !Number.isFinite(topPx)) return;
+        const { maxX, maxY } = getTriggerClampBounds();
+        const clampedX = Math.max(8, Math.min(maxX, leftPx));
+        const clampedY = Math.max(8, Math.min(maxY, topPx));
+        triggerEl.style.left = `${Math.floor(clampedX)}px`;
+        triggerEl.style.top = `${Math.floor(clampedY)}px`;
+        triggerEl.style.right = 'auto';
+        triggerEl.style.bottom = 'auto';
+    }
 
     async function hydrateTriggerPosAndOnboarding() {
         try {
@@ -2652,10 +2723,17 @@ import {
                 const res = await chrome.storage.local.get([LOCAL_TRIGGER_POS_KEY, LOCAL_ONBOARDING_KEY]);
                 const pos = res && res[LOCAL_TRIGGER_POS_KEY];
                 if (pos && pos.left && pos.top) {
-                    triggerEl.style.left = pos.left;
-                    triggerEl.style.top = pos.top;
-                    triggerEl.style.right = 'auto';
-                    triggerEl.style.bottom = 'auto';
+                    const lx = parseFloat(pos.left);
+                    const ty = parseFloat(pos.top);
+                    if (Number.isFinite(lx) && Number.isFinite(ty)) {
+                        triggerEl.style.left = `${Math.round(lx)}px`;
+                        triggerEl.style.top = `${Math.round(ty)}px`;
+                        triggerEl.style.right = 'auto';
+                        triggerEl.style.bottom = 'auto';
+                    } else {
+                        triggerEl.style.right = '20px';
+                        triggerEl.style.bottom = '20px';
+                    }
                 } else {
                     triggerEl.style.right = '20px';
                     triggerEl.style.bottom = '20px';
@@ -2668,15 +2746,40 @@ import {
         triggerEl.style.bottom = '20px';
     }
 
+    function finishTriggerDrag(persist = true) {
+        if (!isDraggingTrigger) return;
+        isDraggingTrigger = false;
+        triggerEl.style.transition = 'opacity 0.18s ease, transform 0.18s ease, border-color 0.18s ease';
+        if (hasMovedTrigger) {
+            suppressNextTriggerClick = true;
+            clearTimeout(suppressClickTimer);
+            suppressClickTimer = setTimeout(() => { suppressNextTriggerClick = false; }, 60);
+            if (persist) {
+                try {
+                    if (chrome.storage?.local) {
+                        chrome.storage.local.set({
+                            [LOCAL_TRIGGER_POS_KEY]: { left: triggerEl.style.left, top: triggerEl.style.top }
+                        });
+                    }
+                } catch (e) {}
+            }
+        }
+        hasMovedTrigger = false;
+    }
+
     triggerEl.addEventListener('mousedown', (e) => {
-        if ((config.triggerStyle || 'dock') === 'dock') return;
+        if (e.button !== 0) return;
+        if (triggerEl.classList.contains('style-dock') || triggerEl.classList.contains('style-hidden')) return;
+        e.preventDefault();
         isDraggingTrigger = true;
         hasMovedTrigger = false;
+        suppressNextTriggerClick = false;
         dragStartX = e.clientX;
         dragStartY = e.clientY;
         const rect = triggerEl.getBoundingClientRect();
-        initialLeft = rect.left;
-        initialTop = rect.top;
+        const { dx, dy } = getOverlayViewportOffset();
+        initialLeft = rect.left - dx;
+        initialTop = rect.top - dy;
         triggerEl.style.transition = 'none';
     });
 
@@ -2685,31 +2788,25 @@ import {
         const dx = e.clientX - dragStartX;
         const dy = e.clientY - dragStartY;
         if (Math.abs(dx) > 3 || Math.abs(dy) > 3) hasMovedTrigger = true;
-        const newX = Math.max(8, Math.min(window.innerWidth - triggerEl.offsetWidth - 8, initialLeft + dx));
-        const newY = Math.max(8, Math.min(window.innerHeight - triggerEl.offsetHeight - 8, initialTop + dy));
-        triggerEl.style.left = `${newX}px`;
-        triggerEl.style.top = `${newY}px`;
+        const { maxX, maxY } = getTriggerClampBounds();
+        const newX = Math.max(8, Math.min(maxX, initialLeft + dx));
+        const newY = Math.max(8, Math.min(maxY, initialTop + dy));
+        triggerEl.style.left = `${Math.floor(newX)}px`;
+        triggerEl.style.top = `${Math.floor(newY)}px`;
         triggerEl.style.right = 'auto';
         triggerEl.style.bottom = 'auto';
     });
 
-    window.addEventListener('mouseup', () => {
-        if (!isDraggingTrigger) return;
-        isDraggingTrigger = false;
-        triggerEl.style.transition = 'opacity 0.18s ease, transform 0.18s ease, border-color 0.18s ease';
-        if (hasMovedTrigger) {
-            try {
-                if (chrome.storage?.local) {
-                    chrome.storage.local.set({
-                        [LOCAL_TRIGGER_POS_KEY]: { left: triggerEl.style.left, top: triggerEl.style.top }
-                    });
-                }
-            } catch (e) {}
-        }
-    });
+    window.addEventListener('mouseup', () => finishTriggerDrag(true));
+    window.addEventListener('blur', () => finishTriggerDrag(true));
+    window.addEventListener('resize', clampTriggerToViewport, { passive: true });
 
     triggerEl.addEventListener('click', () => {
-        if (hasMovedTrigger) { hasMovedTrigger = false; return; }
+        if (suppressNextTriggerClick) {
+            suppressNextTriggerClick = false;
+            clearTimeout(suppressClickTimer);
+            return;
+        }
         if (drawer.style.display === 'flex') closeSettingsDrawer(true);
         else openSettingsDrawer();
     });
@@ -2896,6 +2993,10 @@ import {
     chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (!msg || typeof msg !== 'object') return false;
         if (msg.type === 'LS_CONFIG_UPDATED' && msg.config) {
+            if (isSavingFromStudio) {
+                sendResponse({ ok: true });
+                return false;
+            }
             const prevStruct = `${config.badgeEnabled}|${config.badgePosition}|${config.externalOnly}|${config.filterVisual}|${config.unwrapRedirects}|${config.rewriteLinks}|${config.stripTrackers}|${config.blacklist}`;
             config = normalizeExtensionConfig(msg.config);
             if (msg.i18n) {
@@ -2907,7 +3008,7 @@ import {
             const nextStruct = `${config.badgeEnabled}|${config.badgePosition}|${config.externalOnly}|${config.filterVisual}|${config.unwrapRedirects}|${config.rewriteLinks}|${config.stripTrackers}|${config.blacklist}`;
             if (prevStruct !== nextStruct) resetAndRescan();
             else refreshAllBadgesInPlace();
-            if (drawer.style.display === 'flex' && !draftConfig) renderSettingsDrawer();
+            if (drawer.style.display === 'flex' && !draftDirty) renderSettingsDrawer();
             sendResponse({ ok: true });
         } else if (msg.type === 'LS_I18N_UPDATED' && msg.i18n) {
             applyI18nPayload(msg.i18n);
