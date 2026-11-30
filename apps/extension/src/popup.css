@@ -372,7 +372,7 @@ body.theme-frosted .mock-link {
   font-size: 10.6px;
   font-weight: 500;
   cursor: pointer;
-  text-align: left;
+  text-align: start;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -386,7 +386,7 @@ body.theme-frosted .mock-link {
 
 .preset-btn.active {
   border-color: var(--accent);
-  background: rgba(59, 130, 246, 0.14);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
   box-shadow: 0 0 0 1px var(--accent);
 }
 
@@ -398,7 +398,7 @@ body.theme-frosted .mock-link {
 }
 
 .matrix-expand {
-  border-left: 2.5px solid var(--accent);
+  border-inline-start: 2.5px solid var(--accent);
 }
 
 .matrix-title {
@@ -542,8 +542,8 @@ body.theme-frosted .mock-link {
 }
 
 .onboard-banner {
-  background: linear-gradient(135deg, rgba(59, 130, 246, 0.14), var(--bg-card));
-  border: 1px solid rgba(59, 130, 246, 0.45);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 14%, transparent), var(--bg-card));
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
   border-radius: 9px;
   padding: 8px 10px;
   font-size: 10.6px;

@@ -562,6 +562,18 @@ body.theme-frosted .lc-cloud {
   font-weight: 700;
 }
 
+body.theme-frosted .port-tag.risky {
+  border-color: #d97706;
+  color: #b45309;
+}
+
+.lc-hops {
+  font-size: 10.5px;
+  color: var(--fg-muted);
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
 .lc-rdap {
   display: none;
   font-size: 10.5px;
@@ -738,11 +750,13 @@ body.theme-frosted .lc-cloud {
   }
 }
 
-/* Keep SVG topology graph, IPs, and offline telemetry pill strictly LTR even when UI is RTL */
+/* Keep SVG topology graph, IPs, numeric HTTP/CVE chips, hops, and offline telemetry pill strictly LTR even when UI is RTL */
 #topology-container,
 #topology-container svg,
 .lc-meta code,
-.wr-offline-badge {
+.wr-offline-badge,
+.wr-ltr-pill,
+.lc-badges .badge-chip {
   direction: ltr;
   unicode-bidi: isolate;
 }

@@ -1752,9 +1752,11 @@ function buildMorphBadgeCss(cfg = {}, { darkPage = true, shadowScoped = false } 
     }
 
     return `
-        ${shadowScoped ? ':host { display: inline-flex; vertical-align: middle; align-items: center; line-height: 1; margin: 0 4px; }' : ''}
+        ${shadowScoped ? ':host { display: inline-flex; vertical-align: middle; align-items: center; line-height: 1; margin: 0 4px; direction: ltr; unicode-bidi: isolate; }' : ''}
         .ls-badge {
             display: inline-flex${imp};
+            direction: ltr${imp};
+            unicode-bidi: isolate${imp};
             align-items: center${imp};
             align-self: center${imp};
             flex: 0 0 auto${imp};
@@ -1998,6 +2000,7 @@ function buildMorphBadgeCss(cfg = {}, { darkPage = true, shadowScoped = false } 
             flex: 0 0 auto${imp};
         }
         /* Shield LinkScope badge telemetry from external bilingual translator extensions (e.g., Immersive Translate / Kiss Translator) */
+        ${shadowScoped ? ':host > [class*="immersive-translate"], :host > [data-immersive-translate-translation-element-mark], :host > [class*="kiss-translator"],' : ''}
         .ls-badge .immersive-translate-target-wrapper,
         .ls-badge .immersive-translate-target-inner,
         .ls-badge [class*="immersive-translate"],
@@ -2097,10 +2100,13 @@ function normalizeExtensionConfig(raw) {
     if (!merged.badgeEnabled && merged.hoverMode === 'badge_only') merged.hoverMode = 'always';
     if (typeof merged.blacklist !== 'string') merged.blacklist = DEFAULT_EXTENSION_CONFIG.blacklist;
     if (typeof merged.lang !== 'string' || !merged.lang.trim()) merged.lang = 'auto';
-    else merged.lang = merged.lang.trim().slice(0, 32);
+    else {
+        const cleanedLang = merged.lang.trim().replace(/_/g, '-').slice(0, 32);
+        merged.lang = /^(?:auto|[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*)$/.test(cleanedLang) ? cleanedLang : 'auto';
+    }
     if (typeof merged.customLangInput !== 'string') merged.customLangInput = '';
     else {
-        const cleanedCustom = merged.customLangInput.trim().slice(0, 32);
+        const cleanedCustom = merged.customLangInput.trim().replace(/_/g, '-').slice(0, 32);
         merged.customLangInput = /^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(cleanedCustom) ? cleanedCustom : '';
     }
     merged.i18nRelayUrl = safeHttpsRelayUrl(merged.i18nRelayUrl);
@@ -2244,7 +2250,7 @@ const SUPPORTED_EXT_LANGS = Object.freeze([
     { code: 'ru', label: 'Русский' },
     { code: 'ar', label: 'العربية' }
 ]);
-const RTL_LANGS = new Set(['ar', 'he', 'iw', 'fa', 'ur', 'yi', 'ps', 'sd', 'ug', 'ckb']);
+const RTL_LANGS = new Set(['ar', 'he', 'iw', 'fa', 'ur', 'yi', 'ps', 'sd', 'ug', 'ckb', 'dv', 'nqo']);
 const LANG_ALIAS_MAP = Object.freeze({
     'iw': 'he',
     'jw': 'jv',
@@ -3294,6 +3300,11 @@ function resolveDictFromPack(pack, requestedTag) {
                 transition: opacity 0.2s ease, transform 0.2s ease;
             }
             #ls-toast.show { opacity: 1; transform: translateY(0); }
+            #ls-ext-wrap .immersive-translate-target-wrapper,
+            #ls-ext-wrap .immersive-translate-target-inner,
+            #ls-ext-wrap [class*="immersive-translate"],
+            #ls-ext-wrap [data-immersive-translate-translation-element-mark],
+            #ls-ext-wrap [class*="kiss-translator"] { display: none !important; }
         `;
     }
 
@@ -4147,7 +4158,7 @@ function resolveDictFromPack(pack, requestedTag) {
             : '';
 
         const hasPing = typeof info.ping === 'number' && info.ping >= 0;
-        const pingColor = !hasPing ? p.fgMuted : (info.ping < 80 ? '#10b981' : (info.ping < 180 ? '#f59e0b' : '#ef4444'));
+        const pingColor = !hasPing ? p.fgMuted : (info.ping < 80 ? (p.scheme === 'light' ? '#047857' : '#10b981') : (info.ping < 180 ? (p.scheme === 'light' ? '#b45309' : '#f59e0b') : '#ef4444'));
         const pingHtml = hasPing
             ? `<span class="ls-ping-pill" style="color:${pingColor};" title="${escHtml(t('ping'))}: ${escHtml(info.ping)}ms">⚡ ${escHtml(info.ping)}ms</span>`
             : '';
@@ -4396,7 +4407,8 @@ function resolveDictFromPack(pack, requestedTag) {
     let activeStudioTab = 'general';
     let draftConfig = null;
     let draftDirty = false;
-    let isSavingFromStudio = false;
+    const pendingStudioSaveIds = new Set();
+    let studioSaveSeq = 0;
     let pendingSelectedLang = 'auto';
     let studioPreviewForcedMorphed = false;
     let studioPreviewHover = false;
@@ -4814,7 +4826,7 @@ function resolveDictFromPack(pack, requestedTag) {
                 <div class="ls-sec-title">${escHtml(t('dataMgmtLabel'))}</div>
                 <div class="ls-metrics-row">
                     <div class="ls-metric-tile"><div class="ls-metric-val">${kBgp}K</div><div class="ls-metric-lbl">${escHtml(t('offlineDbLabel'))}</div></div>
-                    <div class="ls-metric-tile"><div class="ls-metric-val">${i18nPackCount}+</div><div class="ls-metric-lbl ls-ltr-iso">196+ i18n</div></div>
+                    <div class="ls-metric-tile"><div class="ls-metric-val">${i18nPackCount}+</div><div class="ls-metric-lbl ls-ltr-iso">Offline i18n</div></div>
                     <div class="ls-metric-tile"><div class="ls-metric-val" id="ls-studio-cache-val">${Math.max(domainCache.size, swCacheCount)}</div><div class="ls-metric-lbl">${escHtml(t('cacheStatsLabel'))}</div></div>
                 </div>
 
@@ -4926,7 +4938,10 @@ function resolveDictFromPack(pack, requestedTag) {
                 badgeOnlyOpt.disabled = false;
             }
         }
-        badgeEnableChk.addEventListener('change', syncDeadlockGuard);
+        badgeEnableChk.addEventListener('change', () => {
+            draftDirty = true;
+            syncDeadlockGuard();
+        });
         syncDeadlockGuard();
 
         const customColorInput = drawer.querySelector('#cfg-accent-custom');
@@ -5085,8 +5100,17 @@ function resolveDictFromPack(pack, requestedTag) {
         });
         updateLiveVisualPreview(false);
 
+        // Mark draft dirty for ALL non-visual controls (Tab 1 card/position, Tab 3 security/blacklist, Tab 4 relay)
+        ['#cfg-badge-pos', '#cfg-hover-mode', '#cfg-cm-hops', '#cfg-cm-cname', '#cfg-cm-isp', '#cfg-cm-shodan', '#cfg-cm-actions', '#cfg-cm-tips',
+         '#cfg-unwrap', '#cfg-probe-shorteners', '#cfg-strip-trackers', '#cfg-rewrite', '#cfg-filter-visual', '#cfg-external', '#cfg-phish', '#cfg-enrich-city', '#cfg-doh'].forEach(sel => {
+            drawer.querySelector(sel)?.addEventListener('change', () => { draftDirty = true; });
+        });
+        drawer.querySelector('#cfg-black')?.addEventListener('input', () => { draftDirty = true; });
+        relayInput.addEventListener('input', () => { draftDirty = true; });
+
         // Site exclude toggle
         drawer.querySelector('#ls-toggle-site-btn')?.addEventListener('click', () => {
+            draftDirty = true;
             const ta = drawer.querySelector('#cfg-black');
             const lines = ta.value.split('\n').map(s => s.trim()).filter(Boolean);
             const idx = lines.findIndex(l => l.toLowerCase() === currentHost.toLowerCase());
@@ -5184,7 +5208,9 @@ function resolveDictFromPack(pack, requestedTag) {
         const importFileInp = drawer.querySelector('#ls-import-file-input');
 
         async function applyImportedJsonText(rawText) {
-            isSavingFromStudio = true;
+            const saveId = `studio-${Date.now()}-${++studioSaveSeq}`;
+            pendingStudioSaveIds.add(saveId);
+            setTimeout(() => pendingStudioSaveIds.delete(saveId), 4000);
             try {
                 const parsed = JSON.parse(rawText);
                 if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Invalid');
@@ -5193,7 +5219,8 @@ function resolveDictFromPack(pack, requestedTag) {
                     type: 'LS_SET_CONFIG',
                     config: normalized,
                     navLangs: getNavLangs(),
-                    docLang: getDocLang()
+                    docLang: getDocLang(),
+                    originSaveId: saveId
                 });
                 if (res?.ok && res.config) {
                     config = normalizeExtensionConfig(res.config);
@@ -5204,9 +5231,8 @@ function resolveDictFromPack(pack, requestedTag) {
                     showToast(`📥 ${t('toastConfigImported')}`);
                 }
             } catch (err) {
+                pendingStudioSaveIds.delete(saveId);
                 showToast(`⚠️ ${t('toastConfigInvalid')}`);
-            } finally {
-                isSavingFromStudio = false;
             }
         }
 
@@ -5235,24 +5261,25 @@ function resolveDictFromPack(pack, requestedTag) {
         });
 
         drawer.querySelector('#ls-reset-cfg-btn')?.addEventListener('click', async () => {
-            isSavingFromStudio = true;
-            try {
-                const res = await sendBg({
-                    type: 'LS_SET_CONFIG',
-                    config: { ...DEFAULT_EXTENSION_CONFIG },
-                    navLangs: getNavLangs(),
-                    docLang: getDocLang()
-                });
-                if (res?.ok && res.config) {
-                    config = normalizeExtensionConfig(res.config);
-                    applyI18nPayload(res.i18n);
-                    draftConfig = null;
-                    renderSettingsDrawer();
-                    resetAndRescan();
-                    showToast(`🔄 ${t('toastConfigReset')}`);
-                }
-            } finally {
-                isSavingFromStudio = false;
+            const saveId = `studio-${Date.now()}-${++studioSaveSeq}`;
+            pendingStudioSaveIds.add(saveId);
+            setTimeout(() => pendingStudioSaveIds.delete(saveId), 4000);
+            const res = await sendBg({
+                type: 'LS_SET_CONFIG',
+                config: { ...DEFAULT_EXTENSION_CONFIG },
+                navLangs: getNavLangs(),
+                docLang: getDocLang(),
+                originSaveId: saveId
+            });
+            if (res?.ok && res.config) {
+                config = normalizeExtensionConfig(res.config);
+                applyI18nPayload(res.i18n);
+                draftConfig = null;
+                renderSettingsDrawer();
+                resetAndRescan();
+                showToast(`🔄 ${t('toastConfigReset')}`);
+            } else {
+                pendingStudioSaveIds.delete(saveId);
             }
         });
 
@@ -5317,18 +5344,16 @@ function resolveDictFromPack(pack, requestedTag) {
 
             draftConfig = null;
             draftDirty = false;
-            isSavingFromStudio = true;
-            let res = null;
-            try {
-                res = await sendBg({
-                    type: 'LS_SET_CONFIG',
-                    config: nextCfg,
-                    navLangs: getNavLangs(),
-                    docLang: getDocLang()
-                });
-            } finally {
-                isSavingFromStudio = false;
-            }
+            const saveId = `studio-${Date.now()}-${++studioSaveSeq}`;
+            pendingStudioSaveIds.add(saveId);
+            setTimeout(() => pendingStudioSaveIds.delete(saveId), 4000);
+            const res = await sendBg({
+                type: 'LS_SET_CONFIG',
+                config: nextCfg,
+                navLangs: getNavLangs(),
+                docLang: getDocLang(),
+                originSaveId: saveId
+            });
             config = res?.ok && res.config ? normalizeExtensionConfig(res.config) : nextCfg;
             if (res?.i18n) {
                 applyI18nPayload(res.i18n);
@@ -5352,6 +5377,16 @@ function resolveDictFromPack(pack, requestedTag) {
     function openSettingsDrawer() {
         renderSettingsDrawer();
         drawer.style.display = 'flex';
+        // Lazily refresh SW cache stats so the Cached Domains tile never stays stale across tabs
+        sendBg({ type: 'LS_GET_CONFIG', navLangs: getNavLangs(), docLang: getDocLang() }).then((res) => {
+            if (typeof res?.cacheCount === 'number') {
+                swCacheCount = res.cacheCount;
+                const cv = drawer.querySelector('#ls-studio-cache-val');
+                if (cv && drawer.style.display === 'flex') {
+                    cv.textContent = String(Math.max(domainCache.size, swCacheCount));
+                }
+            }
+        });
     }
 
     // Draggable Floating Trigger (`chrome.storage.local` persistence — NEVER sync!)
@@ -5457,6 +5492,7 @@ function resolveDictFromPack(pack, requestedTag) {
         const dx = e.clientX - dragStartX;
         const dy = e.clientY - dragStartY;
         if (Math.abs(dx) > 3 || Math.abs(dy) > 3) hasMovedTrigger = true;
+        if (!hasMovedTrigger) return;
         const { maxX, maxY } = getTriggerClampBounds();
         const newX = Math.max(8, Math.min(maxX, initialLeft + dx));
         const newY = Math.max(8, Math.min(maxY, initialTop + dy));
@@ -5662,7 +5698,8 @@ function resolveDictFromPack(pack, requestedTag) {
     chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (!msg || typeof msg !== 'object') return false;
         if (msg.type === 'LS_CONFIG_UPDATED' && msg.config) {
-            if (isSavingFromStudio) {
+            if (msg.originSaveId && pendingStudioSaveIds.has(msg.originSaveId)) {
+                pendingStudioSaveIds.delete(msg.originSaveId);
                 sendResponse({ ok: true });
                 return false;
             }
@@ -5682,7 +5719,7 @@ function resolveDictFromPack(pack, requestedTag) {
         } else if (msg.type === 'LS_I18N_UPDATED' && msg.i18n) {
             applyI18nPayload(msg.i18n);
             refreshAllBadgesInPlace();
-            if (drawer.style.display === 'flex') renderSettingsDrawer();
+            if (drawer.style.display === 'flex' && !draftDirty) renderSettingsDrawer();
             sendResponse({ ok: true });
         } else if (msg.type === 'LS_DOMAIN_ENRICHED' && msg.domain && msg.info) {
             applyEnrichedDomainInfo(msg.domain, msg.info);
@@ -5693,6 +5730,8 @@ function resolveDictFromPack(pack, requestedTag) {
             shortenerCache.clear();
             cityEnrichInflight.clear();
             swCacheCount = 0;
+            const cv = drawer.querySelector('#ls-studio-cache-val');
+            if (cv && drawer.style.display === 'flex') cv.textContent = '0';
             resetAndRescan();
             sendResponse({ ok: true });
         } else if (msg.type === 'LS_RESCAN') {

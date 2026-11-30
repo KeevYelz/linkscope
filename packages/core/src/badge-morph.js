@@ -373,9 +373,11 @@ export function buildMorphBadgeCss(cfg = {}, { darkPage = true, shadowScoped = f
     }
 
     return `
-        ${shadowScoped ? ':host { display: inline-flex; vertical-align: middle; align-items: center; line-height: 1; margin: 0 4px; }' : ''}
+        ${shadowScoped ? ':host { display: inline-flex; vertical-align: middle; align-items: center; line-height: 1; margin: 0 4px; direction: ltr; unicode-bidi: isolate; }' : ''}
         .ls-badge {
             display: inline-flex${imp};
+            direction: ltr${imp};
+            unicode-bidi: isolate${imp};
             align-items: center${imp};
             align-self: center${imp};
             flex: 0 0 auto${imp};
@@ -619,6 +621,7 @@ export function buildMorphBadgeCss(cfg = {}, { darkPage = true, shadowScoped = f
             flex: 0 0 auto${imp};
         }
         /* Shield LinkScope badge telemetry from external bilingual translator extensions (e.g., Immersive Translate / Kiss Translator) */
+        ${shadowScoped ? ':host > [class*="immersive-translate"], :host > [data-immersive-translate-translation-element-mark], :host > [class*="kiss-translator"],' : ''}
         .ls-badge .immersive-translate-target-wrapper,
         .ls-badge .immersive-translate-target-inner,
         .ls-badge [class*="immersive-translate"],

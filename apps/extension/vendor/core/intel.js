@@ -234,7 +234,7 @@ export function mergeOfflineAndOnlineGeo({ ip = '', offlineHit = null, online = 
                 asn = online.asn || asn;
             }
             geoSource = offlineHit
-                ? (isPhysicalGeoSource ? 'offline:lsgp+city' : 'offline:lsgp')
+                ? (isPhysicalGeoSource ? 'offline:lsgp+city' : (existingReconciledPop ? existing.geoSource : 'offline:lsgp'))
                 : (online.source || 'online');
         }
     }

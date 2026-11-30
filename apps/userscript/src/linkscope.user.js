@@ -1857,6 +1857,8 @@
         badgeStyleEl.textContent = `
             .ls-badge {
                 display: inline-flex !important;
+                direction: ltr !important;
+                unicode-bidi: isolate !important;
                 align-items: center !important;
                 align-self: center !important;
                 flex: 0 0 auto !important;
@@ -5687,10 +5689,28 @@
 
     let isDragging = false, dragStartX = 0, dragStartY = 0, initialLeft = 0, initialTop = 0, hasMoved = false;
 
+    let suppressNextTriggerClick = false;
+    let suppressClickTimer = null;
+
+    function finishUserTriggerDrag() {
+        if (!isDragging) return;
+        isDragging = false;
+        triggerEl.style.transition = 'opacity 0.2s, transform 0.15s';
+        if (hasMoved) {
+            suppressNextTriggerClick = true;
+            clearTimeout(suppressClickTimer);
+            suppressClickTimer = setTimeout(() => { suppressNextTriggerClick = false; }, 60);
+            GM_setValue(STORAGE_KEY_POS, { left: triggerEl.style.left, top: triggerEl.style.top });
+        }
+        hasMoved = false;
+    }
+
     triggerEl.addEventListener('mousedown', (e) => {
-        if (config.triggerStyle === 'dock') return;
+        if (e.button !== 0) return;
+        if (config.triggerStyle === 'dock' || config.triggerStyle === 'hidden') return;
         isDragging = true;
         hasMoved = false;
+        suppressNextTriggerClick = false;
         dragStartX = e.clientX;
         dragStartY = e.clientY;
         const rect = triggerEl.getBoundingClientRect();
@@ -5704,27 +5724,29 @@
         const dx = e.clientX - dragStartX;
         const dy = e.clientY - dragStartY;
         if (Math.abs(dx) > 3 || Math.abs(dy) > 3) hasMoved = true;
+        if (!hasMoved) return;
 
-        const newX = Math.max(8, Math.min(window.innerWidth - triggerEl.offsetWidth - 8, initialLeft + dx));
-        const newY = Math.max(8, Math.min(window.innerHeight - triggerEl.offsetHeight - 8, initialTop + dy));
+        const vw = Math.min(window.innerWidth || 0, document.documentElement?.clientWidth || window.innerWidth || 0) || window.innerWidth;
+        const vh = Math.min(window.innerHeight || 0, document.documentElement?.clientHeight || window.innerHeight || 0) || window.innerHeight;
+        const newX = Math.max(8, Math.min(Math.max(8, vw - Math.ceil(triggerEl.offsetWidth || 110) - 8), initialLeft + dx));
+        const newY = Math.max(8, Math.min(Math.max(8, vh - Math.ceil(triggerEl.offsetHeight || 32) - 8), initialTop + dy));
 
-        triggerEl.style.left = `${newX}px`;
-        triggerEl.style.top = `${newY}px`;
+        triggerEl.style.left = `${Math.floor(newX)}px`;
+        triggerEl.style.top = `${Math.floor(newY)}px`;
         triggerEl.style.right = 'auto';
         triggerEl.style.bottom = 'auto';
     });
 
-    window.addEventListener('mouseup', () => {
-        if (!isDragging) return;
-        isDragging = false;
-        triggerEl.style.transition = 'opacity 0.2s, transform 0.15s';
-        if (hasMoved) {
-            GM_setValue(STORAGE_KEY_POS, { left: triggerEl.style.left, top: triggerEl.style.top });
-        }
-    });
+    window.addEventListener('mouseup', finishUserTriggerDrag);
+    window.addEventListener('blur', finishUserTriggerDrag);
 
     triggerEl.addEventListener('click', () => {
-        if (!hasMoved) openSettingsDrawer();
+        if (suppressNextTriggerClick) {
+            suppressNextTriggerClick = false;
+            clearTimeout(suppressClickTimer);
+            return;
+        }
+        openSettingsDrawer();
     });
 
     function isEditableKeyTarget(e) {
@@ -5813,7 +5835,6 @@
         }
     }
     window.addEventListener('linkscope:ext-ready', teardownForExtension);
-    if (initialExtCaps.size > 0) teardownForExtension({ detail: { capabilities: Array.from(initialExtCaps) } });
 
     if (typeof GM_registerMenuCommand !== 'undefined') {
         GM_registerMenuCommand('⚙️ LinkScope Settings (Alt+S)', () => { if (!isCapYielded('drawer')) openSettingsDrawer(); });
@@ -5834,16 +5855,6 @@
     // ---------------------------------------------------------------------------
     // Initialization & Throttled MutationObserver
     // ---------------------------------------------------------------------------
-    getTranslatedUI(getActiveLang()).then(ui => {
-        if (document.documentElement && document.documentElement.dataset.linkscopeExt === 'active') {
-            teardownForExtension();
-        }
-        if (yieldedToExtension) return;
-        currentUI = ui;
-        if (!isCapYielded('drawer')) updateTriggerElement();
-        if (!isCapYielded('badges')) scanPageLinks();
-    });
-
     let mutationQueued = false;
     const domObserver = new MutationObserver(() => {
         if (isCapYielded('badges') || !config.badgeEnabled || mutationQueued) return;
@@ -5858,7 +5869,17 @@
         }, 180);
     });
     domObserver.observe(document.body, { childList: true, subtree: true });
-    if (isCapYielded('badges')) {
-        try { domObserver.disconnect(); } catch (e) {}
+    if (initialExtCaps.size > 0) {
+        teardownForExtension({ detail: { capabilities: Array.from(initialExtCaps) } });
     }
+
+    getTranslatedUI(getActiveLang()).then(ui => {
+        if (document.documentElement && document.documentElement.dataset.linkscopeExt === 'active') {
+            teardownForExtension();
+        }
+        if (yieldedToExtension) return;
+        currentUI = ui;
+        if (!isCapYielded('drawer')) updateTriggerElement();
+        if (!isCapYielded('badges')) scanPageLinks();
+    });
 })();

@@ -27,6 +27,7 @@ import {
 } from '../vendor/core/index.js';
 import {
     EXT_I18N_EN,
+    FULL_GOOGLE_LANG_CODES,
     loadI18nPackFromGzip,
     resolveDictFromPack,
     resolveDisplayLocale,
@@ -260,7 +261,7 @@ async function resolveLocalizedBundle(cfg, { navLangs = null, docLang = null, al
     const locale = resolveDisplayLocale(cfg.lang, navLangs, cfg.customLangInput || '', docLang);
     const rtl = isRtlLang(locale);
     const pack = await ensureI18nPack();
-    const packLangCount = pack?.langs ? Object.keys(pack.langs).length : 1;
+    const packLangCount = pack?.langs ? Math.max(Object.keys(pack.langs).length, FULL_GOOGLE_LANG_CODES.length - 1) : 1;
 
     // 1. Check single compressed 196+ offline pack (`packs.json.gz`) -> 0ms!
     const packHit = resolveDictFromPack(pack, locale);
@@ -318,7 +319,7 @@ async function resolveLocalizedBundle(cfg, { navLangs = null, docLang = null, al
     };
 }
 
-async function saveConfig(nextCfg, { navLangs = null, docLang = null } = {}) {
+async function saveConfig(nextCfg, { navLangs = null, docLang = null, originSaveId = null } = {}) {
     await ensureConfigLoaded();
     const prevCfg = cachedConfig;
     cachedConfig = normalizeExtensionConfig(nextCfg);
@@ -361,15 +362,17 @@ async function saveConfig(nextCfg, { navLangs = null, docLang = null } = {}) {
     // Persist durably BEFORE responding so immediate popup close or SW suspension never loses settings
     await persistConfigNow(cachedConfig);
     const i18nBundle = await resolveLocalizedBundle(cachedConfig, { navLangs, docLang });
+    const updateMsg = { type: 'LS_CONFIG_UPDATED', config: cachedConfig, i18n: i18nBundle };
+    if (originSaveId) updateMsg.originSaveId = originSaveId;
     try {
         const tabs = await chrome.tabs.query({});
         for (const tab of tabs) {
             if (tab.id) {
-                chrome.tabs.sendMessage(tab.id, { type: 'LS_CONFIG_UPDATED', config: cachedConfig, i18n: i18nBundle }).catch(() => {});
+                chrome.tabs.sendMessage(tab.id, updateMsg).catch(() => {});
             }
         }
     } catch (e) {}
-    chrome.runtime.sendMessage({ type: 'LS_CONFIG_UPDATED', config: cachedConfig, i18n: i18nBundle }).catch(() => {});
+    chrome.runtime.sendMessage(updateMsg).catch(() => {});
     return { config: cachedConfig, i18n: i18nBundle };
 }
 
@@ -518,7 +521,9 @@ async function resolveDomainIntel(domain, { enrichCity = false, senderTabId = nu
 
     await ensureCacheHydrated();
     const cfg = await ensureConfigLoaded();
-    const existing = domainCache.get(cleanDom);
+    const rawExisting = domainCache.get(cleanDom);
+    const existing = (rawExisting && rawExisting.ts && (Date.now() - rawExisting.ts < CACHE_TTL_MS)) ? rawExisting : null;
+    if (rawExisting && !existing) domainCache.delete(cleanDom);
     const hasCity = Boolean(existing?.city && existing.city !== '-');
     const inCityCooldown = Boolean(existing?.cityAttemptedAt && (Date.now() - existing.cityAttemptedAt < CITY_RETRY_COOLDOWN_MS));
     if (existing && isValidCachedEntry(existing) && (!enrichCity || hasCity || inCityCooldown || cfg.enrichCityOnline === false)) {
@@ -604,8 +609,9 @@ async function resolveDomainIntel(domain, { enrichCity = false, senderTabId = nu
             schedulePersistCache();
 
             // Propagate newly enriched city OR reconciled PoP country code to War-Room tab rows and ALL open tabs
-            const cityUpdated = Boolean(info.city && info.city !== '-' && info.city !== prevCity);
-            const codeUpdated = Boolean(info.code && info.code !== prevCode);
+            // Gate on `existing` so first-time page scans don't broadcast redundant IPC messages back to the caller.
+            const cityUpdated = Boolean(existing && info.city && info.city !== '-' && info.city !== prevCity);
+            const codeUpdated = Boolean(existing && info.code && info.code !== prevCode);
             if (cityUpdated || codeUpdated) {
                 await ensureTabIntelHydrated();
                 const notifiedTabs = new Set();
@@ -1218,7 +1224,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
                 case 'LS_SET_CONFIG': {
                     const { config: saved, i18n } = await saveConfig(msg.config, {
                         navLangs: msg.navLangs || null,
-                        docLang: msg.docLang || null
+                        docLang: msg.docLang || null,
+                        originSaveId: msg.originSaveId || null
                     });
                     sendResponse({ ok: true, config: saved, i18n });
                     return;

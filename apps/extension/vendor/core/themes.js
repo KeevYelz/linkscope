@@ -86,10 +86,13 @@ export function normalizeExtensionConfig(raw) {
     if (!merged.badgeEnabled && merged.hoverMode === 'badge_only') merged.hoverMode = 'always';
     if (typeof merged.blacklist !== 'string') merged.blacklist = DEFAULT_EXTENSION_CONFIG.blacklist;
     if (typeof merged.lang !== 'string' || !merged.lang.trim()) merged.lang = 'auto';
-    else merged.lang = merged.lang.trim().slice(0, 32);
+    else {
+        const cleanedLang = merged.lang.trim().replace(/_/g, '-').slice(0, 32);
+        merged.lang = /^(?:auto|[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*)$/.test(cleanedLang) ? cleanedLang : 'auto';
+    }
     if (typeof merged.customLangInput !== 'string') merged.customLangInput = '';
     else {
-        const cleanedCustom = merged.customLangInput.trim().slice(0, 32);
+        const cleanedCustom = merged.customLangInput.trim().replace(/_/g, '-').slice(0, 32);
         merged.customLangInput = /^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$/.test(cleanedCustom) ? cleanedCustom : '';
     }
     merged.i18nRelayUrl = safeHttpsRelayUrl(merged.i18nRelayUrl);

@@ -41,7 +41,7 @@ export const SUPPORTED_EXT_LANGS = Object.freeze([
     { code: 'ar', label: 'العربية' }
 ]);
 
-export const RTL_LANGS = new Set(['ar', 'he', 'iw', 'fa', 'ur', 'yi', 'ps', 'sd', 'ug', 'ckb']);
+export const RTL_LANGS = new Set(['ar', 'he', 'iw', 'fa', 'ur', 'yi', 'ps', 'sd', 'ug', 'ckb', 'dv', 'nqo']);
 
 export const LANG_ALIAS_MAP = Object.freeze({
     'iw': 'he',

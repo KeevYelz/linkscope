@@ -1,6 +1,7 @@
 // LinkScope MV3 Popup Command Deck — Full 4-Tab Studio + 196+ Language Picker + Tab 1&2 Live Morph Sandbox + Paste JSON Import
 
 import {
+    escHtml,
     ACCENT_SWATCHES,
     DEFAULT_EXTENSION_CONFIG,
     normalizeExtensionConfig,
@@ -122,7 +123,7 @@ function populateLanguageSelects() {
         if (config.lang && !list.some(l => l.code === config.lang)) {
             list.push({ code: config.lang, label: config.lang });
         }
-        ql.innerHTML = list.map(l => `<option value="${l.code}">${l.label}</option>`).join('');
+        ql.innerHTML = list.map(l => `<option value="${escHtml(l.code)}">${escHtml(l.label)}</option>`).join('');
         ql.value = config.lang || 'auto';
     }
 
@@ -159,7 +160,7 @@ function applyI18nBundle(bundle) {
         if (key) el.textContent = i18n.t(key);
     });
     const hostEl = document.getElementById('current-host');
-    if (hostEl && !currentHost) hostEl.textContent = i18n.t('activeTabFallback');
+    if (hostEl) hostEl.textContent = currentHost || i18n.t('activeTabFallback');
     const rescanBtn = document.getElementById('btn-rescan');
     if (rescanBtn) rescanBtn.title = i18n.t('rescanPage');
     const studioBtn = document.getElementById('btn-open-studio');
@@ -181,7 +182,7 @@ function renderLocalePreview() {
     const row = document.getElementById('locale-preview-row');
     const lbl = document.getElementById('locale-preview-label');
     const rtlTag = isRtlLang(i18n.locale) ? '<span class="rtl-tag">RTL</span>' : '';
-    if (lbl) lbl.innerHTML = `${i18n.t('localePreviewLabel')} (${i18n.locale})${rtlTag}`;
+    if (lbl) lbl.innerHTML = `${escHtml(i18n.t('localePreviewLabel'))} (${escHtml(i18n.locale)})${rtlTag}`;
     if (!row) return;
     const samples = [
         { code: 'TW', raw: 'Taiwan' },
@@ -191,7 +192,7 @@ function renderLocalePreview() {
     row.innerHTML = samples.map(s => {
         const flag = renderCountryFlagSvg(s.code, { width: 16, height: 11, className: 'ls-flag-svg' });
         const name = formatCountryName(s.code, s.raw, { lang: i18n.locale, nameFormat: config.nameFormat });
-        return `<span class="locale-chip">${flag}<span>${name}</span></span>`;
+        return `<span class="locale-chip">${flag}<span>${escHtml(name)}</span></span>`;
     }).join('');
 }
 
@@ -325,8 +326,8 @@ function populateControls() {
     if (!swatchesMounted && swWrap) {
         swatchesMounted = true;
         swWrap.innerHTML = ACCENT_SWATCHES.map(c =>
-            `<button type="button" class="swatch" data-color="${c}" style="background:${c};" aria-label="${c}"></button>`
-        ).join('') + `<input type="color" id="cfg-accent-picker" value="${config.accentColor}" style="width:24px;height:24px;border:none;background:transparent;cursor:pointer;" />`;
+            `<button type="button" class="swatch" data-color="${escHtml(c)}" style="background:${escHtml(c)};" aria-label="${escHtml(c)}"></button>`
+        ).join('') + `<input type="color" id="cfg-accent-picker" value="${escHtml(config.accentColor)}" style="width:24px;height:24px;border:none;background:transparent;cursor:pointer;" />`;
 
         swWrap.querySelectorAll('.swatch').forEach(btn => {
             btn.addEventListener('click', () => {

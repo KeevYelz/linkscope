@@ -2746,7 +2746,7 @@
       },
       "customLangPlaceholder": {
         "h": "54228fcf",
-        "v": "例: zh-HK、pt-BR、ar-EG、sa、は..."
+        "v": "例: zh-HK, pt-BR, ar-EG, sa, is..."
       },
       "i18nRelayLabel": {
         "h": "6da46cee",
@@ -3676,7 +3676,7 @@
       },
       "customLangPlaceholder": {
         "h": "54228fcf",
-        "v": "예를 들어 zh-HK, pt-BR, ar-EG, sa는..."
+        "v": "예: zh-HK, pt-BR, ar-EG, sa, is..."
       },
       "i18nRelayLabel": {
         "h": "6da46cee",
@@ -4606,7 +4606,7 @@
       },
       "customLangPlaceholder": {
         "h": "54228fcf",
-        "v": "z.B. zh-HK, pt-BR, ar-EG, sa, ist..."
+        "v": "z.B. zh-HK, pt-BR, ar-EG, sa, is..."
       },
       "i18nRelayLabel": {
         "h": "6da46cee",
@@ -5536,7 +5536,7 @@
       },
       "customLangPlaceholder": {
         "h": "54228fcf",
-        "v": "par ex. zh-HK, pt-BR, ar-EG, sa, est..."
+        "v": "ex. zh-HK, pt-BR, ar-EG, sa, is..."
       },
       "i18nRelayLabel": {
         "h": "6da46cee",
@@ -6466,7 +6466,7 @@
       },
       "customLangPlaceholder": {
         "h": "54228fcf",
-        "v": "por ej. zh-HK, pt-BR, ar-EG, sa, es..."
+        "v": "p. ej. zh-HK, pt-BR, ar-EG, sa, is..."
       },
       "i18nRelayLabel": {
         "h": "6da46cee",
@@ -7396,7 +7396,7 @@
       },
       "customLangPlaceholder": {
         "h": "54228fcf",
-        "v": "por exemplo zh-HK, pt-BR, ar-EG, sa, é..."
+        "v": "ex. zh-HK, pt-BR, ar-EG, sa, is..."
       },
       "i18nRelayLabel": {
         "h": "6da46cee",
@@ -8326,7 +8326,7 @@
       },
       "customLangPlaceholder": {
         "h": "54228fcf",
-        "v": "например ж-ХК, пт-БР, ар-ЕГ, са, это..."
+        "v": "напр. zh-HK, pt-BR, ar-EG, sa, is..."
       },
       "i18nRelayLabel": {
         "h": "6da46cee",
@@ -10380,7 +10380,7 @@
       },
       "animGlide": {
         "h": "5b7cde43",
-        "v": "انزلاق الربيع (260 مللي ثانية)"
+        "v": "انزلاق مرن (260 مللي ثانية)"
       },
       "animSnap": {
         "h": "5bea3ae8",
@@ -10392,7 +10392,7 @@
       },
       "animInstant": {
         "h": "0aade67e",
-        "v": "لحظة (0 مللي ثانية)"
+        "v": "فوري (0 مللي ثانية)"
       },
       "morphStyleLabel": {
         "h": "59888d6f",
@@ -10416,11 +10416,11 @@
       },
       "liveMorphPreview": {
         "h": "18667fb8",
-        "v": "معاينة مورف صفر إنحسر حية"
+        "v": "معاينة التحوّل الفوري دون إزاحة"
       },
       "hoverToTestMorph": {
         "h": "2b9b5e2c",
-        "v": "قم بتمرير القرص أو انقر فوق تبديل - إزاحة تخطيط 0px"
+        "v": "مرّر فوق الشارة أو انقر للتبديل — إزاحة 0px"
       },
       "previewToggleBtn": {
         "h": "08e8335c",
@@ -10572,7 +10572,7 @@
       },
       "optBadgeLight": {
         "h": "3c18aca1",
-        "v": "لايت كريسب"
+        "v": "فاتح واضح"
       },
       "optBadgeGlass": {
         "h": "e13ad31f",
@@ -10628,7 +10628,7 @@
       },
       "chkStripTrackers": {
         "h": "bf19de37",
-        "v": "معلمات تتبع الشريط (utm/fbclid/gclid)"
+        "v": "إزالة معلمات التتبع (utm/fbclid/gclid)"
       },
       "chkRewrite": {
         "h": "33fe8df7",
@@ -11112,7 +11112,7 @@
       },
       "exportHtml": {
         "h": "a45435fd",
-        "v": "غرفة حرب HTML"
+        "v": "HTML War-Room"
       },
       "exportCsv": {
         "h": "eb6b42f5",
@@ -11140,7 +11140,7 @@
       },
       "toastExportedHtml": {
         "h": "0705457b",
-        "v": "غرفة حرب HTML المُصدَّرة"
+        "v": "تم تصدير تقرير HTML War-Room"
       },
       "toastExportedCsv": {
         "h": "8a6a940a",
@@ -42304,7 +42304,7 @@
       },
       "customLangPlaceholder": {
         "h": "54228fcf",
-        "v": "به عنوان مثال zh-HK، pt-BR، ar-EG، sa، است..."
+        "v": "مثلاً zh-HK, pt-BR, ar-EG, sa, is..."
       },
       "i18nRelayLabel": {
         "h": "6da46cee",
@@ -42512,7 +42512,7 @@
       },
       "waybackBtn": {
         "h": "b52fb22a",
-        "v": "راه برگشت"
+        "v": "Wayback"
       },
       "rdapBtn": {
         "h": "8be9869f",
@@ -42576,7 +42576,7 @@
       },
       "shodanPortsLabel": {
         "h": "a52acbda",
-        "v": "پورت ها را باز کنید"
+        "v": "پورت‌های باز"
       },
       "shodanScanning": {
         "h": "0ec7bcc1",
@@ -42748,7 +42748,7 @@
       },
       "scanShodanBtn": {
         "h": "b9140371",
-        "v": "شدان را اسکن کنید"
+        "v": "اسکن Shodan"
       },
       "liveRdapBtn": {
         "h": "e4814694",
@@ -52534,7 +52534,7 @@
       },
       "customLangPlaceholder": {
         "h": "54228fcf",
-        "v": "למשל zh-HK, pt-BR, ar-EG, sa, הוא..."
+        "v": "למשל zh-HK, pt-BR, ar-EG, sa, is..."
       },
       "i18nRelayLabel": {
         "h": "6da46cee",
@@ -52742,7 +52742,7 @@
       },
       "waybackBtn": {
         "h": "b52fb22a",
-        "v": "דרך חזרה"
+        "v": "Wayback"
       },
       "rdapBtn": {
         "h": "8be9869f",
@@ -52806,7 +52806,7 @@
       },
       "shodanPortsLabel": {
         "h": "a52acbda",
-        "v": "פתח יציאות"
+        "v": "יציאות פתוחות"
       },
       "shodanScanning": {
         "h": "0ec7bcc1",
@@ -52978,7 +52978,7 @@
       },
       "scanShodanBtn": {
         "h": "b9140371",
-        "v": "סרוק שודן"
+        "v": "סרוק Shodan"
       },
       "liveRdapBtn": {
         "h": "e4814694",
@@ -118772,7 +118772,7 @@
       },
       "waybackBtn": {
         "h": "b52fb22a",
-        "v": "واپسی"
+        "v": "Wayback"
       },
       "rdapBtn": {
         "h": "8be9869f",
@@ -118836,7 +118836,7 @@
       },
       "shodanPortsLabel": {
         "h": "a52acbda",
-        "v": "بندرگاہیں کھولیں۔"
+        "v": "کھلے پورٹس"
       },
       "shodanScanning": {
         "h": "0ec7bcc1",
@@ -119008,7 +119008,7 @@
       },
       "scanShodanBtn": {
         "h": "b9140371",
-        "v": "شوڈان کو اسکین کریں۔"
+        "v": "Shodan اسکین"
       },
       "liveRdapBtn": {
         "h": "e4814694",
@@ -119028,11 +119028,11 @@
       },
       "toastCopiedMdBrief": {
         "h": "05a5435c",
-        "v": "مارک ڈاؤن بریفنگ کاپی کی گئی۔"
+        "v": "Markdown بریفنگ کاپی ہو گئی"
       },
       "toastDownloadedMdBrief": {
         "h": "d00bce8c",
-        "v": "ڈاؤن لوڈ کردہ مارک ڈاؤن بریفنگ"
+        "v": "Markdown بریفنگ ڈاؤن لوڈ ہو گئی"
       },
       "toastShodanResult": {
         "h": "e04cc418",

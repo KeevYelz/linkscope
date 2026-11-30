@@ -364,6 +364,18 @@ async function main() {
     assert(arCustom.t('toastCopiedMdBrief').includes('Markdown'), 'Arabic toastCopiedMdBrief must preserve Markdown (not price discount)');
     assert(arCustom.t('customLangPlaceholder').includes('is'), 'Arabic customLangPlaceholder must preserve ISO code "is"');
     assert.strictEqual(arCustom.t('shodanPortsLabel'), 'المنافذ المفتوحة', 'Arabic shodanPortsLabel must translate cleanly as Open Ports');
+    assert(arCustom.t('chkStripTrackers').includes('إزالة'), 'Arabic chkStripTrackers must translate Strip as remove (not ribbon)');
+    assert(!arCustom.t('animGlide').includes('الربيع'), 'Arabic animGlide must not translate Spring as season');
+    assert.strictEqual(isRtlLang('dv'), true, 'Dhivehi (dv) must be detected as RTL');
+    assert.strictEqual(isRtlLang('nqo'), true, "N'Ko (nqo) must be detected as RTL");
+    for (const code of ['he', 'fa', 'ja', 'ko', 'de', 'fr', 'es', 'ru', 'pt-BR']) {
+        const d = resolveDictFromPack(pack, code).dict;
+        assert(d.customLangPlaceholder.includes('zh-HK') && /\bis\b/.test(d.customLangPlaceholder),
+            `${code} customLangPlaceholder must preserve ISO codes zh-HK and is, got "${d.customLangPlaceholder}"`);
+    }
+    assert.strictEqual(resolveDictFromPack(pack, 'he').dict.waybackBtn, 'Wayback');
+    assert.strictEqual(resolveDictFromPack(pack, 'fa').dict.waybackBtn, 'Wayback');
+    assert.strictEqual(resolveDictFromPack(pack, 'ur').dict.waybackBtn, 'Wayback');
 
     // Unlisted custom BCP-47 tag (e.g. Swiss German `gsw-CH`) falls back cleanly to EN UI while preserving locale for Intl.DisplayNames
     const gswPack = resolveDictFromPack(pack, 'gsw-CH');
@@ -391,11 +403,14 @@ async function main() {
     assert.strictEqual(zeroCfg.i18nRelayUrl, '', 'Non-HTTPS i18nRelayUrl must be rejected');
     assert.strictEqual(zeroCfg.customLangInput, 'ar-EG', 'Valid customLangInput must be preserved');
     assert.strictEqual(Object.prototype.hasOwnProperty.call(zeroCfg, 'unknownJunkKey'), false, 'Unknown imported config keys must be stripped');
-    const validRelayCfg = normalizeExtensionConfig({ triggerStyle: 'pill', i18nRelayUrl: 'https://relay.example.dev/translate', i18nRelayUrl2: 'x' });
+    const validRelayCfg = normalizeExtensionConfig({ triggerStyle: 'pill', i18nRelayUrl: 'https://relay.example.dev/translate', i18nRelayUrl2: 'x', lang: '<img src=x>', customLangInput: 'zh_HK' });
     assert.strictEqual(validRelayCfg.triggerStyle, 'pill');
     assert.strictEqual(validRelayCfg.i18nRelayUrl, 'https://relay.example.dev/translate');
+    assert.strictEqual(validRelayCfg.lang, 'auto', 'Invalid HTML-injection lang must sanitize to auto');
+    assert.strictEqual(validRelayCfg.customLangInput, 'zh-HK', 'Underscore customLangInput zh_HK must normalize to zh-HK');
     const zeroRadiusCss = buildMorphBadgeCss(zeroCfg);
     assert(zeroRadiusCss.includes('border-radius: 0px'), 'buildMorphBadgeCss must preserve 0px border-radius');
+    assert(zeroRadiusCss.includes('direction: ltr') && zeroRadiusCss.includes('unicode-bidi: isolate'), 'Inline badge CSS must isolate LTR direction on RTL pages');
     console.log(`✓ Zero-reflow resting mode, concurrency queue, ${packLangKeys.length}-lang packs.json.gz, RTL & config sanitization passed.`);
 
     console.log('=== [Core 10/10] Regression Tests: Country/City PoP Reconciliation, Translator-Exclusion Shield, Google Ping & detectPhishing ===');
@@ -438,13 +453,21 @@ async function main() {
     assert.strictEqual(preserveReconciledPop.code, 'tw', 'Already-reconciled physical PoP must not regress to RIR country');
     assert.strictEqual(preserveReconciledPop.city, 'Taipei');
 
-    // Non-physical RDAP fallback must NOT mislabel offlineHit as offline:lsgp+city
+    // Non-physical RDAP fallback must NOT mislabel offlineHit as offline:lsgp+city, AND must preserve an already-reconciled +city PoP!
     const rdapNonPhysical = mergeOfflineAndOnlineGeo({
         ip: '3.169.55.118',
         offlineHit: { code: 'us', isp: 'AMAZON-02', asn: 'AS16509' },
         online: { ip: '3.169.55.118', code: 'us', rawCountry: 'US', city: '-', source: 'online:rdap' }
     });
     assert.strictEqual(rdapNonPhysical.geoSource, 'offline:lsgp', 'RDAP fallback without physical city must keep geoSource=offline:lsgp');
+    const rdapPreserveExistingPop = mergeOfflineAndOnlineGeo({
+        ip: '3.169.55.118',
+        offlineHit: { code: 'us', isp: 'AMAZON-02', asn: 'AS16509' },
+        online: { ip: '3.169.55.118', code: 'us', rawCountry: 'US', city: '-', source: 'online:rdap' },
+        existing: { ip: '3.169.55.118', code: 'tw', rawCountry: 'Taiwan', city: 'Taipei', geoSource: 'offline:lsgp+city' }
+    });
+    assert.strictEqual(rdapPreserveExistingPop.code, 'tw');
+    assert.strictEqual(rdapPreserveExistingPop.geoSource, 'offline:lsgp+city', 'RDAP fallback must NOT downgrade existing reconciled +city geoSource');
 
     // queryOnlineGeoIP() must reject mismatched data.ip from ipwho.is, fall back cleanly to freeipapi & normalize "Unknown" city
     const onlineValidated = await queryOnlineGeoIP('3.169.55.118', {

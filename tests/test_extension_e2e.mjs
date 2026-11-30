@@ -417,14 +417,20 @@ async function main() {
                 await new Promise(r => setTimeout(r, 140));
                 const reopenedByAltS = drawer.style.display === 'flex';
 
-                // Test #ls-trigger drag clamping + click-vs-drag suppression + chrome.storage.local persistence in live pill preview!
+                // Test #ls-trigger micro-jitter (<=3px MUST NOT convert right/bottom anchor to left/top or suppress click),
+                // then drag clamping + click-vs-drag suppression + chrome.storage.local persistence in live pill preview!
                 drawer.querySelector('.ls-tab-btn[data-tab="appearance"]')?.click();
                 const trigSel = drawer.querySelector('#cfg-trigger-style');
                 trigSel.value = 'pill';
                 trigSel.dispatchEvent(new Event('change', { bubbles: true }));
                 await new Promise(r => setTimeout(r, 50));
-                // Close drawer temporarily by saving pill, or test drag right away after closing?
-                // Test drag while drawer closed (after Esc revert? No, test drag in preview while pill is active, then click must NOT close drawer!)
+                const tRectPreJitter = trigger.getBoundingClientRect();
+                const preJitterLeftStyle = trigger.style.left;
+                trigger.dispatchEvent(new MouseEvent('mousedown', { button: 0, clientX: tRectPreJitter.left + 10, clientY: tRectPreJitter.top + 10, bubbles: true }));
+                window.dispatchEvent(new MouseEvent('mousemove', { clientX: tRectPreJitter.left + 12, clientY: tRectPreJitter.top + 11, bubbles: true }));
+                window.dispatchEvent(new MouseEvent('mouseup', { clientX: tRectPreJitter.left + 12, clientY: tRectPreJitter.top + 11, bubbles: true }));
+                const microJitterIgnored = trigger.style.left === preJitterLeftStyle;
+
                 const tRect0 = trigger.getBoundingClientRect();
                 trigger.dispatchEvent(new MouseEvent('mousedown', { button: 0, clientX: tRect0.left + 10, clientY: tRect0.top + 10, bubbles: true }));
                 window.dispatchEvent(new MouseEvent('mousemove', { clientX: 99999, clientY: 99999, bubbles: true }));
@@ -438,6 +444,17 @@ async function main() {
                 // Revert pill back to dock cleanly
                 trigSel.value = 'dock';
                 trigSel.dispatchEvent(new Event('change', { bubbles: true }));
+
+                // Tab 3 draftDirty guard: editing Excluded Domains must mark draftDirty so external LS_CONFIG_UPDATED cannot wipe it
+                drawer.querySelector('.ls-tab-btn[data-tab="network"]')?.click();
+                const blTa = drawer.querySelector('#cfg-black');
+                const prevBl = blTa.value;
+                blTa.value = (prevBl ? prevBl + '\\n' : '') + 'unsaved-draft-test.example';
+                blTa.dispatchEvent(new Event('input', { bubbles: true }));
+                const tab3EditedVal = blTa.value;
+                // Restore original value before saving Arabic so we don't pollute blacklist
+                blTa.value = prevBl;
+                blTa.dispatchEvent(new Event('input', { bubbles: true }));
 
                 drawer.querySelector('.ls-tab-btn[data-tab="lang"]')?.click();
                 const totalLangOpts = drawer.querySelectorAll('#cfg-lang option').length;
@@ -465,8 +482,10 @@ async function main() {
                     revertedAfterEsc,
                     openedFromAltShiftS,
                     reopenedByAltS,
+                    microJitterIgnored,
                     dragClampedInBounds,
                     dragSuppressedClick,
+                    tab3EditedVal,
                     totalLangOpts,
                     arabicMatchCount,
                     previewHasRtlTag,
@@ -485,8 +504,10 @@ async function main() {
         assert.strictEqual(studioAudit.revertedAfterEsc, true, 'Closing Studio without Save must cleanly revert live preview');
         assert.strictEqual(studioAudit.openedFromAltShiftS, false, 'Alt+Shift+S keydown must NOT double-toggle in-page Studio (handled by commands.onCommand)');
         assert.strictEqual(studioAudit.reopenedByAltS, true, 'Alt+S outside editable inputs must open Studio Drawer');
+        assert.strictEqual(studioAudit.microJitterIgnored, true, '2px mouse micro-jitter on #ls-trigger must NOT alter its anchored coordinates');
         assert.strictEqual(studioAudit.dragClampedInBounds, true, 'Dragged #ls-trigger must stay clamped within viewport bounds');
         assert.strictEqual(studioAudit.dragSuppressedClick, true, 'Dragging #ls-trigger must suppress trailing click event');
+        assert(studioAudit.tab3EditedVal.includes('unsaved-draft-test.example'), 'Tab 3 blacklist draft edit must register cleanly');
         assert(studioAudit.totalLangOpts >= 197, `Expected >=197 languages in Studio Drawer, got ${studioAudit.totalLangOpts}`);
         assert(studioAudit.arabicMatchCount >= 1 && studioAudit.arabicMatchCount <= 10, `Searching "arabic" must filter list cleanly, got ${studioAudit.arabicMatchCount}`);
         assert.strictEqual(studioAudit.previewHasRtlTag, true, 'Selecting Arabic must flag RTL in preview');
@@ -1071,6 +1092,76 @@ async function main() {
         assert(spRes.trackedCountries.includes('TW') && spRes.trackedCountries.includes('US'), `Expected TW & US in War-Room countries, got ${JSON.stringify(spRes.trackedCountries)}`);
         assert.strictEqual(spRes.offlineRowHasCountryText, true, 'Offline War-Room rows must populate country text for offline country search');
         assert(spRes.taiwanSearchRows >= 1, `Searching "Taiwan" offline in War-Room must match >=1 row, got ${spRes.taiwanSearchRows}`);
+
+        // 4. Deep Audit E2E: Popup #current-host data-i18n decoupling, Tab 3 draftDirty survival against LS_CONFIG_UPDATED,
+        //    AND Full Page.reload + Shrunk Viewport (640×480) #ls-trigger clamping persistence from chrome.storage.local (1800px, 950px)!
+        const deepAudit = await (async () => {
+            // 4a. Test Tab 3 draftDirty protection against external LS_CONFIG_UPDATED while drawer is open
+            await browserCdp.send('Runtime.evaluate', {
+                returnByValue: true,
+                awaitPromise: true,
+                expression: `(async () => {
+                    const sr = document.getElementById('linkscope-ext-overlay')?.shadowRoot;
+                    const dr = sr?.getElementById('ls-drawer');
+                    if (dr && dr.style.display !== 'flex') sr.getElementById('ls-trigger')?.click();
+                    await new Promise(r => setTimeout(r, 80));
+                    dr?.querySelector('.ls-tab-btn[data-tab="network"]')?.click();
+                    const ta = dr?.querySelector('#cfg-black');
+                    if (ta) {
+                        ta.value = 'dirty-guard-survived.example';
+                        ta.dispatchEvent(new Event('input', { bubbles: true }));
+                    }
+                })()`
+            }, pageSid);
+            // Push an external config update from Popup while Tab 3 has unsaved blacklist text
+            const popupHostMeta = (await browserCdp.send('Runtime.evaluate', {
+                returnByValue: true,
+                awaitPromise: true,
+                expression: `(async () => {
+                    const hostHasDataI18n = document.getElementById('current-host')?.hasAttribute('data-i18n') ?? true;
+                    const cur = await new Promise(res => chrome.runtime.sendMessage({ type: 'LS_GET_CONFIG' }, res));
+                    await new Promise(res => chrome.runtime.sendMessage({
+                        type: 'LS_SET_CONFIG',
+                        config: { ...cur.config, triggerStyle: 'pill', rewriteLinks: true }
+                    }, res));
+                    // Seed out-of-bounds trigger coordinates (1800px, 950px) into chrome.storage.local to test shrunk-viewport reload clamping!
+                    await chrome.storage.local.set({ linkscope_ext_trigger_pos_v1: { left: '1800px', top: '950px' } });
+                    return { hostHasDataI18n };
+                })()`
+            }, popupSid)).result?.value;
+            await new Promise(r => setTimeout(r, 250));
+            const dirtySurvived = (await browserCdp.send('Runtime.evaluate', {
+                returnByValue: true,
+                expression: `document.getElementById('linkscope-ext-overlay')?.shadowRoot?.getElementById('ls-drawer')?.querySelector('#cfg-black')?.value || ''`
+            }, pageSid)).result?.value;
+
+            // 4b. Shrink fixture page viewport to 640x480 & perform REAL Page.reload to verify hydrated (1800px, 950px) #ls-trigger clamps cleanly!
+            await browserCdp.send('Emulation.setDeviceMetricsOverride', {
+                width: 640, height: 480, deviceScaleFactor: 1, mobile: false
+            }, pageSid);
+            await browserCdp.send('Page.reload', {}, pageSid);
+            await new Promise(r => setTimeout(r, 1200));
+            const reloadClamp = (await browserCdp.send('Runtime.evaluate', {
+                returnByValue: true,
+                expression: `(() => {
+                    const tr = document.getElementById('linkscope-ext-overlay')?.shadowRoot?.getElementById('ls-trigger');
+                    const r = tr?.getBoundingClientRect();
+                    return {
+                        cls: tr?.className || '',
+                        vw: window.innerWidth,
+                        vh: window.innerHeight,
+                        rect: r ? { left: Math.round(r.left), top: Math.round(r.top), right: Math.round(r.right), bottom: Math.round(r.bottom), width: Math.round(r.width), height: Math.round(r.height) } : null,
+                        inBounds: Boolean(r && r.width > 0 && r.left >= 6 && r.top >= 6 && r.right <= window.innerWidth - 6 && r.bottom <= window.innerHeight - 6)
+                    };
+                })()`
+            }, pageSid)).result?.value;
+            return { dirtySurvived, hostHasDataI18n: popupHostMeta?.hostHasDataI18n, reloadClamp };
+        })();
+        console.log('MV3 Deep Audit (Tab3 draftDirty + Popup Hostname + Shrunk-Viewport Reload Trigger Clamping):', JSON.stringify(deepAudit));
+        assert.strictEqual(deepAudit.dirtySurvived, 'dirty-guard-survived.example', 'Tab 3 blacklist draft edit must survive external LS_CONFIG_UPDATED');
+        assert.strictEqual(deepAudit.hostHasDataI18n, false, 'Popup #current-host must NOT carry data-i18n that overwrites real tab hostname');
+        assert.strictEqual(deepAudit.reloadClamp.inBounds, true, `Hydrated (1800,950) pill trigger must clamp inside 640x480 viewport after real Page.reload, got ${JSON.stringify(deepAudit.reloadClamp)}`);
+        assert(deepAudit.reloadClamp.cls.includes('style-pill'), 'Reloaded trigger must preserve persisted style-pill');
 
         console.log('\n🚀 REAL CHROMIUM MV3 v2.3.0 EXTENSION E2E VERIFICATION PASSED (100%)!');
     } finally {

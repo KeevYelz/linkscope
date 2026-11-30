@@ -296,7 +296,7 @@ function renderOverview(intel) {
 
     document.getElementById('posture-pills').innerHTML = [
         cleanedItems.length ? `<span class="mini-pill">🧹 ${cleanedItems.length} ${escHtml(i18n.t('pillCleaned'))}</span>` : '',
-        httpItems.length ? `<span class="mini-pill" style="color:#f59e0b;">🔓 ${httpItems.length} HTTP</span>` : '',
+        httpItems.length ? `<span class="mini-pill wr-ltr-pill" style="color:#f59e0b;">🔓 ${httpItems.length} HTTP</span>` : '',
         highRiskItems.length ? `<span class="mini-pill" style="color:#f87171;">🚨 ${highRiskItems.length} ${escHtml(i18n.t('pillCritical'))}</span>` : ''
     ].filter(Boolean).join('');
 
@@ -352,12 +352,12 @@ function renderFeed() {
             ? `<div class="lc-shodan">
                 <span>📡</span>
                 ${ports.slice(0, 7).map(p => `<span class="port-tag ${RISKY_SHODAN_PORTS.has(Number(p)) ? 'risky' : ''}">${escHtml(p)}</span>`).join('')}
-                ${vulns.length ? `<span class="badge-chip badge-danger" style="margin-inline-start:auto;">🚨 ${vulns.length} CVE</span>` : `<span class="badge-chip badge-safe" style="margin-inline-start:auto;">✅ 0 CVE</span>`}
+                ${vulns.length ? `<span class="badge-chip badge-danger wr-ltr-pill" style="margin-inline-start:auto;">🚨 ${vulns.length} CVE</span>` : `<span class="badge-chip badge-safe wr-ltr-pill" style="margin-inline-start:auto;">✅ 0 CVE</span>`}
               </div>`
             : '';
 
         const hopsBlock = (it.isRedirect && it.hops && it.hops.length > 1)
-            ? `<div style="font-size:10.5px; color:var(--fg-muted);">🔀 ${it.hops.map(escHtml).join(' → ')}</div>`
+            ? `<div class="lc-hops">🔀 ${it.hops.map(escHtml).join(' → ')}</div>`
             : '';
 
         return `

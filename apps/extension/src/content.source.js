@@ -625,6 +625,11 @@ import {
                 transition: opacity 0.2s ease, transform 0.2s ease;
             }
             #ls-toast.show { opacity: 1; transform: translateY(0); }
+            #ls-ext-wrap .immersive-translate-target-wrapper,
+            #ls-ext-wrap .immersive-translate-target-inner,
+            #ls-ext-wrap [class*="immersive-translate"],
+            #ls-ext-wrap [data-immersive-translate-translation-element-mark],
+            #ls-ext-wrap [class*="kiss-translator"] { display: none !important; }
         `;
     }
 
@@ -1478,7 +1483,7 @@ import {
             : '';
 
         const hasPing = typeof info.ping === 'number' && info.ping >= 0;
-        const pingColor = !hasPing ? p.fgMuted : (info.ping < 80 ? '#10b981' : (info.ping < 180 ? '#f59e0b' : '#ef4444'));
+        const pingColor = !hasPing ? p.fgMuted : (info.ping < 80 ? (p.scheme === 'light' ? '#047857' : '#10b981') : (info.ping < 180 ? (p.scheme === 'light' ? '#b45309' : '#f59e0b') : '#ef4444'));
         const pingHtml = hasPing
             ? `<span class="ls-ping-pill" style="color:${pingColor};" title="${escHtml(t('ping'))}: ${escHtml(info.ping)}ms">⚡ ${escHtml(info.ping)}ms</span>`
             : '';
@@ -1727,7 +1732,8 @@ import {
     let activeStudioTab = 'general';
     let draftConfig = null;
     let draftDirty = false;
-    let isSavingFromStudio = false;
+    const pendingStudioSaveIds = new Set();
+    let studioSaveSeq = 0;
     let pendingSelectedLang = 'auto';
     let studioPreviewForcedMorphed = false;
     let studioPreviewHover = false;
@@ -2145,7 +2151,7 @@ import {
                 <div class="ls-sec-title">${escHtml(t('dataMgmtLabel'))}</div>
                 <div class="ls-metrics-row">
                     <div class="ls-metric-tile"><div class="ls-metric-val">${kBgp}K</div><div class="ls-metric-lbl">${escHtml(t('offlineDbLabel'))}</div></div>
-                    <div class="ls-metric-tile"><div class="ls-metric-val">${i18nPackCount}+</div><div class="ls-metric-lbl ls-ltr-iso">196+ i18n</div></div>
+                    <div class="ls-metric-tile"><div class="ls-metric-val">${i18nPackCount}+</div><div class="ls-metric-lbl ls-ltr-iso">Offline i18n</div></div>
                     <div class="ls-metric-tile"><div class="ls-metric-val" id="ls-studio-cache-val">${Math.max(domainCache.size, swCacheCount)}</div><div class="ls-metric-lbl">${escHtml(t('cacheStatsLabel'))}</div></div>
                 </div>
 
@@ -2257,7 +2263,10 @@ import {
                 badgeOnlyOpt.disabled = false;
             }
         }
-        badgeEnableChk.addEventListener('change', syncDeadlockGuard);
+        badgeEnableChk.addEventListener('change', () => {
+            draftDirty = true;
+            syncDeadlockGuard();
+        });
         syncDeadlockGuard();
 
         const customColorInput = drawer.querySelector('#cfg-accent-custom');
@@ -2416,8 +2425,17 @@ import {
         });
         updateLiveVisualPreview(false);
 
+        // Mark draft dirty for ALL non-visual controls (Tab 1 card/position, Tab 3 security/blacklist, Tab 4 relay)
+        ['#cfg-badge-pos', '#cfg-hover-mode', '#cfg-cm-hops', '#cfg-cm-cname', '#cfg-cm-isp', '#cfg-cm-shodan', '#cfg-cm-actions', '#cfg-cm-tips',
+         '#cfg-unwrap', '#cfg-probe-shorteners', '#cfg-strip-trackers', '#cfg-rewrite', '#cfg-filter-visual', '#cfg-external', '#cfg-phish', '#cfg-enrich-city', '#cfg-doh'].forEach(sel => {
+            drawer.querySelector(sel)?.addEventListener('change', () => { draftDirty = true; });
+        });
+        drawer.querySelector('#cfg-black')?.addEventListener('input', () => { draftDirty = true; });
+        relayInput.addEventListener('input', () => { draftDirty = true; });
+
         // Site exclude toggle
         drawer.querySelector('#ls-toggle-site-btn')?.addEventListener('click', () => {
+            draftDirty = true;
             const ta = drawer.querySelector('#cfg-black');
             const lines = ta.value.split('\n').map(s => s.trim()).filter(Boolean);
             const idx = lines.findIndex(l => l.toLowerCase() === currentHost.toLowerCase());
@@ -2515,7 +2533,9 @@ import {
         const importFileInp = drawer.querySelector('#ls-import-file-input');
 
         async function applyImportedJsonText(rawText) {
-            isSavingFromStudio = true;
+            const saveId = `studio-${Date.now()}-${++studioSaveSeq}`;
+            pendingStudioSaveIds.add(saveId);
+            setTimeout(() => pendingStudioSaveIds.delete(saveId), 4000);
             try {
                 const parsed = JSON.parse(rawText);
                 if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Invalid');
@@ -2524,7 +2544,8 @@ import {
                     type: 'LS_SET_CONFIG',
                     config: normalized,
                     navLangs: getNavLangs(),
-                    docLang: getDocLang()
+                    docLang: getDocLang(),
+                    originSaveId: saveId
                 });
                 if (res?.ok && res.config) {
                     config = normalizeExtensionConfig(res.config);
@@ -2535,9 +2556,8 @@ import {
                     showToast(`📥 ${t('toastConfigImported')}`);
                 }
             } catch (err) {
+                pendingStudioSaveIds.delete(saveId);
                 showToast(`⚠️ ${t('toastConfigInvalid')}`);
-            } finally {
-                isSavingFromStudio = false;
             }
         }
 
@@ -2566,24 +2586,25 @@ import {
         });
 
         drawer.querySelector('#ls-reset-cfg-btn')?.addEventListener('click', async () => {
-            isSavingFromStudio = true;
-            try {
-                const res = await sendBg({
-                    type: 'LS_SET_CONFIG',
-                    config: { ...DEFAULT_EXTENSION_CONFIG },
-                    navLangs: getNavLangs(),
-                    docLang: getDocLang()
-                });
-                if (res?.ok && res.config) {
-                    config = normalizeExtensionConfig(res.config);
-                    applyI18nPayload(res.i18n);
-                    draftConfig = null;
-                    renderSettingsDrawer();
-                    resetAndRescan();
-                    showToast(`🔄 ${t('toastConfigReset')}`);
-                }
-            } finally {
-                isSavingFromStudio = false;
+            const saveId = `studio-${Date.now()}-${++studioSaveSeq}`;
+            pendingStudioSaveIds.add(saveId);
+            setTimeout(() => pendingStudioSaveIds.delete(saveId), 4000);
+            const res = await sendBg({
+                type: 'LS_SET_CONFIG',
+                config: { ...DEFAULT_EXTENSION_CONFIG },
+                navLangs: getNavLangs(),
+                docLang: getDocLang(),
+                originSaveId: saveId
+            });
+            if (res?.ok && res.config) {
+                config = normalizeExtensionConfig(res.config);
+                applyI18nPayload(res.i18n);
+                draftConfig = null;
+                renderSettingsDrawer();
+                resetAndRescan();
+                showToast(`🔄 ${t('toastConfigReset')}`);
+            } else {
+                pendingStudioSaveIds.delete(saveId);
             }
         });
 
@@ -2648,18 +2669,16 @@ import {
 
             draftConfig = null;
             draftDirty = false;
-            isSavingFromStudio = true;
-            let res = null;
-            try {
-                res = await sendBg({
-                    type: 'LS_SET_CONFIG',
-                    config: nextCfg,
-                    navLangs: getNavLangs(),
-                    docLang: getDocLang()
-                });
-            } finally {
-                isSavingFromStudio = false;
-            }
+            const saveId = `studio-${Date.now()}-${++studioSaveSeq}`;
+            pendingStudioSaveIds.add(saveId);
+            setTimeout(() => pendingStudioSaveIds.delete(saveId), 4000);
+            const res = await sendBg({
+                type: 'LS_SET_CONFIG',
+                config: nextCfg,
+                navLangs: getNavLangs(),
+                docLang: getDocLang(),
+                originSaveId: saveId
+            });
             config = res?.ok && res.config ? normalizeExtensionConfig(res.config) : nextCfg;
             if (res?.i18n) {
                 applyI18nPayload(res.i18n);
@@ -2683,6 +2702,16 @@ import {
     function openSettingsDrawer() {
         renderSettingsDrawer();
         drawer.style.display = 'flex';
+        // Lazily refresh SW cache stats so the Cached Domains tile never stays stale across tabs
+        sendBg({ type: 'LS_GET_CONFIG', navLangs: getNavLangs(), docLang: getDocLang() }).then((res) => {
+            if (typeof res?.cacheCount === 'number') {
+                swCacheCount = res.cacheCount;
+                const cv = drawer.querySelector('#ls-studio-cache-val');
+                if (cv && drawer.style.display === 'flex') {
+                    cv.textContent = String(Math.max(domainCache.size, swCacheCount));
+                }
+            }
+        });
     }
 
     // Draggable Floating Trigger (`chrome.storage.local` persistence — NEVER sync!)
@@ -2788,6 +2817,7 @@ import {
         const dx = e.clientX - dragStartX;
         const dy = e.clientY - dragStartY;
         if (Math.abs(dx) > 3 || Math.abs(dy) > 3) hasMovedTrigger = true;
+        if (!hasMovedTrigger) return;
         const { maxX, maxY } = getTriggerClampBounds();
         const newX = Math.max(8, Math.min(maxX, initialLeft + dx));
         const newY = Math.max(8, Math.min(maxY, initialTop + dy));
@@ -2993,7 +3023,8 @@ import {
     chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (!msg || typeof msg !== 'object') return false;
         if (msg.type === 'LS_CONFIG_UPDATED' && msg.config) {
-            if (isSavingFromStudio) {
+            if (msg.originSaveId && pendingStudioSaveIds.has(msg.originSaveId)) {
+                pendingStudioSaveIds.delete(msg.originSaveId);
                 sendResponse({ ok: true });
                 return false;
             }
@@ -3013,7 +3044,7 @@ import {
         } else if (msg.type === 'LS_I18N_UPDATED' && msg.i18n) {
             applyI18nPayload(msg.i18n);
             refreshAllBadgesInPlace();
-            if (drawer.style.display === 'flex') renderSettingsDrawer();
+            if (drawer.style.display === 'flex' && !draftDirty) renderSettingsDrawer();
             sendResponse({ ok: true });
         } else if (msg.type === 'LS_DOMAIN_ENRICHED' && msg.domain && msg.info) {
             applyEnrichedDomainInfo(msg.domain, msg.info);
@@ -3024,6 +3055,8 @@ import {
             shortenerCache.clear();
             cityEnrichInflight.clear();
             swCacheCount = 0;
+            const cv = drawer.querySelector('#ls-studio-cache-val');
+            if (cv && drawer.style.display === 'flex') cv.textContent = '0';
             resetAndRescan();
             sendResponse({ ok: true });
         } else if (msg.type === 'LS_RESCAN') {
