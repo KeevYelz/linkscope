@@ -290,7 +290,7 @@ function getFilteredItems() {
         if (activeFilter === 'redirect' && !(it.isRedirect || (it.strippedCount || 0) > 0)) return false;
         if (activeFilter === 'cloud' && !it.provider) return false;
         if (q) {
-            const hay = `${it.finalDom || ''} ${it.ip || ''} ${it.country || ''} ${it.code || ''} ${it.isp || ''} ${it.provider || ''} ${(it.vulns || []).join(' ')}`.toLowerCase();
+            const hay = `${it.finalDom || ''} ${it.ip || ''} ${it.country || ''} ${it.city || ''} ${it.code || ''} ${it.isp || ''} ${it.provider || ''} ${(it.vulns || []).join(' ')}`.toLowerCase();
             if (!hay.includes(q)) return false;
         }
         return true;
@@ -348,6 +348,7 @@ function renderFeed() {
                 </div>
                 <div class="lc-meta">
                     <code>${escHtml(it.ip || i18n.t('unresolvedIp'))}</code>
+                    ${it.city && it.city !== '-' ? `<span>📍 ${escHtml(it.city)}</span>` : ''}
                     ${it.provider ? `<span class="lc-cloud">${escHtml(it.providerIcon || '☁️')} ${escHtml(it.provider)}</span>` : ''}
                     <span>${escHtml(it.isp || '-')}</span>
                 </div>

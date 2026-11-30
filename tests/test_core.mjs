@@ -311,7 +311,17 @@ async function main() {
     assert.strictEqual(formatCountryName('US', 'United States', { lang: itAuto.locale }), 'Stati Uniti');
     assert.strictEqual(resolveExtLang('zh-Hant-HK'), 'zh-TW');
     assert.strictEqual(resolveDisplayLocale('auto', 'vi-VN'), 'vi-VN');
-    console.log('✓ Zero-reflow resting mode, concurrency queue, 10-language i18n & locale preservation passed.');
+
+    // 4. Numeric zero preservation & config key whitelisting / theme sanitization
+    const zeroCfg = normalizeExtensionConfig({ hoverDelay: 0, badgeRadius: 0, uiTheme: 'evil-injection', badgeTheme: 'bad', unknownJunkKey: 'shouldStrip' });
+    assert.strictEqual(zeroCfg.hoverDelay, 0, 'hoverDelay: 0 must not snap back to 160ms');
+    assert.strictEqual(zeroCfg.badgeRadius, 0, 'badgeRadius: 0 must not snap back to 6px');
+    assert.strictEqual(zeroCfg.uiTheme, 'auto', 'Invalid uiTheme must sanitize to auto');
+    assert.strictEqual(zeroCfg.badgeTheme, 'auto', 'Invalid badgeTheme must sanitize to auto');
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(zeroCfg, 'unknownJunkKey'), false, 'Unknown imported config keys must be stripped');
+    const zeroRadiusCss = buildMorphBadgeCss(zeroCfg);
+    assert(zeroRadiusCss.includes('border-radius: 0px'), 'buildMorphBadgeCss must preserve 0px border-radius');
+    console.log('✓ Zero-reflow resting mode, concurrency queue, 10-language i18n, locale preservation & config sanitization passed.');
 
     console.log('\n🎉 ALL 9 @linkscope/core UNIT SUITES PASSED (100%)!');
 }

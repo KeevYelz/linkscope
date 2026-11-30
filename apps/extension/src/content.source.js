@@ -12,6 +12,7 @@ import {
     isSameSiteDomain,
     isBlacklistedDomain,
     isPrivateOrLocalIp,
+    checkPhishing,
     computeLinkRisk,
     RISKY_SHODAN_PORTS,
     renderCountryFlagSvg,
@@ -165,11 +166,12 @@ import { createTranslator } from './i18n.js';
 
     // ---------------------------------------------------------------------------
     // Shadow DOM Overlay Host for Detached Morph Pill, Hover Intelligence Card & Toast
+    // Mounted on document.documentElement so body transform/filter/contain never shifts fixed coords
     // ---------------------------------------------------------------------------
     const overlayHost = document.createElement('div');
     overlayHost.id = 'linkscope-ext-overlay';
     overlayHost.style.cssText = 'position:fixed; top:0; left:0; width:0; height:0; z-index:2147483647; pointer-events:none;';
-    document.body.appendChild(overlayHost);
+    (document.documentElement || document.body).appendChild(overlayHost);
 
     const overlayShadow = overlayHost.attachShadow({ mode: 'open' });
     const overlayStyle = document.createElement('style');
@@ -385,16 +387,37 @@ import { createTranslator } from './i18n.js';
     // ---------------------------------------------------------------------------
     // Smart Hybrid City Enrichment & Domain-Wide Badge Broadcast
     // ---------------------------------------------------------------------------
+    const CITY_RETRY_COOLDOWN_MS = 5 * 60 * 1000;
+
+    function mergeDomainCacheEntry(domain, incoming) {
+        if (!domain || !incoming || !incoming.ip) return incoming;
+        const cleanDom = String(domain).trim().toLowerCase();
+        const prev = domainCache.get(cleanDom);
+        const merged = { ...incoming };
+        if (prev) {
+            if ((!merged.city || merged.city === '-') && prev.city && prev.city !== '-') {
+                merged.city = prev.city;
+                if (prev.geoSource && prev.geoSource.includes('+city')) merged.geoSource = prev.geoSource;
+            }
+            if (!merged.rawCountry && prev.rawCountry) merged.rawCountry = prev.rawCountry;
+            if (!merged.shodan && prev.shodan) merged.shodan = prev.shodan;
+            if (!merged.cityAttemptedAt && prev.cityAttemptedAt) merged.cityAttemptedAt = prev.cityAttemptedAt;
+        }
+        merged.isPhish = checkPhishing(cleanDom, config.detectPhishing !== false);
+        domainCache.set(cleanDom, merged);
+        return merged;
+    }
+
     function applyEnrichedDomainInfo(domain, info) {
         if (!domain || !info || !info.ip) return;
         const cleanDom = String(domain).trim().toLowerCase();
-        domainCache.set(cleanDom, info);
+        const merged = mergeDomainCacheEntry(cleanDom, info);
         for (const host of badgeHosts) {
             if (!host.isConnected) { badgeHosts.delete(host); continue; }
             if (host._lsDomain === cleanDom) {
-                updateShadowBadgeHost(host, info);
+                updateShadowBadgeHost(host, merged);
                 if (activeMorphHost === host && morphOverlayPill.style.display !== 'none') {
-                    refreshActiveMorphOverlayContent(host, info);
+                    refreshActiveMorphOverlayContent(host, merged);
                 }
             }
         }
@@ -407,6 +430,7 @@ import { createTranslator } from './i18n.js';
         const cached = domainCache.get(cleanDom);
         if (cached && cached.city && cached.city !== '-') return cached;
         if (cached && cached.ip && isPrivateOrLocalIp(cached.ip)) return cached;
+        if (cached && cached.cityAttemptedAt && (Date.now() - cached.cityAttemptedAt < CITY_RETRY_COOLDOWN_MS)) return cached;
         if (cityEnrichInflight.has(cleanDom)) return null;
 
         cityEnrichInflight.add(cleanDom);
@@ -415,7 +439,7 @@ import { createTranslator } from './i18n.js';
             const info = bgRes?.ok ? bgRes.info : null;
             if (info && info.ip && info.code) {
                 applyEnrichedDomainInfo(cleanDom, info);
-                return info;
+                return domainCache.get(cleanDom) || info;
             }
         } finally {
             cityEnrichInflight.delete(cleanDom);
@@ -436,6 +460,12 @@ import { createTranslator } from './i18n.js';
 
     function isMorphOverlayVisible() {
         return !morphOverlayPill.classList.contains('ls-morph-overlay-hidden') && morphOverlayPill.style.display !== 'none';
+    }
+
+    function getOverlayViewportOffset() {
+        if (typeof overlayHost.getBoundingClientRect !== 'function') return { dx: 0, dy: 0 };
+        const hr = overlayHost.getBoundingClientRect();
+        return { dx: hr.left || 0, dy: hr.top || 0 };
     }
 
     function syncMorphOverlayPosition(fromScroll = false) {
@@ -464,9 +494,23 @@ import { createTranslator } from './i18n.js';
             left = Math.max(pad, window.innerWidth - pillW - pad);
         }
         const top = Math.max(4, Math.min(Math.max(4, window.innerHeight - rect.height - 4), rect.top));
-        morphOverlayPill.style.left = `${Math.round(left)}px`;
-        morphOverlayPill.style.top = `${Math.round(top)}px`;
+        const { dx, dy } = getOverlayViewportOffset();
+        morphOverlayPill.style.left = `${Math.round(left - dx)}px`;
+        morphOverlayPill.style.top = `${Math.round(top - dy)}px`;
     }
+
+    // Re-clamp right edge smoothly throughout CSS Grid transition (glide 260ms / cinematic 380ms)
+    if (typeof ResizeObserver === 'function') {
+        try {
+            const morphResizeObs = new ResizeObserver(() => {
+                if (activeMorphHost && isMorphOverlayVisible()) syncMorphOverlayPosition(false);
+            });
+            morphResizeObs.observe(morphOverlayPill);
+        } catch (e) {}
+    }
+    morphOverlayPill.addEventListener('transitionend', () => {
+        if (activeMorphHost && isMorphOverlayVisible()) syncMorphOverlayPosition(false);
+    });
 
     function refreshActiveMorphOverlayContent(host, info) {
         if (!host || !info || !info.code) return;
@@ -529,10 +573,11 @@ import { createTranslator } from './i18n.js';
             formatCountry: formatBadgeCountry
         });
 
+        const { dx, dy } = getOverlayViewportOffset();
         morphOverlayPill.style.minWidth = `${Math.ceil(anchorRect.width)}px`;
         morphOverlayPill.style.minHeight = `${Math.ceil(anchorRect.height)}px`;
-        morphOverlayPill.style.left = `${Math.round(anchorRect.left)}px`;
-        morphOverlayPill.style.top = `${Math.round(anchorRect.top)}px`;
+        morphOverlayPill.style.left = `${Math.round(anchorRect.left - dx)}px`;
+        morphOverlayPill.style.top = `${Math.round(anchorRect.top - dy)}px`;
         morphOverlayPill.classList.remove('ls-morph-overlay-hidden');
         morphOverlayPill.style.setProperty('display', 'inline-flex', 'important');
 
@@ -544,8 +589,8 @@ import { createTranslator } from './i18n.js';
             void morphOverlayPill.offsetWidth;
             morphOverlayPill.classList.add('ls-morphed');
             syncMorphOverlayPosition();
-            // Re-clamp right edge as transition settles
-            morphClampTimer = setTimeout(syncMorphOverlayPosition, 180);
+            // Re-clamp right edge as transition settles (ResizeObserver + transitionend also track continuously)
+            morphClampTimer = setTimeout(syncMorphOverlayPosition, 220);
         }
     }
 
@@ -599,7 +644,7 @@ import { createTranslator } from './i18n.js';
                 const cx = e.clientX, cy = e.clientY;
                 clearTimeout(cardHideTimer);
                 clearTimeout(cardShowTimer);
-                cardShowTimer = setTimeout(() => showHoverCard(cx, cy, link, false), config.hoverDelay || 160);
+                cardShowTimer = setTimeout(() => showHoverCard(cx, cy, link, false), config.hoverDelay ?? 160);
             }
         }
     });
@@ -661,6 +706,13 @@ import { createTranslator } from './i18n.js';
     window.addEventListener('resize', () => {
         if (activeMorphHost && isMorphOverlayVisible()) syncMorphOverlayPosition(false);
     }, { passive: true });
+    // Dismiss click-pinned detached morph overlay when clicking outside its pill / resting badge
+    document.addEventListener('click', (e) => {
+        if (!morphPinnedClick || !activeMorphHost || !isMorphOverlayVisible()) return;
+        const path = typeof e.composedPath === 'function' ? e.composedPath() : [e.target];
+        if (path.includes(morphOverlayPill) || path.includes(activeMorphHost) || path.includes(card)) return;
+        closeMorphOverlay(false);
+    }, true);
 
     // ---------------------------------------------------------------------------
     // Visual Purity Guard & Shadow DOM Resting Inline Badge Engine
@@ -778,6 +830,7 @@ import { createTranslator } from './i18n.js';
             if (lastHoveredBadgeOrLinkHost === host) lastHoveredBadgeOrLinkHost = null;
             const rel = e.relatedTarget;
             if (rel && (rel === overlayHost || rel === morphOverlayPill)) return;
+            if (rel && config.badgeMorphTrigger === 'hover_link' && (rel === link || link.contains(rel))) return;
             if (config.badgeMorphTrigger === 'hover_badge' || config.badgeMorphTrigger === 'hover_link' || config.badgeMorphTrigger === 'alt_hover') {
                 scheduleMorphOverlayCollapse(host);
             }
@@ -877,8 +930,9 @@ import { createTranslator } from './i18n.js';
         let top = clientY + 16;
         if (left + cardW + pad > window.innerWidth) left = Math.max(pad, clientX - cardW - 12);
         if (top + cardH + pad > window.innerHeight) top = Math.max(pad, window.innerHeight - cardH - pad);
-        card.style.left = `${left}px`;
-        card.style.top = `${top}px`;
+        const { dx, dy } = getOverlayViewportOffset();
+        card.style.left = `${Math.round(left - dx)}px`;
+        card.style.top = `${Math.round(top - dy)}px`;
     }
 
     function renderShodanSectionHtml(shodan, ip) {
@@ -1168,7 +1222,7 @@ import { createTranslator } from './i18n.js';
         const cx = e.clientX, cy = e.clientY;
         clearTimeout(cardHideTimer);
         clearTimeout(cardShowTimer);
-        cardShowTimer = setTimeout(() => showHoverCard(cx, cy, link, false), config.hoverDelay || 160);
+        cardShowTimer = setTimeout(() => showHoverCard(cx, cy, link, false), config.hoverDelay ?? 160);
     });
 
     document.addEventListener('mouseout', (e) => {
@@ -1224,6 +1278,8 @@ import { createTranslator } from './i18n.js';
         resolved.rawUrl = rawHref;
         sanitizeLinkElement(link, resolved);
 
+        let seenBlock = null;
+        let seenNorm = '';
         if (config.filterVisual) {
             const block = link.closest('.MjjYud, .g, .tF2Cxc, article');
             if (block) {
@@ -1231,15 +1287,20 @@ import { createTranslator } from './i18n.js';
                 if (block._lsExtSeenUrls && block._lsExtSeenUrls.has(norm)) return;
                 if (!block._lsExtSeenUrls) block._lsExtSeenUrls = new Set();
                 block._lsExtSeenUrls.add(norm);
+                seenBlock = block;
+                seenNorm = norm;
             }
         }
 
         const bgRes = await sendBg({ type: 'LS_RESOLVE_DOMAIN', domain: resolved.finalDomain, enrichCity: false });
         if (isStale()) return;
-        const info = bgRes?.ok ? bgRes.info : null;
+        const rawInfo = bgRes?.ok ? bgRes.info : null;
 
-        // Clear processed marker on transient failure / SW wakeup / transient geo miss so link is never permanently abandoned
-        if (!info || !info.ip || (!info.code && !isPrivateOrLocalIp(info.ip))) {
+        // Clear processed marker AND dedup URL reservation on transient failure / SW wakeup / transient geo miss so link is never permanently abandoned
+        if (!rawInfo || !rawInfo.ip || (!rawInfo.code && !isPrivateOrLocalIp(rawInfo.ip))) {
+            if (seenBlock && seenNorm && seenBlock._lsExtSeenUrls) {
+                seenBlock._lsExtSeenUrls.delete(seenNorm);
+            }
             const retries = Number(link.dataset.lsExtRetry || 0);
             if (retries < 2) {
                 link.dataset.lsExtRetry = String(retries + 1);
@@ -1252,9 +1313,10 @@ import { createTranslator } from './i18n.js';
             }
             return;
         }
-        if (!info.code) return; // Private IP: no country flag badge needed
+        if (!rawInfo.code) return; // Private IP: no country flag badge needed
 
-        domainCache.set(resolved.finalDomain, info);
+        // Merge without downgrading already-enriched city/shodan from concurrent requests
+        const info = mergeDomainCacheEntry(resolved.finalDomain, rawInfo);
         queueIntelReport(resolved, info);
 
         const host = createShadowBadgeHost(link, resolved, info);
@@ -1333,6 +1395,7 @@ import { createTranslator } from './i18n.js';
             if (!host.isConnected) { badgeHosts.delete(host); continue; }
             const info = domainCache.get(host._lsDomain);
             if (info) {
+                info.isPhish = checkPhishing(host._lsDomain, config.detectPhishing !== false);
                 updateShadowBadgeHost(host, info);
                 if (needCityNow && (!info.city || info.city === '-')) {
                     domainsNeedingCity.add(host._lsDomain);

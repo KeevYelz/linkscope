@@ -327,9 +327,12 @@ export function buildMorphBadgeCss(cfg = {}, { darkPage = true, shadowScoped = f
     const c = normalizeMorphConfig(cfg);
     const mode = c.badgeTheme === 'auto' ? (darkPage ? 'dark' : 'light') : (c.badgeTheme || 'dark');
     const accent = safeAccentColor(c.accentColor);
-    const fontSize = Math.min(16, Math.max(9, Number(c.badgeFontSize) || 11));
-    const radius = Math.min(16, Math.max(0, Number(c.badgeRadius) || 5));
-    const opacity = Math.min(1, Math.max(0.4, Number(c.badgeOpacity) || 0.95));
+    const numFont = Number(c.badgeFontSize);
+    const fontSize = Math.min(16, Math.max(9, Number.isFinite(numFont) ? numFont : 11));
+    const numRad = Number(c.badgeRadius);
+    const radius = Math.min(16, Math.max(0, Number.isFinite(numRad) ? numRad : 5));
+    const numOp = Number(c.badgeOpacity);
+    const opacity = Math.min(1, Math.max(0.4, Number.isFinite(numOp) ? numOp : 0.95));
     const anim = getMorphAnimTokens(c.badgeMorphAnim);
     const style = c.badgeMorphStyle || 'aurora';
     const imp = shadowScoped ? '' : ' !important';

@@ -26,6 +26,7 @@ const STORAGE_CFG_KEY = 'linkscope_ext_config_v2';
 const STORAGE_DOMAIN_CACHE_KEY = 'linkscope_ext_domain_cache_v2';
 const STORAGE_TAB_INTEL_KEY = 'linkscope_tab_intel_session_v1';
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const CITY_RETRY_COOLDOWN_MS = 5 * 60 * 1000;
 const CACHE_MAX = 1500;
 const MAX_CONCURRENT_DOH = 6;
 const MAX_CONCURRENT_GEO_ONLINE = 2;
@@ -61,7 +62,7 @@ function isValidCachedEntry(entry) {
     return Boolean(entry.code) || isPrivateOrLocalIp(entry.ip);
 }
 
-function ensureConfigLoaded() {
+async function ensureConfigLoaded() {
     if (!configLoadedPromise) {
         configLoadedPromise = (async () => {
             try {
@@ -77,29 +78,28 @@ function ensureConfigLoaded() {
                     }
                 } catch (e2) {}
             }
-            return cachedConfig;
         })();
     }
-    return configLoadedPromise;
+    await configLoadedPromise;
+    return cachedConfig;
 }
 
-function schedulePersistConfig(cfgSnapshot) {
+async function persistConfigNow(cfgSnapshot) {
     clearTimeout(configPersistTimer);
-    configPersistTimer = setTimeout(async () => {
+    try {
+        await chrome.storage.sync.set({ [STORAGE_CFG_KEY]: cfgSnapshot });
+    } catch (e) {
         try {
-            await chrome.storage.sync.set({ [STORAGE_CFG_KEY]: cfgSnapshot });
-        } catch (e) {
-            try {
-                await chrome.storage.local.set({ [STORAGE_CFG_KEY]: cfgSnapshot });
-            } catch (e2) {}
-        }
-    }, 220);
+            await chrome.storage.local.set({ [STORAGE_CFG_KEY]: cfgSnapshot });
+        } catch (e2) {}
+    }
 }
 
 async function saveConfig(nextCfg) {
     await ensureConfigLoaded();
     cachedConfig = normalizeExtensionConfig(nextCfg);
-    schedulePersistConfig(cachedConfig);
+    // Persist durably BEFORE responding so immediate popup close or SW suspension never loses settings
+    await persistConfigNow(cachedConfig);
     try {
         const tabs = await chrome.tabs.query({});
         for (const tab of tabs) {
@@ -256,16 +256,19 @@ async function resolveDomainIntel(domain, { enrichCity = false, senderTabId = nu
     if (!cleanDom) return null;
 
     await ensureCacheHydrated();
+    const cfg = await ensureConfigLoaded();
     const existing = domainCache.get(cleanDom);
-    if (existing && isValidCachedEntry(existing) && (!enrichCity || (existing.city && existing.city !== '-'))) {
-        return existing;
+    const hasCity = Boolean(existing?.city && existing.city !== '-');
+    const inCityCooldown = Boolean(existing?.cityAttemptedAt && (Date.now() - existing.cityAttemptedAt < CITY_RETRY_COOLDOWN_MS));
+    if (existing && isValidCachedEntry(existing) && (!enrichCity || hasCity || inCityCooldown || cfg.enrichCityOnline === false)) {
+        const livePhish = checkPhishing(cleanDom, cfg.detectPhishing !== false);
+        return existing.isPhish === livePhish ? existing : { ...existing, isPhish: livePhish };
     }
 
     const flightKey = `${cleanDom}|city=${enrichCity ? 1 : 0}`;
     if (inflightDomain.has(flightKey)) return inflightDomain.get(flightKey);
 
     const task = (async () => {
-        const cfg = await ensureConfigLoaded();
         const isPhish = checkPhishing(cleanDom, cfg.detectPhishing !== false);
 
         let ip = existing?.ip || null;
@@ -293,12 +296,14 @@ async function resolveDomainIntel(domain, { enrichCity = false, senderTabId = nu
         let asn = offlineHit?.asn || existing?.asn || '';
         let provider = offlineHit?.provider || detectCloudProvider(isp, '', cname, cleanDom, offlineHit?.asnNum || 0);
         let geoSource = offlineHit ? 'offline:lsgp' : (existing?.geoSource || '');
+        let cityAttemptedAt = existing?.cityAttemptedAt || 0;
 
         // Step 3: Online GeoIP fallback when IP isn't found offline, or Smart Hybrid city enrichment
         const needOnlineFallback = !code && !isPrivateOrLocalIp(ip);
         const needCityEnrich = enrichCity && cfg.enrichCityOnline !== false && (!city || city === '-') && !isPrivateOrLocalIp(ip);
 
         if (needOnlineFallback || needCityEnrich) {
+            if (needCityEnrich) cityAttemptedAt = Date.now();
             const online = await queryOnlineGeoQueued(ip);
             if (online) {
                 if (!code && online.code) code = online.code;
@@ -332,6 +337,7 @@ async function resolveDomainIntel(domain, { enrichCity = false, senderTabId = nu
             code,
             rawCountry,
             city,
+            cityAttemptedAt,
             isp,
             asn,
             provider,
@@ -347,9 +353,10 @@ async function resolveDomainIntel(domain, { enrichCity = false, senderTabId = nu
             domainCache.set(cleanDom, info);
             schedulePersistCache();
 
-            // Propagate newly enriched city to War-Room tab rows and page badges sharing this domain
+            // Propagate newly enriched city to War-Room tab rows and ALL open tabs containing this domain
             if (info.city && info.city !== '-' && info.city !== prevCity) {
                 await ensureTabIntelHydrated();
+                const notifiedTabs = new Set();
                 for (const [tid, st] of tabIntelMap.entries()) {
                     let touched = false;
                     for (const row of st.links.values()) {
@@ -362,9 +369,11 @@ async function resolveDomainIntel(domain, { enrichCity = false, senderTabId = nu
                     if (touched) {
                         schedulePersistTabIntel();
                         broadcastTabIntel(tid);
+                        notifiedTabs.add(tid);
+                        chrome.tabs.sendMessage(tid, { type: 'LS_DOMAIN_ENRICHED', domain: cleanDom, info }).catch(() => {});
                     }
                 }
-                if (senderTabId) {
+                if (senderTabId && !notifiedTabs.has(senderTabId)) {
                     chrome.tabs.sendMessage(senderTabId, { type: 'LS_DOMAIN_ENRICHED', domain: cleanDom, info }).catch(() => {});
                 }
             }
@@ -703,13 +712,15 @@ chrome.contextMenus?.onClicked.addListener(async (info, tab) => {
     }
 });
 
-chrome.tabs.onRemoved.addListener((tabId) => {
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+    await ensureTabIntelHydrated();
     tabIntelMap.delete(tabId);
     schedulePersistTabIntel();
 });
 
-chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+chrome.tabs.onUpdated.addListener(async (tabId, changeInfo) => {
     if (changeInfo.status === 'loading' && changeInfo.url) {
+        await ensureTabIntelHydrated();
         let nextHost = '';
         try { nextHost = new URL(changeInfo.url).hostname; } catch (e) {}
         tabIntelMap.set(tabId, {

@@ -2925,11 +2925,12 @@
 
     // ---------------------------------------------------------------------------
     // Shadow DOM UI Host (100% Isolated from Host Page CSS Collisions)
+    // Mounted on document.documentElement so body transform/filter/contain never shifts fixed coords
     // ---------------------------------------------------------------------------
     const hostEl = document.createElement('div');
     hostEl.id = 'linkscope-host';
     hostEl.style.cssText = 'position:fixed; top:0; left:0; width:0; height:0; z-index:2147483647; pointer-events:none;';
-    document.body.appendChild(hostEl);
+    (document.documentElement || document.body).appendChild(hostEl);
 
     const shadow = hostEl.attachShadow({ mode: 'open' });
     const shadowStyle = document.createElement('style');
@@ -3439,10 +3440,16 @@
         isMouseOverCard = false;
         if (!isCardPinned) {
             cardHideTimer = setTimeout(() => {
-                if (!isMouseOverCard && !isCardPinned) hideHoverCard();
+                if (!isMouseOverCard && !isCardPinned && !isMouseOverMorphOverlay) hideHoverCard();
             }, 280);
         }
     });
+
+    function getHostViewportOffset() {
+        if (typeof hostEl.getBoundingClientRect !== 'function') return { dx: 0, dy: 0 };
+        const hr = hostEl.getBoundingClientRect();
+        return { dx: hr.left || 0, dy: hr.top || 0 };
+    }
 
     function positionCardSmart(clientX, clientY, forceReposition = false) {
         if (isCardPinned && card.style.display === 'block' && !forceReposition) return;
@@ -3454,8 +3461,9 @@
 
         if (left + cardW + pad > window.innerWidth) left = Math.max(pad, clientX - cardW - 12);
         if (top + cardH + pad > window.innerHeight) top = Math.max(pad, window.innerHeight - cardH - pad);
-        card.style.left = `${left}px`;
-        card.style.top = `${top}px`;
+        const { dx, dy } = getHostViewportOffset();
+        card.style.left = `${Math.round(left - dx)}px`;
+        card.style.top = `${Math.round(top - dy)}px`;
     }
 
     // Clean, regionalized utility lookup engine (zero affiliate tags)
@@ -3591,6 +3599,7 @@
     }
 
     async function showHoverCard(clientX, clientY, targetLink, forcePin = false) {
+        if (yieldedToExtension) return;
         if (config.hoverMode === 'disabled' && !forcePin) return;
         if (isCardPinned && isMouseOverCard && !forcePin) return;
 
@@ -3601,7 +3610,7 @@
             targetLink,
             { allowNetworkProbe: config.probeShorteners !== false }
         );
-        if (mySeq !== hoverRequestSeq) return;
+        if (yieldedToExtension || mySeq !== hoverRequestSeq) return;
         if (!resolved || !shouldProcessTarget(resolved.finalDomain)) return;
 
         sanitizeLinkElement(targetLink, resolved);
@@ -3631,7 +3640,7 @@
 
         const domain = resolved.finalDomain;
         const info = await queryDomainInfo(domain);
-        if (mySeq !== hoverRequestSeq) return;
+        if (yieldedToExtension || mySeq !== hoverRequestSeq) return;
 
         if (!info || !info.ip) {
             card.innerHTML = `<div style="color:#f87171;">❌ ${escHtml(t('resolveFailed'))}: ${escHtml(domain)}</div>`;
@@ -4022,9 +4031,22 @@
             left = Math.max(pad, window.innerWidth - pillW - pad);
         }
         const top = Math.max(4, Math.min(Math.max(4, window.innerHeight - rect.height - 4), rect.top));
-        morphOverlayPill.style.left = `${Math.round(left)}px`;
-        morphOverlayPill.style.top = `${Math.round(top)}px`;
+        const { dx, dy } = getHostViewportOffset();
+        morphOverlayPill.style.left = `${Math.round(left - dx)}px`;
+        morphOverlayPill.style.top = `${Math.round(top - dy)}px`;
     }
+
+    if (typeof ResizeObserver === 'function') {
+        try {
+            const morphResizeObs = new ResizeObserver(() => {
+                if (activeMorphBadge && isMorphOverlayVisible()) syncMorphOverlayPosition(false);
+            });
+            morphResizeObs.observe(morphOverlayPill);
+        } catch (e) {}
+    }
+    morphOverlayPill.addEventListener('transitionend', () => {
+        if (activeMorphBadge && isMorphOverlayVisible()) syncMorphOverlayPosition(false);
+    });
 
     function openMorphOverlay(badge, { pinnedClick = false } = {}) {
         if (yieldedToExtension || !badge || !badge.isConnected) return;
@@ -4063,10 +4085,11 @@
         const { html } = renderBadgeMorphHtml(info, config, { isHttp: Boolean(badge._lsIsHttp), renderState: 'dual' });
         morphOverlayPill.innerHTML = html;
 
+        const { dx, dy } = getHostViewportOffset();
         morphOverlayPill.style.minWidth = `${Math.ceil(anchorRect.width)}px`;
         morphOverlayPill.style.minHeight = `${Math.ceil(anchorRect.height)}px`;
-        morphOverlayPill.style.left = `${Math.round(anchorRect.left)}px`;
-        morphOverlayPill.style.top = `${Math.round(anchorRect.top)}px`;
+        morphOverlayPill.style.left = `${Math.round(anchorRect.left - dx)}px`;
+        morphOverlayPill.style.top = `${Math.round(anchorRect.top - dy)}px`;
         morphOverlayPill.classList.remove('ls-morph-overlay-hidden');
         morphOverlayPill.style.setProperty('display', 'inline-flex', 'important');
 
@@ -4078,7 +4101,7 @@
             void morphOverlayPill.offsetWidth;
             morphOverlayPill.classList.add('ls-morphed');
             syncMorphOverlayPosition();
-            morphClampTimer = setTimeout(syncMorphOverlayPosition, 180);
+            morphClampTimer = setTimeout(syncMorphOverlayPosition, 220);
         }
     }
 
@@ -4191,6 +4214,12 @@
     window.addEventListener('resize', () => {
         if (activeMorphBadge && isMorphOverlayVisible()) syncMorphOverlayPosition(false);
     }, { passive: true });
+    document.addEventListener('click', (e) => {
+        if (yieldedToExtension || !morphPinnedClick || !activeMorphBadge || !isMorphOverlayVisible()) return;
+        const path = typeof e.composedPath === 'function' ? e.composedPath() : [e.target];
+        if (path.includes(morphOverlayPill) || path.includes(activeMorphBadge) || path.includes(card)) return;
+        closeMorphOverlay(false);
+    }, true);
 
     function renderBadgeMorphHtml(info, cfg = config, opts = {}) {
         const plan = computeBadgeMorphPlan(cfg);
@@ -4385,6 +4414,7 @@
             if (lastHoveredBadgeEl === badge) lastHoveredBadgeEl = null;
             const rel = e.relatedTarget;
             if (rel && (rel === hostEl || rel === morphOverlayPill)) return;
+            if (rel && config.badgeMorphTrigger === 'hover_link' && (rel === link || link.contains(rel))) return;
             if (config.badgeMorphTrigger === 'hover_badge' || config.badgeMorphTrigger === 'hover_link' || config.badgeMorphTrigger === 'alt_hover') {
                 scheduleMorphOverlayCollapse(badge);
             }
@@ -4393,7 +4423,7 @@
         if (!link.dataset.lsUsMorphBound) {
             link.dataset.lsUsMorphBound = 'true';
             link.addEventListener('mouseenter', (e) => {
-                if (!link._lsBadge || !link._lsBadge.isConnected) return;
+                if (yieldedToExtension || !link._lsBadge || !link._lsBadge.isConnected) return;
                 lastHoveredBadgeEl = link._lsBadge;
                 clearTimeout(morphCollapseTimer);
                 if (config.badgeMorphTrigger === 'hover_link') {
@@ -4403,7 +4433,7 @@
                 }
             });
             link.addEventListener('mouseleave', (e) => {
-                if (!link._lsBadge) return;
+                if (yieldedToExtension || !link._lsBadge) return;
                 if (lastHoveredBadgeEl === link._lsBadge) lastHoveredBadgeEl = null;
                 const rel = e.relatedTarget;
                 if (rel && (rel === link._lsBadge || link._lsBadge.contains(rel) || rel === hostEl)) return;
@@ -5651,6 +5681,9 @@
         yieldedToExtension = true;
         badgeScanGen++;
         pendingObserveLinks.clear();
+        clearTimeout(cardShowTimer);
+        clearTimeout(cardHideTimer);
+        clearTimeout(transitTimer);
         try { linkObserver.disconnect(); } catch (e) {}
         try { domObserver.disconnect(); } catch (e) {}
         closeMorphOverlay(true);

@@ -544,6 +544,98 @@ async function main() {
         assert.strictEqual(swapAudit.osc, 0, `Cyber-swap oscillated ${swapAudit.osc} times`);
         assert.strictEqual(swapAudit.coversResting, true, `Cyber-swap overlay must cover resting badge width, got ${JSON.stringify(swapAudit)}`);
         await browserCdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 }, pageSid);
+        await new Promise(r => setTimeout(r, 220));
+
+        // 2a-iii. Transformed <body> Alignment & click_toggle Outside-Click Dismissal Regression
+        await browserCdp.send('Runtime.evaluate', {
+            returnByValue: true,
+            awaitPromise: true,
+            expression: `(async () => {
+                const cur = await new Promise(res => chrome.runtime.sendMessage({ type: 'LS_GET_CONFIG' }, res));
+                await new Promise(res => chrome.runtime.sendMessage({
+                    type: 'LS_SET_CONFIG',
+                    config: { ...cur.config, badgeMorphTrigger: 'click_toggle', hoverDelay: 0 }
+                }, res));
+            })()`
+        }, popupSid);
+        await new Promise(r => setTimeout(r, 260));
+        const transformClickAudit = (await browserCdp.send('Runtime.evaluate', {
+            returnByValue: true,
+            awaitPromise: true,
+            expression: `(async () => {
+                const prevTf = document.body.style.transform;
+                document.body.style.transform = 'translateY(42px)';
+                const a = document.getElementById('ext-narrow');
+                a.scrollIntoView({ block: 'center' });
+                await new Promise(r => setTimeout(r, 40));
+                const badge = a.nextElementSibling?.shadowRoot?.querySelector('.ls-badge');
+                const anchorRect = badge.getBoundingClientRect();
+                badge.click();
+                await new Promise(r => setTimeout(r, 120));
+                const pill = document.getElementById('linkscope-ext-overlay')?.shadowRoot?.getElementById('ls-morph-overlay-pill');
+                const pillRect = pill.getBoundingClientRect();
+                const openedVisible = !pill.classList.contains('ls-morph-overlay-hidden') && pill.style.display !== 'none';
+                const topDiff = Math.abs(pillRect.top - anchorRect.top);
+                // Clicking outside on body/heading MUST dismiss the click_toggle detached overlay
+                document.querySelector('h1').click();
+                await new Promise(r => setTimeout(r, 180));
+                const dismissedAfterOutsideClick = pill.classList.contains('ls-morph-overlay-hidden') || pill.style.display === 'none';
+                document.body.style.transform = prevTf;
+                return { openedVisible, topDiff: Math.round(topDiff * 10) / 10, dismissedAfterOutsideClick };
+            })()`
+        }, pageSid)).result?.value;
+        console.log('MV3 Transformed-Body Alignment & click_toggle Outside-Click Audit:', JSON.stringify(transformClickAudit));
+        assert.strictEqual(transformClickAudit.openedVisible, true, 'click_toggle must open detached morph overlay');
+        assert(transformClickAudit.topDiff <= 2, `Overlay must align with resting badge even when <body> has translateY(42px), off by ${transformClickAudit.topDiff}px`);
+        assert.strictEqual(transformClickAudit.dismissedAfterOutsideClick, true, 'Clicking outside must dismiss click_toggle detached overlay');
+
+        // 2a-iv. Popup End-to-End Controls: hoverDelay=0, Synthetic JSON Import, Clear Cache, Reset Defaults & Session Storage check
+        const popupActionsAudit = (await browserCdp.send('Runtime.evaluate', {
+            returnByValue: true,
+            awaitPromise: true,
+            expression: `(async () => {
+                // Verify hoverDelay=0 persisted durably
+                const cfgAfterZero = await new Promise(res => chrome.runtime.sendMessage({ type: 'LS_GET_CONFIG' }, res));
+                // Trigger synthetic JSON file import with unknown junk key + badgeRadius: 0 + lang: 'ja'
+                const inp = document.getElementById('import-file-input');
+                const dt = new DataTransfer();
+                dt.items.add(new File([JSON.stringify({ hoverDelay: 0, badgeRadius: 0, lang: 'ja', uiTheme: 'cyber', unknownJunk: 'bad' })], 'cfg.json', { type: 'application/json' }));
+                inp.files = dt.files;
+                inp.dispatchEvent(new Event('change', { bubbles: true }));
+                await new Promise(r => setTimeout(r, 250));
+                const afterImport = await new Promise(res => chrome.runtime.sendMessage({ type: 'LS_GET_CONFIG' }, res));
+                // Trigger Clear Cache button
+                document.getElementById('btn-clear-cache').click();
+                await new Promise(r => setTimeout(r, 200));
+                const cacheCountAfterClear = Number(document.getElementById('stat-cache-count')?.textContent || '-1');
+                // Trigger Reset Defaults button
+                document.getElementById('btn-reset-cfg').click();
+                await new Promise(r => setTimeout(r, 250));
+                const afterReset = await new Promise(res => chrome.runtime.sendMessage({ type: 'LS_GET_CONFIG' }, res));
+                // Verify chrome.storage.session actually persisted tabIntelMap
+                const sess = chrome.storage?.session ? await chrome.storage.session.get('linkscope_tab_intel_session_v1') : {};
+                const sessTabCount = Object.keys(sess?.linkscope_tab_intel_session_v1 || {}).length;
+                return {
+                    zeroDelayPersisted: cfgAfterZero?.config?.hoverDelay === 0,
+                    importedLang: afterImport?.config?.lang,
+                    importedRadius: afterImport?.config?.badgeRadius,
+                    importedStrippedJunk: !Object.prototype.hasOwnProperty.call(afterImport?.config || {}, 'unknownJunk'),
+                    cacheCountAfterClear,
+                    resetLang: afterReset?.config?.lang,
+                    resetDelay: afterReset?.config?.hoverDelay,
+                    sessTabCount
+                };
+            })()`
+        }, popupSid)).result?.value;
+        console.log('MV3 Popup Data Actions & Session Persistence Audit:', JSON.stringify(popupActionsAudit));
+        assert.strictEqual(popupActionsAudit.zeroDelayPersisted, true, 'hoverDelay=0 must persist durably without snapping to 160ms');
+        assert.strictEqual(popupActionsAudit.importedLang, 'ja', 'JSON import must apply lang=ja');
+        assert.strictEqual(popupActionsAudit.importedRadius, 0, 'JSON import must preserve badgeRadius=0');
+        assert.strictEqual(popupActionsAudit.importedStrippedJunk, true, 'JSON import must strip unknown keys');
+        assert.strictEqual(popupActionsAudit.cacheCountAfterClear, 0, 'Clear Cache button must zero cached domain count');
+        assert.strictEqual(popupActionsAudit.resetLang, 'auto', 'Reset Defaults must restore lang=auto');
+        assert.strictEqual(popupActionsAudit.resetDelay, 160, 'Reset Defaults must restore hoverDelay=160');
+        assert(popupActionsAudit.sessTabCount >= 1, `chrome.storage.session must persist tab intel, got ${popupActionsAudit.sessTabCount} tabs`);
 
         // 2b. Verify disabling rewriteLinks in config restores original href on fixture page
         await browserCdp.send('Runtime.evaluate', {

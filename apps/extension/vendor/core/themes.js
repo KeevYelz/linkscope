@@ -51,7 +51,12 @@ export const DEFAULT_EXTENSION_CONFIG = Object.freeze({
 
 export function normalizeExtensionConfig(raw) {
     const safeRaw = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
-    const merged = Object.assign({}, DEFAULT_EXTENSION_CONFIG, safeRaw);
+    const merged = { ...DEFAULT_EXTENSION_CONFIG };
+    for (const key of Object.keys(DEFAULT_EXTENSION_CONFIG)) {
+        if (Object.prototype.hasOwnProperty.call(safeRaw, key) && safeRaw[key] !== undefined) {
+            merged[key] = safeRaw[key];
+        }
+    }
     Object.assign(merged, normalizeMorphConfig(merged));
     if (merged.dohProvider === 'quad9') merged.dohProvider = 'dohpub';
     if (!['google', 'cloudflare', 'dohpub'].includes(merged.dohProvider)) merged.dohProvider = 'google';
@@ -59,13 +64,21 @@ export function normalizeExtensionConfig(raw) {
     if (!['always', 'badge_only', 'alt_only', 'disabled'].includes(merged.hoverMode)) merged.hoverMode = 'always';
     if (!['compact', 'standard', 'wide'].includes(merged.cardDensity)) merged.cardDensity = 'standard';
     if (!['local', 'bilingual', 'en', 'code'].includes(merged.nameFormat)) merged.nameFormat = 'local';
+    if (!['auto', 'obsidian', 'frosted', 'cyber', 'minimal'].includes(merged.uiTheme)) merged.uiTheme = 'auto';
+    if (!['auto', 'dark', 'light', 'glass'].includes(merged.badgeTheme)) merged.badgeTheme = 'auto';
     if (!merged.badgeEnabled && merged.hoverMode === 'badge_only') merged.hoverMode = 'always';
     if (typeof merged.blacklist !== 'string') merged.blacklist = DEFAULT_EXTENSION_CONFIG.blacklist;
+    if (typeof merged.lang !== 'string' || !merged.lang.trim()) merged.lang = 'auto';
     merged.accentColor = safeAccentColor(merged.accentColor);
-    merged.hoverDelay = Math.min(1000, Math.max(0, Number(merged.hoverDelay) || 160));
-    merged.badgeFontSize = Math.min(16, Math.max(9, Number(merged.badgeFontSize) || 11));
-    merged.badgeRadius = Math.min(16, Math.max(0, Number(merged.badgeRadius) || 6));
-    merged.badgeOpacity = Math.min(1, Math.max(0.4, Number(merged.badgeOpacity) || 0.95));
+
+    const numDelay = Number(merged.hoverDelay);
+    merged.hoverDelay = Math.min(1000, Math.max(0, Number.isFinite(numDelay) ? numDelay : 160));
+    const numFont = Number(merged.badgeFontSize);
+    merged.badgeFontSize = Math.min(16, Math.max(9, Number.isFinite(numFont) ? numFont : 11));
+    const numRadius = Number(merged.badgeRadius);
+    merged.badgeRadius = Math.min(16, Math.max(0, Number.isFinite(numRadius) ? numRadius : 6));
+    const numOpacity = Number(merged.badgeOpacity);
+    merged.badgeOpacity = Math.min(1, Math.max(0.4, Number.isFinite(numOpacity) ? numOpacity : 0.95));
     return merged;
 }
 

@@ -70,10 +70,19 @@ class BiDiClient {
             });
         });
     }
-    send(method, params = {}) {
+    send(method, params = {}, timeoutMs = 15000) {
         return new Promise((resolve, reject) => {
             const id = this.nextId++;
-            this.pending.set(id, { resolve, reject });
+            const timer = setTimeout(() => {
+                if (this.pending.has(id)) {
+                    this.pending.delete(id);
+                    reject(new Error(`BiDi ${method} timed out after ${timeoutMs}ms`));
+                }
+            }, timeoutMs);
+            this.pending.set(id, {
+                resolve: (v) => { clearTimeout(timer); resolve(v); },
+                reject: (e) => { clearTimeout(timer); reject(e); }
+            });
             this.ws.send(JSON.stringify({ id, method, params }));
         });
     }
@@ -152,10 +161,11 @@ async function main() {
 
     const { server, url: fixtureUrl } = await startFixtureServer();
     const profileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ls-ff-e2e-'));
-    // Configure Firefox profile for temporary MV3 extension installation & host permissions auto-grant (Gecko 140+)
+    const ffExtUuid = '11111111-2222-3333-4444-555555555555';
+    // Configure Firefox profile for temporary MV3 extension installation & deterministic moz-extension UUID (Gecko 140+)
     fs.writeFileSync(path.join(profileDir, 'user.js'), [
         'user_pref("xpinstall.signatures.required", false);',
-        'user_pref("extensions.webextensions.uuids", "{}");',
+        `user_pref("extensions.webextensions.uuids", "{\\"linkscope@keevyelz.dev\\":\\"${ffExtUuid}\\"}");`,
         'user_pref("extensions.autoDisableScopes", 0);',
         'user_pref("remote.active-protocols", 1);',
         'user_pref("browser.shell.checkDefaultBrowser", false);',
@@ -275,6 +285,44 @@ async function main() {
         assert(ffAudit.maxRestingDelta <= 0.1, `Resting badge must move 0px in Gecko, moved ${ffAudit.maxRestingDelta}px`);
         assert.strictEqual(ffAudit.osc, 0, `Detached morph overlay must have 0 oscillations in Gecko, got ${ffAudit.osc}`);
         assert(ffAudit.morphOverlayW > ffAudit.morphNormalW + 30, `Detached morph overlay must expand cleanly in Gecko (${ffAudit.morphNormalW} -> ${ffAudit.morphOverlayW})`);
+
+        // 4. Verify Transformed-<body> Alignment & Hover Card Opening inside live Firefox Gecko
+        const ffCardEval = await bidi.send('script.evaluate', {
+            expression: `(async () => {
+                const prevTf = document.body.style.transform;
+                document.body.style.transform = 'translateY(42px)';
+                const narrowLink = document.getElementById('ff-narrow');
+                narrowLink.scrollIntoView({ block: 'center' });
+                await new Promise(r => setTimeout(r, 40));
+                const narrowBadge = narrowLink.nextElementSibling?.shadowRoot?.querySelector('.ls-badge');
+                const anchorRect = narrowBadge.getBoundingClientRect();
+                narrowBadge.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+                await new Promise(r => setTimeout(r, 140));
+                const overlayRoot = document.getElementById('linkscope-ext-overlay')?.shadowRoot;
+                const pill = overlayRoot?.getElementById('ls-morph-overlay-pill');
+                const pillRect = pill.getBoundingClientRect();
+                const topDiff = Math.abs(pillRect.top - anchorRect.top);
+                // Click detached morph overlay to pin Hover Intelligence Card in Gecko
+                pill.click();
+                await new Promise(r => setTimeout(r, 350));
+                const card = overlayRoot?.getElementById('ls-card');
+                const cardVisible = Boolean(card && window.getComputedStyle(card).display === 'block');
+                const cardHasIp = Boolean(card && card.textContent.includes('1.1.1.1'));
+                document.body.style.transform = prevTf;
+                return JSON.stringify({
+                    topDiff: Math.round(topDiff * 10) / 10,
+                    cardVisible,
+                    cardHasIp
+                });
+            })()`,
+            target: { context: contextId },
+            awaitPromise: true
+        });
+        const ffCard = unwrapBiDiResult(ffCardEval);
+        console.log('Firefox Gecko Transformed-Body & Hover Card Audit:', JSON.stringify(ffCard));
+        assert(ffCard.topDiff <= 2, `Gecko overlay must stay aligned under transformed <body>, off by ${ffCard.topDiff}px`);
+        assert.strictEqual(ffCard.cardVisible, true, 'Clicking detached morph overlay must open Hover Card in Gecko');
+        assert.strictEqual(ffCard.cardHasIp, true, 'Gecko Hover Card must display resolved IP 1.1.1.1');
 
         console.log('\n🦊 REAL LIVE FIREFOX GECKO MV3 EXTENSION E2E VERIFICATION PASSED (100%)!');
     } finally {
